@@ -91,6 +91,7 @@ export default function Profile() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <SEO
+        noindex
         title="Analyst profile — Verdyx"
         description="Your Verdyx profile: scans, threats caught, API keys and webhooks."
       />

@@ -121,6 +121,7 @@ export default function Dashboard() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <SEO
+        noindex
         title="Console — Verdyx"
         description="Scan a file, link or email with every Verdyx engine, and keep track of what you've caught."
       />
