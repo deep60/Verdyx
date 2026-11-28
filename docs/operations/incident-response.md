@@ -62,6 +62,13 @@ Map each alert to a first action:
    failover, feature-flag off).
 5. **Communicate** at a steady cadence (every 30 min for SEV1/2 even if
    "no change").
+   - **Customers:** post the incident on the status page from the admin
+     console (verdyx.dev/admin → Status page) **within 30 minutes of
+     confirming it**. The SLA promises this for outages of the API or
+     scanning. Choose the affected systems, then post an update every 30
+     minutes and mark it Resolved when done.
+   - For a major outage, Enterprise customers get a written summary within
+     5 business days (also in the SLA).
 6. **Resolve** — confirm health, confirm alerts cleared, downgrade.
 7. **Retro** within 2 business days (see below).
 
@@ -151,6 +158,15 @@ Treat as **SEV1** by default.
 - Record who was notified and when.
 
 ## Communication templates
+
+**Status page (public):** plain words, what people see, no internal detail.
+> Investigating: Some scans are taking longer than usual to finish. We're looking into it.
+> Identified: A slow engine is holding up results. We're moving its work elsewhere.
+> Resolved: Scan times are back to normal since 14:40 UTC.
+
+Scheduled maintenance goes on the status page **at least 72 hours ahead**
+(SLA), ideally outside 08:00–18:00 UTC on weekdays, and at most 4 hours a
+month.
 
 **Initial (internal):**
 > :rotating_light: SEV<n> declared <time UTC>. Impact: <what users see>.

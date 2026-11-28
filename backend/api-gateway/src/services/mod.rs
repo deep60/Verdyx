@@ -13,5 +13,6 @@ pub mod redis;
 pub mod retention;
 pub mod s3;
 pub mod siem;
+pub mod status;
 pub mod storage_scan;
 pub mod webhook_delivery;

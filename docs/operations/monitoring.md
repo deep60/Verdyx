@@ -27,6 +27,32 @@ Three things tell you Verdyx is in trouble before a user does. Each is off until
 
 ## 2. Uptime
 
+**The status page** ([verdyx.dev/status](https://verdyx.dev/status)) is
+built in. Every minute the gateway checks the API (its database and Redis)
+and the services behind it by their `/health`:
+
+| Component | Checked |
+|---|---|
+| API | in the gateway |
+| File and URL scanning | `ANALYSIS_ENGINE_URL` |
+| Scan submissions and reports | `SUBMISSION_SERVICE_URL` |
+| Sign-in and accounts | `USER_SERVICE_URL` |
+| Alerts, email and webhooks | `NOTIFICATION_SERVICE_URL` |
+
+- A component is down after two failed checks in a row, and a minute with
+  no check counts as down.
+- Totals per day are in `status_daily` in the gateway's database. Uptime
+  for the [SLA](https://verdyx.dev/sla) (99.9% a month for the API and
+  scanning) is measured from these.
+- Incidents are posted from the admin console. See
+  [incident-response.md](./incident-response.md).
+- `STATUS_CHECKS=off` turns the checks off, for example on a staging copy
+  that shares a database.
+
+The page is served by Cloudflare Pages, so it still loads when the VM is
+down and says it can't reach Verdyx. It can't page anyone, though. For
+alerts, also set up an external checker:
+
 Use a free UptimeRobot account (or any uptime checker). Create these monitors, at a 5-minute interval, alerting by email:
 
 | Name | URL | Type |

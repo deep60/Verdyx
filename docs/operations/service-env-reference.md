@@ -30,6 +30,7 @@ database is unreachable.
 | `BLOCKCHAIN_RPC_URL` | if blockchain on | RPC endpoint |
 | `THREAT_TOKEN_ADDRESS`, `REPUTATION_SYSTEM_ADDRESS`, `BOUNTY_MANAGER_ADDRESS` | if blockchain on | Contract addresses |
 | `CHAIN_ID` | no | Defaults to 31337 |
+| `STATUS_CHECKS` | no | `off` stops the status page's checks every minute (default on); see monitoring.md |
 
 ## user-service
 

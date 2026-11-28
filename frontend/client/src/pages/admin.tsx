@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigation } from "@/components/navigation";
 import { SEO } from "@/components/seo";
 import { Meter } from "@/components/team-plan";
+import { IncidentsAdmin } from "@/components/incidents-admin";
 import { formatWhen } from "@/components/api-keys-manager";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -374,7 +375,7 @@ export default function Admin() {
       <div id="main-content" tabIndex={-1} className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6 lg:px-8">
         <div>
           <h1 className="text-3xl font-bold">Admin</h1>
-          <p className="text-muted-foreground">Find a team, see what it uses, and set its plan and limits.</p>
+          <p className="text-muted-foreground">Set teams&apos; plans and limits, and post incidents on the status page.</p>
         </div>
 
         {!isAdmin ? (
@@ -443,6 +444,7 @@ export default function Admin() {
             </Card>
           </div>
         )}
+        {isAdmin && <IncidentsAdmin />}
       </div>
     </div>
   );

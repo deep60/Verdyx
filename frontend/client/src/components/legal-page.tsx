@@ -9,18 +9,20 @@ export function LegalPage({
   description,
   intro,
   children,
+  updated,
 }: {
   title: string;
   description: string;
   intro: ReactNode;
   children: ReactNode;
+  updated?: string;
 }) {
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
       <SEO title={title} description={description} />
       <Navigation />
       <main id="main-content" tabIndex={-1} className="pb-20 pt-12 sm:pt-16">
-        <LegalArticle title={title} intro={intro}>
+        <LegalArticle title={title} intro={intro} updated={updated}>
           {children}
         </LegalArticle>
       </main>
