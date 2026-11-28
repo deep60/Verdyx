@@ -107,6 +107,8 @@ export function Footer({ tag = "every engine · one verdict" }: FooterProps) {
           <div className="flex items-center gap-4 font-mono">
             <Link href="/privacy" className="hover:text-primary transition-colors">Privacy</Link>
             <Link href="/terms" className="hover:text-primary transition-colors">Terms</Link>
+            <Link href="/sla" className="hover:text-primary transition-colors">SLA</Link>
+            <Link href="/status" className="hover:text-primary transition-colors">Status</Link>
             <span>© {new Date().getFullYear()} Verdyx</span>
           </div>
         </div>

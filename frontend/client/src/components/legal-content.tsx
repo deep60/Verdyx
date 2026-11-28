@@ -11,7 +11,7 @@
 export const LEGAL_CONTACT_EMAIL = "privacy@verdyx.dev";
 
 /** Date the current text took effect. Bump it whenever the wording changes. */
-export const LEGAL_UPDATED = "17 November 2026";
+export const LEGAL_UPDATED = "28 November 2026";
 
 export const PRIVACY_META = {
   title: "Privacy policy",
@@ -295,6 +295,10 @@ export function TermsContent() {
           Verdyx is provided as is, during a beta. It may change, be unavailable, or lose data, and we don&apos;t
           guarantee any result. To the extent the law allows, we are not liable for losses that come from using it or
           relying on its results.
+        </p>
+        <p>
+          Teams on the Enterprise plan also have the <a href="/sla">service level agreement</a>, which promises uptime
+          and support response times and takes precedence where the two differ.
         </p>
       </section>
 

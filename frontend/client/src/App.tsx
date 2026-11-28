@@ -35,6 +35,8 @@ const Pricing = lazy(() => import("@/pages/pricing"));
 const Benchmark = lazy(() => import("@/pages/benchmark"));
 const Privacy = lazy(() => import("@/pages/privacy"));
 const Terms = lazy(() => import("@/pages/terms"));
+const Status = lazy(() => import("@/pages/status"));
+const Sla = lazy(() => import("@/pages/sla"));
 const ForgotPassword = lazy(() => import("@/pages/forgot-password"));
 const ResetPassword = lazy(() => import("@/pages/reset-password"));
 
@@ -61,6 +63,8 @@ function Router() {
         <Route path="/use-cases">{<Redirect to="/#capabilities" replace />}</Route>
         <Route path="/pricing" component={Pricing} />
         <Route path="/benchmark" component={Benchmark} />
+        <Route path="/status" component={Status} />
+        <Route path="/sla" component={Sla} />
         <Route path="/privacy" component={Privacy} />
         <Route path="/terms" component={Terms} />
         <Route path="/login" component={Login} />

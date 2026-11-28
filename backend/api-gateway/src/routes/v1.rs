@@ -19,6 +19,7 @@ pub fn create_routes(state: AppState) -> Router {
     let public_routes = Router::new()
         .nest("/health", health_routes())
         .nest("/auth", auth_routes(state.clone()))
+        .route("/status", get(crate::handlers::status::public_status))
         .route("/chain", get(chain::get_chain))
         .route("/chain/bounties", get(chain::get_chain_bounties));
 
@@ -337,7 +338,13 @@ fn team_routes() -> Router<AppState> {
 
 fn admin_routes() -> Router<AppState> {
     use crate::handlers::plans as p;
+    use crate::handlers::status as s;
     Router::new()
+        .route(
+            "/status/incidents",
+            get(s::admin_list).post(s::admin_create),
+        )
+        .route("/status/incidents/{id}/updates", post(s::admin_update))
         .route("/teams", get(p::admin_list_teams))
         .route(
             "/teams/{org_id}/plan",
