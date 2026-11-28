@@ -1,11 +1,15 @@
 use anyhow::{anyhow, Result};
 use chrono::Utc;
 use goblin::elf::Elf;
+use goblin::pe::section_table::{SectionTable, IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE};
 use goblin::pe::PE;
 use goblin::Object;
 use lazy_static::lazy_static;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sha3::Keccak256;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -40,7 +44,13 @@ pub struct PEAnalysis {
     pub exports: Vec<String>,
     pub resources: Vec<String>,
     pub is_packed: bool,
+    /// Why `is_packed` is set, for the report.
+    pub packing_reason: Option<String>,
+    /// Ordinary data sections (.rsrc, .rdata, ...) with high entropy. Weak
+    /// evidence: they usually hold compressed images or lookup tables.
+    pub high_entropy_data_sections: Vec<String>,
     pub is_signed: bool,
+    /// Whole-file entropy, not counting embedded PNG images.
     pub entropy: f64,
     pub suspicious_imports: Vec<String>,
     pub packer_signatures: Vec<String>,
@@ -67,7 +77,9 @@ pub struct PESection {
     pub virtual_address: u32,
     pub size: u32,
     pub characteristics: u32,
+    /// Entropy of the section, not counting embedded PNG images.
     pub entropy: f64,
+    pub is_executable: bool,
     pub is_suspicious: bool,
 }
 
@@ -182,8 +194,9 @@ lazy_static! {
         (Regex::new(r"(?i)\b(mimikatz|lsass\.exe)\b").unwrap(), StringCategory::CredentialTheft, 10),
         // File extensions only: ".Crypto" is the start of .NET's
         // System.Security.Cryptography, and jQuery has a `.locked()` method,
-        // so the extension must end the name.
-        (Regex::new(r#"[A-Za-z0-9_\-]\.(encrypted|locked|crypto|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#).unwrap(), StringCategory::Ransomware, 10),
+        // so the extension must end the name. The name needs two characters:
+        // OpenSSL's libcrypto holds the ASN.1 field path "d.encrypted".
+        (Regex::new(r#"[A-Za-z0-9_\-]{2}\.(encrypted|locked|crypto|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#).unwrap(), StringCategory::Ransomware, 10),
         (Regex::new(r"(?i)\b(backdoor|rootkit|keylogger)\b").unwrap(), StringCategory::Malware, 8),
         (Regex::new(r"\b(IsDebuggerPresent|CheckRemoteDebuggerPresent)\b").unwrap(), StringCategory::AntiAnalysis, 8),
         (Regex::new(r"(?i)\b(VBoxService|vmtoolsd|SbieDll\.dll|wine_get_unix_file_name)\b").unwrap(), StringCategory::AntiAnalysis, 7),
@@ -327,8 +340,11 @@ fn string_points(sa: &StringAnalysis) -> Vec<(&'static str, String, u8)> {
             if tool { 3 } else { 1 },
         ));
     }
+    // SetWindowsHookEx alone is common: editors and UI toolkits hook messages,
+    // the mouse or window creation (Notepad++, its updater, MSAL). Count it
+    // only with a key-state call or the low-level keyboard hook.
     let keylog = found(|c| matches!(c, StringCategory::Keylogging));
-    if !keylog.is_empty() {
+    if keylog.iter().any(|k| !k.starts_with("SetWindowsHookEx")) {
         out.push((
             "keylogging",
             format!("Keylogging APIs: {}", keylog.join(", ")),
@@ -347,6 +363,148 @@ fn string_points(sa: &StringAnalysis) -> Vec<(&'static str, String, u8)> {
         ));
     }
     out
+}
+
+/// Whether `s` is a Base58Check Bitcoin address (P2PKH or P2SH) with a valid
+/// checksum. Most of the base58 alphabet is plain alphanumerics, so the regex
+/// alone matches base64 in certificates and identifiers in binaries; one
+/// random string in 2^32 passes the checksum.
+fn is_bitcoin_address(s: &str) -> bool {
+    const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut bytes = [0u8; 25];
+    for c in s.bytes() {
+        let Some(digit) = ALPHABET.iter().position(|&a| a == c) else {
+            return false;
+        };
+        let mut carry = digit as u32;
+        for b in bytes.iter_mut().rev() {
+            carry += u32::from(*b) * 58;
+            *b = carry as u8;
+            carry >>= 8;
+        }
+        if carry != 0 {
+            return false; // more than 25 bytes
+        }
+    }
+    // Each leading '1' encodes one leading zero byte.
+    let ones = s.bytes().take_while(|&c| c == b'1').count();
+    let zeros = bytes.iter().take_while(|&&b| b == 0).count();
+    if ones != zeros || !matches!(bytes[0], 0x00 | 0x05) {
+        return false;
+    }
+    let check = Sha256::digest(Sha256::digest(&bytes[..21]));
+    check[..4] == bytes[21..]
+}
+
+/// Whether `s` (0x + 40 hex digits) is a plausible Ethereum address. Mixed
+/// case must carry a valid EIP-55 checksum; uniform case has none to check.
+fn is_ethereum_address(s: &str) -> bool {
+    let hex = s.get(2..).unwrap_or_default();
+    if hex.len() != 40 || hex.bytes().all(|b| b == hex.as_bytes()[0]) {
+        return false;
+    }
+    let lower = hex.bytes().any(|b| b.is_ascii_lowercase());
+    let upper = hex.bytes().any(|b| b.is_ascii_uppercase());
+    if !(lower && upper) {
+        return true;
+    }
+    let hash = Keccak256::digest(hex.to_ascii_lowercase().as_bytes());
+    hex.bytes().enumerate().all(|(i, b)| {
+        let nibble = if i % 2 == 0 {
+            hash[i / 2] >> 4
+        } else {
+            hash[i / 2] & 0x0f
+        };
+        !b.is_ascii_alphabetic() || (nibble >= 8) == b.is_ascii_uppercase()
+    })
+}
+
+/// Section names compilers and linkers give to data. High entropy here is
+/// usually compressed icons or lookup tables, not a packed program.
+const DATA_SECTIONS: &[&str] = &[
+    ".rsrc",
+    ".rdata",
+    ".data",
+    ".pdata",
+    ".xdata",
+    ".idata",
+    ".edata",
+    ".reloc",
+    ".tls",
+    ".bss",
+    ".CRT",
+    ".didat",
+    ".00cfg",
+    "_RDATA",
+    ".gfids",
+    ".giats",
+    ".sdata",
+    ".srdata",
+    ".buildid",
+    ".eh_fram",
+    ".eh_frame",
+];
+
+fn is_data_section(name: &str) -> bool {
+    DATA_SECTIONS.contains(&name) || name.starts_with(".debug_")
+}
+
+/// The section's full name. MinGW and MSYS DLLs keep debug sections whose
+/// names are longer than eight bytes in the COFF string table and store
+/// "/4", "/19", ... in the header; goblin resolves those.
+fn pe_section_name(section: &SectionTable) -> String {
+    match section.name() {
+        Ok(name) => name.trim_end_matches('\0').to_string(),
+        Err(_) => String::from_utf8_lossy(&section.name)
+            .trim_end_matches('\0')
+            .to_string(),
+    }
+}
+
+/// A name no compiler emits: empty, one character, or with bytes outside
+/// [A-Za-z0-9._$]. An unresolved "/digits" long-name reference is normal.
+fn is_unusual_section_name(name: &str) -> bool {
+    let long_name_ref =
+        name.len() > 1 && name.starts_with('/') && name[1..].bytes().all(|b| b.is_ascii_digit());
+    !long_name_ref
+        && (name.len() < 2
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$')))
+}
+
+fn find_from(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack
+        .get(from..)?
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| p + from)
+}
+
+/// `data` without the PNG images embedded in it. Windows programs carry
+/// their icons as PNG resources, which are compressed and push the entropy
+/// of .rsrc, and of small programs as a whole, past the packing threshold.
+fn without_png_images(data: &[u8]) -> Cow<'_, [u8]> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let mut kept: Option<Vec<u8>> = None;
+    let mut pos = 0;
+    while let Some(start) = find_from(data, SIGNATURE, pos) {
+        // The image ends after the IEND chunk type and its 4-byte CRC.
+        let Some(iend) = find_from(data, b"IEND", start + SIGNATURE.len()) else {
+            break;
+        };
+        let end = (iend + 8).min(data.len());
+        kept.get_or_insert_with(|| Vec::with_capacity(data.len()))
+            .extend_from_slice(&data[pos..start]);
+        pos = end;
+    }
+    match kept {
+        None => Cow::Borrowed(data),
+        Some(mut v) => {
+            v.extend_from_slice(&data[pos..]);
+            Cow::Owned(v)
+        }
+    }
 }
 
 /// Main static analyzer implementation
@@ -389,6 +547,9 @@ impl StaticAnalyzer {
         // thresholds come from the detection benchmark: each indicator kept
         // fires on malware several times more often than on clean software.
         let mut evidence = Evidence::default();
+        // Whole-file entropy. For a PE that parses, the section-aware check in
+        // analyze_pe replaces it.
+        let mut entropy_label = None;
 
         if self.config.enable_entropy_analysis {
             let analysis = self.analyze_entropy(file_data, &file_type);
@@ -403,14 +564,10 @@ impl StaticAnalyzer {
                 && (analysis.is_likely_packed
                     || analysis.overall_entropy > self.config.entropy_threshold)
             {
-                evidence.add(
-                    PACKED,
-                    format!(
-                        "Packed or encrypted content (entropy {:.2})",
-                        analysis.overall_entropy
-                    ),
-                    2,
-                );
+                entropy_label = Some(format!(
+                    "Packed or encrypted content (entropy {:.2})",
+                    analysis.overall_entropy
+                ));
             }
             metadata.insert(
                 "entropy_analysis".to_string(),
@@ -447,8 +604,22 @@ impl StaticAnalyzer {
                         analysis.imports.len(),
                         analysis.is_packed
                     );
+                    entropy_label = None;
                     if analysis.is_packed {
-                        evidence.add(PACKED, "Packed executable".to_string(), 2);
+                        let reason = analysis
+                            .packing_reason
+                            .clone()
+                            .unwrap_or_else(|| "Packed executable".to_string());
+                        evidence.add(PACKED, reason, 2);
+                    } else if !analysis.high_entropy_data_sections.is_empty() {
+                        evidence.add(
+                            "data_entropy",
+                            format!(
+                                "High-entropy data sections: {}",
+                                analysis.high_entropy_data_sections.join(", ")
+                            ),
+                            1,
+                        );
                     }
                     if !analysis.packer_signatures.is_empty() {
                         evidence.add(
@@ -498,6 +669,10 @@ impl StaticAnalyzer {
                     warn!("ELF analysis failed: {}", e);
                 }
             }
+        }
+
+        if let Some(label) = entropy_label {
+            evidence.add(PACKED, label, 2);
         }
 
         let points = evidence.points();
@@ -557,6 +732,9 @@ impl StaticAnalyzer {
             [0x25, 0x50, 0x44, 0x46] => FileType::PDF,
             [0xD0, 0xCF, 0x11, 0xE0] => FileType::Office,
             [0x50, 0x4B, 0x03, 0x04] => FileType::Archive,
+            // Compiled HTML Help ("ITSF"): an LZX-compressed container, so
+            // its entropy is high by design.
+            [0x49, 0x54, 0x53, 0x46] => FileType::Archive,
             [0xFF, 0xD8, 0xFF, ..] => FileType::Image,
             [0x89, 0x50, 0x4E, 0x47] => FileType::Image,
             _ => {
@@ -613,9 +791,7 @@ impl StaticAnalyzer {
         if matches!(file_type, FileType::PE) {
             if let Ok(Object::PE(pe)) = Object::parse(file_data) {
                 for section in pe.sections {
-                    let section_name = String::from_utf8_lossy(&section.name)
-                        .trim_end_matches('\0')
-                        .to_string();
+                    let section_name = pe_section_name(&section);
                     let offset = section.pointer_to_raw_data as usize;
                     let size = section.size_of_raw_data as usize;
 
@@ -671,12 +847,16 @@ impl StaticAnalyzer {
 
         let bitcoin_addresses: Vec<String> = BITCOIN_REGEX
             .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
+            .map(|m| m.as_str())
+            .filter(|s| is_bitcoin_address(s))
+            .map(str::to_string)
             .collect();
 
         let ethereum_addresses: Vec<String> = ETHEREUM_REGEX
             .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
+            .map(|m| m.as_str())
+            .filter(|s| is_ethereum_address(s))
+            .map(str::to_string)
             .collect();
 
         let file_paths: Vec<String> = FILE_PATH_REGEX
@@ -719,35 +899,51 @@ impl StaticAnalyzer {
     async fn analyze_pe(&self, data: &[u8]) -> Result<PEAnalysis> {
         let pe = PE::parse(data).map_err(|e| anyhow!("PE parse error: {e}"))?;
 
-        let overall_entropy = self.calculate_entropy(data);
+        let threshold = self.config.entropy_threshold;
+        let overall_entropy = self.calculate_entropy(&without_png_images(data));
 
         // Analyze sections
         let mut sections = Vec::new();
         let mut is_packed = false;
+        let mut packing_reason = None;
+        let mut high_entropy_data_sections = Vec::new();
         let mut packer_signatures = Vec::new();
 
         for section in &pe.sections {
-            let section_name = String::from_utf8_lossy(&section.name)
-                .trim_end_matches('\0')
-                .to_string();
+            let section_name = pe_section_name(section);
+            let is_executable =
+                section.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) != 0;
 
             let offset = section.pointer_to_raw_data as usize;
             let size = section.size_of_raw_data as usize;
-
-            let (entropy, is_suspicious) = if offset + size <= data.len() {
-                let section_data = &data[offset..offset + size];
-                let ent = self.calculate_entropy(section_data);
-                // A leading dot is normal (.text, .rdata). Only high entropy
-                // or a non-standard section name is evidence of packing.
-                let suspicious = ent > self.config.entropy_threshold
-                    || section_name.len() < 2
-                    || !section_name
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
-                (ent, suspicious)
-            } else {
-                (0.0, false)
+            let entropy = match offset.checked_add(size) {
+                Some(end) if end <= data.len() => {
+                    self.calculate_entropy(&without_png_images(&data[offset..end]))
+                }
+                _ => 0.0,
             };
+
+            // High entropy is packing in code, or in a section no compiler
+            // names. In .rsrc or .rdata it is usually compressed images or
+            // tables, so it is recorded as weak evidence instead.
+            let high = entropy > threshold;
+            let packed_section = high && (is_executable || !is_data_section(&section_name));
+            if packed_section && packing_reason.is_none() {
+                is_packed = true;
+                packing_reason = Some(format!(
+                    "Packed or encrypted {} {} (entropy {:.2})",
+                    if is_executable {
+                        "code section"
+                    } else {
+                        "section"
+                    },
+                    section_name,
+                    entropy
+                ));
+            } else if high && !packed_section {
+                high_entropy_data_sections.push(format!("{section_name} ({entropy:.2})"));
+            }
+            let is_suspicious = packed_section || is_unusual_section_name(&section_name);
 
             // Check for packer signatures in section names
             for packer in PACKER_SIGNATURES.iter() {
@@ -763,13 +959,17 @@ impl StaticAnalyzer {
                 size: section.virtual_size,
                 characteristics: section.characteristics,
                 entropy,
+                is_executable,
                 is_suspicious,
             });
         }
 
         // High overall entropy suggests packing
-        if overall_entropy > self.config.entropy_threshold {
+        if overall_entropy > threshold {
             is_packed = true;
+            packing_reason.get_or_insert_with(|| {
+                format!("Packed or encrypted content (entropy {overall_entropy:.2})")
+            });
         }
 
         // Extract imports
@@ -820,6 +1020,8 @@ impl StaticAnalyzer {
             exports,
             resources,
             is_packed,
+            packing_reason,
+            high_entropy_data_sections,
             is_signed: false, // goblin doesn't expose is_signed directly
             entropy: overall_entropy,
             suspicious_imports,
@@ -1322,5 +1524,284 @@ mod tests {
         png.extend((0..8192u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8));
         let d = analyzer.analyze(&png, Some("logo.png")).await.unwrap();
         assert_eq!(d.verdict, ThreatVerdict::Benign);
+    }
+
+    const CODE: u32 = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | 0x4000_0000;
+    const DATA: u32 = 0x0000_0040 | 0x4000_0000; // initialized data, readable
+
+    /// Bytes that look encrypted (entropy near 8).
+    fn random_bytes(len: usize, seed: u64) -> Vec<u8> {
+        let mut x = seed | 1;
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    /// Bytes that look like compiled code or text (entropy about 4).
+    fn plain_bytes(len: usize) -> Vec<u8> {
+        (0..len).map(|i| b"mov rax, [rbp]; "[i % 16]).collect()
+    }
+
+    /// A PNG image: signature, compressed-looking body, IEND chunk and CRC.
+    fn png(len: usize, seed: u64) -> Vec<u8> {
+        let mut v = b"\x89PNG\r\n\x1a\n".to_vec();
+        v.extend(random_bytes(len, seed));
+        v.extend_from_slice(b"\0\0\0\0IEND\xaeB`\x82");
+        v
+    }
+
+    /// A minimal PE32+ image goblin parses, with the given sections.
+    fn build_pe(sections: &[(&str, u32, Vec<u8>)]) -> Vec<u8> {
+        let align = |n: usize| n.div_ceil(0x200) * 0x200;
+        let headers = align(0x40 + 4 + 20 + 240 + 40 * sections.len());
+        let mut pe = vec![0u8; headers];
+        pe[0..2].copy_from_slice(b"MZ");
+        pe[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+        let coff = 0x44;
+        pe[coff..coff + 2].copy_from_slice(&0x8664u16.to_le_bytes());
+        pe[coff + 2..coff + 4].copy_from_slice(&(sections.len() as u16).to_le_bytes());
+        pe[coff + 16..coff + 18].copy_from_slice(&240u16.to_le_bytes());
+        pe[coff + 18..coff + 20].copy_from_slice(&0x0022u16.to_le_bytes());
+        let opt = coff + 20;
+        pe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+        pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[opt + 60..opt + 64].copy_from_slice(&(headers as u32).to_le_bytes());
+        pe[opt + 68..opt + 70].copy_from_slice(&2u16.to_le_bytes());
+        pe[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
+
+        let mut va = 0x1000u32;
+        for (i, (name, characteristics, data)) in sections.iter().enumerate() {
+            let raw_size = align(data.len());
+            let raw_ptr = pe.len();
+            let h = opt + 240 + 40 * i;
+            let mut n = [0u8; 8];
+            n[..name.len()].copy_from_slice(name.as_bytes());
+            pe[h..h + 8].copy_from_slice(&n);
+            pe[h + 8..h + 12].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            pe[h + 12..h + 16].copy_from_slice(&va.to_le_bytes());
+            pe[h + 16..h + 20].copy_from_slice(&(raw_size as u32).to_le_bytes());
+            pe[h + 20..h + 24].copy_from_slice(&(raw_ptr as u32).to_le_bytes());
+            pe[h + 36..h + 40].copy_from_slice(&characteristics.to_le_bytes());
+            pe.extend_from_slice(data);
+            pe.resize(raw_ptr + raw_size, 0);
+            va += (raw_size as u32).div_ceil(0x1000) * 0x1000;
+        }
+        let size_of_image = va;
+        pe[opt + 56..opt + 60].copy_from_slice(&size_of_image.to_le_bytes());
+        pe
+    }
+
+    fn reasons(d: &DetectionResult) -> Vec<String> {
+        serde_json::from_value(d.metadata["threat_details"].clone()).unwrap()
+    }
+
+    fn pe_analysis(d: &DetectionResult) -> PEAnalysis {
+        serde_json::from_value(d.metadata["pe_analysis"].clone()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_gui_program_with_compressed_resources_is_not_packed() {
+        // Notepad++'s shape: plain code, a lone SetWindowsHookExW import,
+        // base58-looking identifiers, and a .rsrc of compressed images.
+        let mut rdata = plain_bytes(4096);
+        rdata.extend_from_slice(b"\0SetWindowsHookExW\0SetWindowsHookEx\0");
+        rdata.extend_from_slice(b"\x001yg9iXHZqjNB6hQbbCEAwGxCGX6faVsgQt\0");
+        rdata.extend_from_slice(b"\x0032BKScreenQueryBaseContainerParams\0");
+        let mut rsrc = Vec::new();
+        for i in 0..6 {
+            rsrc.extend(png(8000, 7 + i));
+            rsrc.extend(plain_bytes(512));
+        }
+        rsrc.extend(random_bytes(12000, 99)); // a compressed blob that isn't a PNG
+        let pe = build_pe(&[
+            (".text", CODE, plain_bytes(96 * 1024)),
+            (".rdata", DATA, rdata),
+            (".rsrc", DATA, rsrc),
+        ]);
+        let analyzer = StaticAnalyzer::default();
+        let d = analyzer.analyze(&pe, Some("notepad++.exe")).await.unwrap();
+        let r = reasons(&d);
+        assert_eq!(d.verdict, ThreatVerdict::Benign, "{r:?}");
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(
+            r[0].starts_with("High-entropy data sections: .rsrc"),
+            "{r:?}"
+        );
+        let pa = pe_analysis(&d);
+        assert!(!pa.is_packed);
+        assert!(pa.sections.iter().all(|s| !s.is_suspicious));
+        assert!(pa.sections[0].is_executable && !pa.sections[2].is_executable);
+    }
+
+    #[tokio::test]
+    async fn png_icons_do_not_raise_section_or_file_entropy() {
+        let rsrc: Vec<u8> = (0..20).flat_map(|i| png(6000, 100 + i)).collect();
+        let pe = build_pe(&[(".text", CODE, plain_bytes(8192)), (".rsrc", DATA, rsrc)]);
+        // Without the PNGs stripped the file itself reads as packed.
+        assert!(StaticAnalyzer::default().calculate_entropy(&pe) > 7.0);
+        let d = StaticAnalyzer::default()
+            .analyze(&pe, Some("pageant.exe"))
+            .await
+            .unwrap();
+        assert!(reasons(&d).is_empty(), "{:?}", reasons(&d));
+        assert!(pe_analysis(&d).sections[1].entropy < 7.0);
+    }
+
+    #[tokio::test]
+    async fn encrypted_code_and_upx_sections_still_count_as_packed() {
+        let analyzer = StaticAnalyzer::default();
+        let pe = build_pe(&[
+            (".text", CODE, random_bytes(32 * 1024, 5)),
+            (".rdata", DATA, plain_bytes(64 * 1024)),
+        ]);
+        let d = analyzer.analyze(&pe, Some("a.exe")).await.unwrap();
+        let r = reasons(&d);
+        assert!(
+            r.iter()
+                .any(|s| s.starts_with("Packed or encrypted code section .text")),
+            "{r:?}"
+        );
+        assert_eq!(d.verdict, ThreatVerdict::Suspicious, "{r:?}");
+
+        let upx = build_pe(&[
+            ("UPX0", CODE | 0x8000_0000, Vec::new()),
+            ("UPX1", CODE | 0x8000_0000, random_bytes(64 * 1024, 11)),
+            (".rsrc", DATA, plain_bytes(4096)),
+        ]);
+        let d = analyzer.analyze(&upx, Some("b.exe")).await.unwrap();
+        let r = reasons(&d);
+        assert_eq!(d.verdict, ThreatVerdict::Malicious, "{r:?}");
+        assert!(r.iter().any(|s| s.starts_with("Packer detected: UPX")));
+        assert!(r.iter().any(|s| s == "1 suspicious sections"), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn high_entropy_in_an_unnamed_data_section_is_packing() {
+        let pe = build_pe(&[
+            (".text", CODE, plain_bytes(64 * 1024)),
+            (".enc", DATA, random_bytes(16 * 1024, 3)),
+        ]);
+        let d = StaticAnalyzer::default()
+            .analyze(&pe, Some("loader.exe"))
+            .await
+            .unwrap();
+        let r = reasons(&d);
+        assert!(
+            r.iter()
+                .any(|s| s.starts_with("Packed or encrypted section .enc")),
+            "{r:?}"
+        );
+        assert_eq!(d.verdict, ThreatVerdict::Suspicious);
+    }
+
+    #[test]
+    fn mingw_long_section_names_are_not_unusual() {
+        assert!(!is_unusual_section_name("/4"));
+        assert!(!is_unusual_section_name("/19"));
+        assert!(!is_unusual_section_name(".debug_info"));
+        assert!(!is_unusual_section_name(".text$mn"));
+        assert!(is_unusual_section_name("/"));
+        assert!(is_unusual_section_name("x"));
+        assert!(is_unusual_section_name(".t\u{1}xt"));
+        assert!(is_unusual_section_name("/4a"));
+        assert!(is_data_section(".debug_line"));
+        assert!(!is_data_section(".text"));
+    }
+
+    #[test]
+    fn png_stripping_removes_whole_images_only() {
+        let mut data = b"head".to_vec();
+        data.extend(png(100, 1));
+        data.extend_from_slice(b"middle");
+        data.extend(png(50, 2));
+        data.extend_from_slice(b"tail");
+        assert_eq!(&*without_png_images(&data), b"headmiddletail");
+        // A signature with no IEND is left alone.
+        let broken = b"x\x89PNG\r\n\x1a\nno end".to_vec();
+        assert_eq!(&*without_png_images(&broken), &broken[..]);
+        assert!(matches!(without_png_images(b"plain"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn bitcoin_addresses_need_a_valid_checksum() {
+        assert!(is_bitcoin_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"));
+        assert!(is_bitcoin_address("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"));
+        assert!(is_bitcoin_address("12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw")); // WannaCry
+                                                                           // One character changed.
+        assert!(!is_bitcoin_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"));
+        // Base64 from a certificate bundle and identifiers from binaries.
+        for junk in [
+            "3euvAgMBAAGjQjBAMA8GA1UdEwEB",
+            "1yg9iXHZqjNB6hQbbCEAwGxCGX6faVsgQt",
+            "32BKScreenQueryBaseContainerParams",
+            "33333333333333333333333333333333",
+            "1EEbbEEbEEbEEbEEbEEbEEbEEbE",
+        ] {
+            assert!(!is_bitcoin_address(junk), "{junk}");
+        }
+        let sa = StaticAnalyzer::default().analyze_strings(
+            b"MIIB 3euvAgMBAAGjQjBAMA8GA1UdEwEB 1yg9iXHZqjNB6hQbbCEAwGxCGX6faVsgQt",
+        );
+        assert!(sa.bitcoin_addresses.is_empty());
+        assert!(string_points(&sa).is_empty());
+    }
+
+    #[test]
+    fn ethereum_mixed_case_needs_eip55() {
+        assert!(is_ethereum_address(
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+        ));
+        assert!(is_ethereum_address(
+            "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
+        ));
+        assert!(!is_ethereum_address(
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"
+        ));
+        assert!(is_ethereum_address(
+            "0x52908400098527886e0f7030069857d2e4169ee7"
+        ));
+        assert!(!is_ethereum_address(
+            "0x0000000000000000000000000000000000000000"
+        ));
+    }
+
+    #[test]
+    fn a_lone_window_hook_is_not_keylogging() {
+        let analyzer = StaticAnalyzer::default();
+        let sa = analyzer.analyze_strings(b"\0SetWindowsHookExW\0SetWindowsHookEx\0");
+        assert_eq!(sa.suspicious_strings.len(), 2, "still recorded");
+        assert!(string_points(&sa).is_empty());
+        let sa = analyzer.analyze_strings(b"\0SetWindowsHookExW\0GetAsyncKeyState\0");
+        assert_eq!(string_points(&sa)[0].0, "keylogging");
+        let sa = analyzer.analyze_strings(b"WH_KEYBOARD_LL");
+        assert_eq!(string_points(&sa)[0].0, "keylogging");
+    }
+
+    #[test]
+    fn openssl_asn1_field_names_are_not_ransomware() {
+        let analyzer = StaticAnalyzer::default();
+        let sa = analyzer
+            .analyze_strings(b"veloped\0d.signed_and_enveloped\0d.digest\0d.encrypted\0d.other\0");
+        assert!(string_points(&sa).is_empty(), "{:?}", sa.suspicious_strings);
+        let sa = analyzer.analyze_strings(b"\0%s.docx.encrypted\0");
+        assert_eq!(string_points(&sa)[0].0, "ransomware");
+    }
+
+    #[tokio::test]
+    async fn compiled_help_files_are_compressed_not_packed() {
+        let mut chm = b"ITSF\x03\0\0\0".to_vec();
+        chm.extend(random_bytes(64 * 1024, 42));
+        let d = StaticAnalyzer::default()
+            .analyze(&chm, Some("PUTTY.CHM"))
+            .await
+            .unwrap();
+        assert_eq!(d.verdict, ThreatVerdict::Benign, "{:?}", reasons(&d));
     }
 }
