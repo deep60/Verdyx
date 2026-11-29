@@ -146,6 +146,7 @@ fn analysis_routes(state: AppState) -> Router<AppState> {
         .merge(site_checks)
         .route("/", get(analysis::list_analyses))
         .route("/stats", get(analysis::get_analysis_stats))
+        .route("/activity", get(crate::handlers::activity::get_activity))
         .route("/{analysis_id}", get(analysis::get_analysis))
         .route(
             "/{analysis_id}/details",

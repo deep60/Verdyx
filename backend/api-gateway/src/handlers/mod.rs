@@ -7,6 +7,7 @@ use serde_json::json;
 use thiserror::Error;
 
 // Handler modules
+pub mod activity;
 pub mod analysis;
 pub mod audit;
 pub mod auth;
