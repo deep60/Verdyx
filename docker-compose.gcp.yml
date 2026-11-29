@@ -38,6 +38,16 @@
 
 name: verdyx
 
+# Watchtower deploys one container at a time (WATCHTOWER_ROLLING_RESTART) and
+# runs this hook in each new container before moving on, so the next one is
+# only stopped once this one answers its health check. Without it, a deploy
+# restarts every updated service at once. The gateway replicas use their own,
+# stricter hooks (see api-gateway). Service health paths are the same ones the
+# status page checks. No `$` here: compose would interpolate it.
+x-watchtower-wait-healthy: &wait-healthy
+  com.centurylinklabs.watchtower.lifecycle.post-update: "timeout 170 sh -c 'until curl -fsS -o /dev/null --max-time 5 http://localhost:8080/health; do sleep 2; done'"
+  com.centurylinklabs.watchtower.lifecycle.post-update-timeout: "3"
+
 services:
   # ── Data tier ────────────────────────────────────────────────────────────
   # Postgres, sized for a 1 GB VM: small buffers and few connections (9
@@ -150,13 +160,34 @@ services:
     depends_on:
       api-gateway:
         condition: service_healthy
+      api-gateway-2:
+        condition: service_healthy
     networks: [verdyx-network]
 
   # ── Application services ─────────────────────────────────────────────────
-  api-gateway:
+  # Two gateway replicas, so a deploy never takes the API down: Caddy balances
+  # across both and skips one that is down or failing its health check, and
+  # Watchtower replaces them one at a time. Each replica's hooks enforce that:
+  #   pre-update   runs in the old container before Watchtower stops it, and
+  #                skips this replica (non-zero exit) unless the OTHER one is
+  #                healthy, so the two are never down together;
+  #   post-update  runs in the new container and holds Watchtower until it is
+  #                healthy, plus a few seconds for Caddy's next health check to
+  #                see it, before the other replica is touched.
+  # The background jobs are safe to run twice: webhook deliveries and storage
+  # scans are claimed with SKIP LOCKED, the chain indexer upserts, and the
+  # status page records one check a minute between the two (status.rs).
+  # Idle cost of the second replica is ~30-50 MB. See
+  # docs/deployment/zero-downtime-deploys.md.
+  api-gateway: &api-gateway
     image: ghcr.io/deep60/verdyx-api-gateway:latest
     container_name: verdyx-api-gateway
     restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.lifecycle.pre-update: "curl -fsS -o /dev/null --max-time 5 http://api-gateway-2:8080/api/v1/health/live"
+      com.centurylinklabs.watchtower.lifecycle.pre-update-timeout: "1"
+      com.centurylinklabs.watchtower.lifecycle.post-update: "timeout 170 sh -c 'until curl -fsS -o /dev/null --max-time 5 http://localhost:8080/api/v1/health/live; do sleep 2; done' && sleep 8"
+      com.centurylinklabs.watchtower.lifecycle.post-update-timeout: "3"
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -201,10 +232,21 @@ services:
       retries: 5
       start_period: 40s
 
+  # The second gateway replica: the same service, a different name.
+  api-gateway-2:
+    <<: *api-gateway
+    container_name: verdyx-api-gateway-2
+    labels:
+      com.centurylinklabs.watchtower.lifecycle.pre-update: "curl -fsS -o /dev/null --max-time 5 http://api-gateway:8080/api/v1/health/live"
+      com.centurylinklabs.watchtower.lifecycle.pre-update-timeout: "1"
+      com.centurylinklabs.watchtower.lifecycle.post-update: "timeout 170 sh -c 'until curl -fsS -o /dev/null --max-time 5 http://localhost:8080/api/v1/health/live; do sleep 2; done' && sleep 8"
+      com.centurylinklabs.watchtower.lifecycle.post-update-timeout: "3"
+
   user-service:
     image: ghcr.io/deep60/verdyx-user-service:latest
     container_name: verdyx-user-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -242,6 +284,7 @@ services:
     image: ghcr.io/deep60/verdyx-analysis-engine:latest
     container_name: verdyx-analysis-engine
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -282,6 +325,7 @@ services:
     image: ghcr.io/deep60/verdyx-bounty-manager:latest
     container_name: verdyx-bounty-manager
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -312,6 +356,7 @@ services:
     image: ghcr.io/deep60/verdyx-submission-service:latest
     container_name: verdyx-submission-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -343,6 +388,7 @@ services:
     image: ghcr.io/deep60/verdyx-consensus-service:latest
     container_name: verdyx-consensus-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -386,6 +432,7 @@ services:
     image: ghcr.io/deep60/verdyx-payment-service:latest
     container_name: verdyx-payment-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -416,6 +463,7 @@ services:
     image: ghcr.io/deep60/verdyx-reputation-service:latest
     container_name: verdyx-reputation-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -443,6 +491,7 @@ services:
     image: ghcr.io/deep60/verdyx-notification-service:latest
     container_name: verdyx-notification-service
     restart: unless-stopped
+    labels: *wait-healthy
     env_file: [.env]
     environment:
       - RUST_LOG=${RUST_LOG:-warn}
@@ -489,9 +538,18 @@ services:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_POLL_INTERVAL=300
       - WATCHTOWER_INCLUDE_RESTARTING=true
+      # One container at a time, each held by its post-update hook until it
+      # is healthy (the hooks are the labels on the app services). Together
+      # with the two gateway replicas this keeps the API up through a deploy.
+      - WATCHTOWER_ROLLING_RESTART=true
+      - WATCHTOWER_LIFECYCLE_HOOKS=true
+      # Time a stopped container gets to finish in-flight requests (SIGTERM,
+      # then SIGKILL). Caddy has already moved new requests to the other replica.
+      - WATCHTOWER_TIMEOUT=30s
     mem_limit: 64m
     command: >
       verdyx-api-gateway
+      verdyx-api-gateway-2
       verdyx-user-service
       verdyx-analysis-engine
       verdyx-bounty-manager

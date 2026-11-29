@@ -9,7 +9,9 @@
 #   1. Record the currently-deployed git SHA (rollback target).
 #   2. Pull the new revision.
 #   3. Ensure per-service databases exist on RDS (ensure-databases.sh).
-#   4. docker compose pull + up -d for the requested services.
+#   4. docker compose pull, then recreate the requested services ONE AT A
+#      TIME, waiting for each to report healthy before the next. With two
+#      gateway replicas (docker-compose.gcp.yml) one always serves traffic.
 #   5. Health check; on failure, automatically roll back to the previous
 #      revision and restart, so a bad deploy never leaves prod down.
 #
@@ -44,8 +46,40 @@ health_ok() {
   curl --fail --silent --retry 5 --retry-delay 6 http://localhost:8080/api/v1/health >/dev/null
 }
 
+# Wait until a service's container reports healthy (its compose healthcheck).
+# Services without a healthcheck count as healthy once running.
+wait_healthy() {
+  local svc="$1" id state i
+  for i in $(seq 1 60); do
+    id="$(compose ps -q "$svc" 2>/dev/null | head -1)"
+    if [ -n "$id" ]; then
+      state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")"
+      case "$state" in healthy|running) return 0 ;; esac
+    fi
+    sleep 3
+  done
+  echo "::error::[deploy] $svc did not become healthy"
+  return 1
+}
+
+# Recreate services one at a time, each waiting for health before the next.
+roll() {
+  local svc
+  for svc in "$@"; do
+    echo "==> [deploy] recreating $svc"
+    compose up -d --no-deps "$svc"
+    wait_healthy "$svc" || return 1
+  done
+}
+
 # Empty SERVICES means "all app services" (e.g. staging deploys everything).
 [ -z "$SERVICES" ] && SERVICES="$ALL_APP_SERVICES"
+
+# The second gateway replica (docker-compose.gcp.yml) deploys with the first,
+# and goes first, so the original keeps serving until the new one is healthy.
+if [[ " $SERVICES " == *" api-gateway "* ]] && compose config --services | grep -qx api-gateway-2; then
+  SERVICES="api-gateway-2 ${SERVICES}"
+fi
 
 echo "==> [deploy] app_dir=$APP_DIR branch=$BRANCH services=$SERVICES"
 
@@ -74,12 +108,12 @@ PGADMINDB="${POSTGRES_ADMIN_DB:-verdyx}" \
 # shellcheck disable=SC2086  # word-splitting SERVICES is intentional
 compose pull $SERVICES
 # shellcheck disable=SC2086
-compose up -d --no-deps $SERVICES
+ROLLED=0
+roll $SERVICES && ROLLED=1
 
 # 5. Health check (local, before external DNS/TLS). On failure, roll back.
-echo "==> [deploy] waiting for services to become healthy"
-sleep 20
-if health_ok; then
+echo "==> [deploy] checking the gateway"
+if [ "$ROLLED" = 1 ] && health_ok; then
   echo "==> [deploy] healthy. Pruning old images."
   docker system prune -af --filter until=24h || true
   echo "==> [deploy] done ($(git rev-parse --short HEAD))."
@@ -92,10 +126,9 @@ git reset --hard "$PREV_SHA"
 # shellcheck disable=SC2086
 compose pull $SERVICES || true
 # shellcheck disable=SC2086
-compose up -d --no-deps $SERVICES
+roll $SERVICES || true
 
-echo "==> [rollback] waiting for previous revision to become healthy"
-sleep 20
+echo "==> [rollback] checking the gateway"
 if health_ok; then
   echo "::warning::[deploy] rolled back to ${PREV_SHA:0:7} and it is healthy. Deploy FAILED (investigate)."
   exit 1

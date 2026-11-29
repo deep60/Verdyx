@@ -49,12 +49,13 @@ Browser
 | | |
 |---|---|
 | 9 Rust services @ ~50 MB | ~450 MB |
+| Second gateway replica (zero-downtime deploys) | ~30-50 MB |
 | Postgres (tuned, capped at 256 MB) | ~60-120 MB |
 | Redis (capped) | ~20 MB |
 | Caddy | ~20 MB |
 | Watchtower | ~15 MB |
 | Docker daemon + OS | ~200 MB |
-| **Total** | **~800 MB of 1024 MB** |
+| **Total** | **~850 MB of 1024 MB** |
 
 Tight but workable, and the bootstrap script adds 3 GB of swap so a spike
 degrades into a slow request instead of an OOM kill.
@@ -264,8 +265,14 @@ push to main → deploy.yml builds + pushes ghcr.io/deep60/verdyx-<svc>:latest
 ```
 
 Watchtower is outbound-only, so no inbound access, SSH keys, or GitHub secrets
-are needed. It watches only the nine app containers; Redis and Caddy are left
-alone deliberately.
+are needed. It watches only the app containers; Postgres, Redis and Caddy are
+left alone deliberately.
+
+Deploys don't take the API down: there are two gateway replicas behind Caddy,
+and Watchtower replaces containers one at a time, waiting for each to be
+healthy, and never stops one gateway unless the other is up. See
+[zero-downtime-deploys.md](./zero-downtime-deploys.md), which also has the
+script that checks it (`scripts/deployment/watch-health.sh`).
 
 **You do not need Docker on your Mac.** Images are built by GitHub-hosted
 runners (`runs-on: ubuntu-latest`) and pushed to GHCR. Locally you need only
@@ -277,6 +284,10 @@ Manual deploy, if you ever need it:
 cd /opt/verdyx && sudo docker compose -f docker-compose.gcp.yml pull && \
   sudo docker compose -f docker-compose.gcp.yml up -d
 ```
+
+That recreates every changed container at once, so the API is down while the
+gateways start. To avoid that, recreate `api-gateway-2`, wait for it to be
+healthy, then `api-gateway`, each with `up -d --no-deps <service>`.
 
 ---
 

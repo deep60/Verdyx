@@ -1,0 +1,48 @@
+name: Edge Failover
+
+# Checks the production edge before it reaches the VM: Caddy must accept
+# infrastructure/caddy/Caddyfile.api (a config it rejects takes the API down),
+# and replacing the two gateway replicas one at a time, as Watchtower does,
+# must not fail a single request. See docs/deployment/zero-downtime-deploys.md.
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/caddy/**'
+      - 'docker-compose.gcp.yml'
+      - 'scripts/deployment/test-gateway-failover.sh'
+      - 'scripts/deployment/watch-health.sh'
+      - '.github/workflows/edge-failover.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infrastructure/caddy/**'
+      - 'docker-compose.gcp.yml'
+      - 'scripts/deployment/test-gateway-failover.sh'
+      - 'scripts/deployment/watch-health.sh'
+      - '.github/workflows/edge-failover.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edge:
+    name: Caddy config and gateway failover
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate the Caddyfiles
+        run: |
+          for f in Caddyfile Caddyfile.api; do
+            echo "== $f"
+            docker run --rm \
+              -e DOMAIN=api.example.com -e ACME_EMAIL=ops@example.com \
+              -v "$PWD/infrastructure/caddy/$f:/etc/caddy/Caddyfile:ro" \
+              caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          done
+
+      - name: Replace both gateway replicas under load
+        run: bash scripts/deployment/test-gateway-failover.sh

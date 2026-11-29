@@ -129,3 +129,5 @@ Open <https://verdyx.duckdns.org> in a browser.
   never expose them publicly.
 - **Auto-deploy:** `watchtower` in the compose file will pull new `:latest` images
   from GHCR every 5 min, so a CI multi-arch build refreshes the VM automatically.
+  With `docker-compose.gcp.yml` it does so without downtime; see
+  [zero-downtime-deploys.md](./zero-downtime-deploys.md).

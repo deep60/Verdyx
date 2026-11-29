@@ -41,10 +41,37 @@
 	respond /metrics 404
 	respond /metrics/* 404
 
-	reverse_proxy api-gateway:8080 {
+	# Two gateway replicas, so a deploy never takes the API down: Watchtower
+	# replaces them one at a time (see docker-compose.gcp.yml and
+	# docs/deployment/zero-downtime-deploys.md), and Caddy keeps traffic on
+	# whichever is up.
+	reverse_proxy api-gateway:8080 api-gateway-2:8080 {
 		# The Pages Function forwards the browser's original host; pass through
 		# the standard headers so the gateway can build correct absolute URLs.
 		header_up X-Real-IP {remote_host}
+
+		lb_policy round_robin
+
+		# Active health checks take a replica out of rotation within a few
+		# seconds of it stopping, and keep a new one out until it answers.
+		# The liveness route touches neither the database nor Redis, so a
+		# database blip does not empty the pool (today's single-upstream
+		# behaviour), and the gateway only starts listening after its
+		# migrations have run.
+		health_uri /api/v1/health/live
+		health_interval 3s
+		health_timeout 2s
+
+		# Passive: a replica that refuses a connection is skipped for a while
+		# without waiting for the next active check.
+		fail_duration 10s
+
+		# The window between a replica stopping and the next health check:
+		# a request whose connection is refused is retried on the other
+		# replica instead of returning 502. If both are down, requests are
+		# held for up to 30s waiting for one to come back.
+		lb_try_duration 30s
+		lb_try_interval 250ms
 
 		# Analysis is slow on a shared-core VM, so the gateway can take a while
 		# to produce response headers. `response_header_timeout` is the knob

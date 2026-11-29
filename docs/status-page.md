@@ -16,7 +16,7 @@ The gateway checks every minute (`backend/api-gateway/src/services/status.rs`):
 | Alerts, email and webhooks | `GET $NOTIFICATION_SERVICE_URL/health` |
 
 - **Down:** two failed checks in a row. Both count as down, and a lone failure doesn't count.
-- **Missing checks count as down.** A minute with no check means the gateway wasn't running, so the API was down too. A restart costs well under a minute, because checking resumes as soon as the gateway starts.
+- **Missing checks count as down.** A minute with no check means the gateway wasn't running, so the API was down too. Production runs two gateway replicas, and both check, but a component's check is recorded only if neither recorded one in the last 45 seconds, so there is still one check a minute, and a deploy, which replaces the replicas one at a time, misses none (see [zero-downtime deploys](deployment/zero-downtime-deploys.md)).
 - **Storage:** each check is added to that day's totals in `status_daily`, so 90 days for five components is 450 rows.
 - **Uptime** for a day or a month = up checks ÷ the larger of checks made and checks expected (one a minute).
 - **Hidden components:** a component whose URL isn't set is never checked and doesn't appear on the page.

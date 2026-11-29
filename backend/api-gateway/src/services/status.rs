@@ -168,13 +168,47 @@ impl Check {
     }
 }
 
+/// Two gateways can run at once (production keeps two replicas so a deploy
+/// never takes the API down), and each runs this loop. A component's check is
+/// recorded only if no gateway recorded one in the last `DEDUPE_SECS`, so the
+/// pair still adds one check a minute between them, and a minute is only
+/// missed when both are down.
+const DEDUPE_SECS: i64 = 45;
+
 /// Add one check to the day's totals and the component's current state.
+/// Returns false, changing nothing, when another gateway already recorded
+/// this component's check for the minute.
 pub async fn record(
     pool: &PgPool,
     component: &str,
     check: Check,
     at: DateTime<Utc>,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
+    let status = if check.down { "outage" } else { "operational" };
+    let mut tx = pool.begin().await?;
+    // The row lock taken here also makes a second gateway checking at the
+    // same moment wait, then see this check and skip.
+    let claimed: Option<String> = sqlx::query_scalar(
+        "INSERT INTO status_components (component, status, since, checked_at)
+         VALUES ($1, $2, $3, $3)
+         ON CONFLICT (component) DO UPDATE
+         SET since = CASE WHEN status_components.status = EXCLUDED.status
+                          THEN status_components.since ELSE EXCLUDED.since END,
+             status = EXCLUDED.status,
+             checked_at = EXCLUDED.checked_at
+         WHERE status_components.checked_at <= EXCLUDED.checked_at - make_interval(secs => $4)
+         RETURNING component",
+    )
+    .bind(component)
+    .bind(status)
+    .bind(at)
+    .bind(DEDUPE_SECS as f64)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if claimed.is_none() {
+        tx.rollback().await?;
+        return Ok(false);
+    }
     sqlx::query(
         "INSERT INTO status_daily (component, day, checks, failures, first_at)
          VALUES ($1, $2, 1, $3, $4)
@@ -186,24 +220,10 @@ pub async fn record(
     .bind(at.date_naive())
     .bind(check.failures)
     .bind(at)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    let status = if check.down { "outage" } else { "operational" };
-    sqlx::query(
-        "INSERT INTO status_components (component, status, since, checked_at)
-         VALUES ($1, $2, $3, $3)
-         ON CONFLICT (component) DO UPDATE
-         SET since = CASE WHEN status_components.status = EXCLUDED.status
-                          THEN status_components.since ELSE EXCLUDED.since END,
-             status = EXCLUDED.status,
-             checked_at = EXCLUDED.checked_at",
-    )
-    .bind(component)
-    .bind(status)
-    .bind(at)
-    .execute(pool)
-    .await?;
-    Ok(())
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Checks expected on `day`: one a minute from when checking started (or the
@@ -628,6 +648,22 @@ mod tests {
                 .await
                 .unwrap();
         }
+        let (checks, failures): (i32, i32) = sqlx::query_as(
+            "SELECT checks, failures FROM status_daily WHERE component = 'api' AND day = $1",
+        )
+        .bind(t0.date_naive())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!((checks, failures), (5, 2));
+        // A second gateway checking 20 seconds later adds nothing.
+        let mut other = 0;
+        let late = Check::next(&mut other, false);
+        assert!(
+            !record(&db, "api", late, t0 + Duration::seconds(4 * 60 + 20))
+                .await
+                .unwrap()
+        );
         let (checks, failures): (i32, i32) = sqlx::query_as(
             "SELECT checks, failures FROM status_daily WHERE component = 'api' AND day = $1",
         )
