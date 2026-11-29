@@ -2,6 +2,12 @@
 
 Use this runbook for controlled releases.
 
+Production (`docker-compose.gcp.yml` on the VM) deploys automatically through
+Watchtower, without downtime: see
+[zero-downtime-deploys.md](./zero-downtime-deploys.md) for how, and for
+`scripts/deployment/watch-health.sh`, which checks a deploy for failed
+requests.
+
 ## 1. Pre-Deploy Checklist
 
 - All tests passing: `scripts/testing/run-tests.sh`

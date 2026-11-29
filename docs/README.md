@@ -18,5 +18,5 @@ This folder contains the operational docs for local development, deployment, arc
 1. Local setup: `docs/deployment/local-setup.md`
 2. Test workflow: `docs/development/testing-guide.md`
 3. API usage: `docs/API.md`
-4. Production rollout: `docs/deployment/production.md`
+4. Production rollout: `docs/deployment/production.md` (deploys without downtime: `docs/deployment/zero-downtime-deploys.md`)
 5. Contracts on Base Sepolia: `docs/deployment/contracts-base-sepolia.md`
