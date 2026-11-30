@@ -1,394 +1,269 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
-import {
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-} from "recharts";
-import {
-  TrendingUp,
-  Activity,
-  Shield,
-  AlertTriangle,
-  Zap,
-  Target,
-} from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import { Activity as ActivityIcon, AlertTriangle, Clock, FileStack, Shield, Target, Zap } from "lucide-react";
 import { StatCardSkeleton } from "@/components/loading-skeleton";
 import { InlineErrorState } from "@/components/error-state";
-import type { ApiStats, ApiSubmission, ApiEngine } from "@/lib/api-types";
+import type { ApiEngine } from "@/lib/api-types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ENGINE_STATE_LABEL, engineState, votingEngines } from "@/lib/engines";
+import rawBenchmark from "@/data/benchmark.json";
+import { runDate, type BenchmarkData } from "@/lib/benchmark";
+import {
+  activityUrl,
+  browserTimezone,
+  dayLabel,
+  engineBenchmarkRows,
+  flaggedShare,
+  formatMs,
+  hourLabel,
+  kindLabel,
+  type Activity,
+  type ActivityScope,
+} from "@/lib/activity";
+
+const benchmark = rawBenchmark as BenchmarkData;
+
+const tooltipStyle = {
+  backgroundColor: "hsl(var(--card))",
+  border: "1px solid hsl(var(--border))",
+  borderRadius: "var(--radius)",
+};
+
+/** Stack order and colours for the verdict chart. */
+const OUTCOME_BARS = [
+  { key: "malicious", name: "Malicious", color: "hsl(var(--destructive))" },
+  { key: "suspicious", name: "Suspicious", color: "hsl(var(--mark))" },
+  { key: "benign", name: "Clean", color: "hsl(var(--muted-foreground))" },
+  { key: "unknown", name: "No verdict", color: "hsl(var(--accent))" },
+  { key: "pending", name: "In progress", color: "hsl(var(--border))" },
+] as const;
 
 export function PlatformAnalytics() {
-  const { data: stats, isLoading, isError } = useQuery<ApiStats>({
-    queryKey: ['/api/analysis/stats'],
-  });
+  const [scope, setScope] = useState<ActivityScope>("mine");
+  const timezone = useMemo(browserTimezone, []);
+  const url = activityUrl(scope, timezone);
 
-  const { data: submissions = [] } = useQuery<ApiSubmission[]>({
-    queryKey: ['/api/submissions'],
-  });
+  const { data, isLoading, isError } = useQuery<Activity>({ queryKey: [url] });
+  const { data: engines = [] } = useQuery<ApiEngine[]>({ queryKey: ["/api/engines"] });
 
-  const { data: engines = [] } = useQuery<ApiEngine[]>({
-    queryKey: ['/api/engines'],
-  });
-
-  const totalVolume = stats?.totalSubmissions ?? stats?.totalAnalyses ?? submissions.length;
-  const maliciousTotal = stats?.maliciousCount ?? submissions.filter((s) => s.isMalicious === true).length;
-  const suspiciousTotal = stats?.suspiciousCount ?? 0;
-  const detectionRate =
-    totalVolume > 0
-      ? (((maliciousTotal + suspiciousTotal) / totalVolume) * 100).toFixed(1)
-      : "0.0";
-
-  // Group submissions by date (or fall back to current totals)
-  const threatTrends = useMemo(() => {
-    if (submissions.length === 0) {
-      const todayLabel = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      return [
-        {
-          date: todayLabel,
-          malicious: maliciousTotal,
-          suspicious: suspiciousTotal,
-          clean: stats?.benignCount ?? 0,
-          total: totalVolume,
-        },
-      ];
-    }
-
-    const byDate = new Map<string, { malicious: number; suspicious: number; clean: number; total: number }>();
-    for (const sub of submissions) {
-      const dt = sub.createdAt ? new Date(sub.createdAt) : new Date();
-      const label = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const entry = byDate.get(label) ?? { malicious: 0, suspicious: 0, clean: 0, total: 0 };
-      entry.total += 1;
-      // Only finished analyses have a verdict; pending ones count toward the
-      // total but aren't labelled suspicious.
-      const finished = (sub.analysisStatus || sub.status) === "completed";
-      if (sub.isMalicious === true) {
-        entry.malicious += 1;
-      } else if (finished) {
-        entry.clean += 1;
-      }
-      byDate.set(label, entry);
-    }
-
-    return Array.from(byDate.entries())
-      .slice(-15)
-      .map(([date, counts]) => ({ date, ...counts }));
-  }, [submissions, maliciousTotal, suspiciousTotal, stats?.benignCount, totalVolume]);
-
-  // Engine performance comparison derived from engine records
-  const enginePerformance = useMemo(
-    () =>
-      engines
-        .filter((engine) => engine.accuracy || engine.accuracyRate)
-        .slice(0, 8)
-        .map((engine) => {
-          const rawAcc = parseFloat(engine.accuracy || engine.accuracyRate || "0");
-          const normalizedAcc = rawAcc <= 1 && rawAcc > 0 ? rawAcc * 100 : rawAcc;
-          return {
-            name: engine.name.substring(0, 15),
-            accuracy: Number(normalizedAcc.toFixed(1)),
-          };
-        }),
-    [engines],
+  const daily = useMemo(() => (data?.daily ?? []).map((d) => ({ ...d, label: dayLabel(d.date) })), [data]);
+  const hourly = useMemo(
+    () => (data?.hourly ?? []).map((h) => ({ ...h, label: hourLabel(h.hour) })),
+    [data],
   );
+  const kinds = useMemo(() => (data?.kinds ?? []).map((k) => ({ ...k, label: kindLabel(k.kind) })), [data]);
+  const engineRows = useMemo(() => engineBenchmarkRows(benchmark), []);
 
-  // Analysis volume by 2-hour bucket derived from submissions
-  const hourlyVolume = useMemo(() => {
-    const buckets = [
-      "00:00", "02:00", "04:00", "06:00", "08:00", "10:00",
-      "12:00", "14:00", "16:00", "18:00", "20:00", "22:00",
-    ].map((hour) => ({ hour, analyses: 0 }));
-
-    for (const sub of submissions) {
-      if (!sub.createdAt) continue;
-      const hr = new Date(sub.createdAt).getHours();
-      const bucketIdx = Math.min(Math.floor(hr / 2), 11);
-      buckets[bucketIdx].analyses += 1;
-    }
-    return buckets;
-  }, [submissions]);
-
-  // Analysis type distribution derived from real submissions
-  const analysisTypeData = useMemo(() => {
-    const counts: Record<string, number> = {
-      quick: 0,
-      full: 0,
-      deep: 0,
-      behavioral: 0,
-    };
-    for (const sub of submissions) {
-      const t = (sub.analysisType || "full").toLowerCase();
-      if (t in counts) counts[t] += 1;
-      else counts.full += 1;
-    }
-    return [
-      { type: "Quick Scan", count: counts.quick },
-      { type: "Full Analysis", count: counts.full },
-      { type: "Deep Scan", count: counts.deep },
-      { type: "Behavioral", count: counts.behavioral },
-    ];
-  }, [submissions]);
-
-  const activeEnginesCount =
-    engines.length > 0 ? votingEngines(engines).length : (stats?.totalEngines ?? 0);
-
-
-
-  if (isLoading) {
-    return (
-      <div className="grid gap-6 md:grid-cols-2">
-        {[...Array(4)].map((_, i) => (
-          <StatCardSkeleton key={i} />
-        ))}
-      </div>
-    );
-  }
-
-  if (isError) {
-    return <InlineErrorState message="Failed to load platform analytics" />;
-  }
+  const voting = votingEngines(engines).length;
+  const advisory = engines.filter((e) => engineState(e) === "advisory").length;
+  const totals = data?.totals;
+  const flagged = totals ? flaggedShare(totals) : null;
+  const avg = formatMs(data?.avgEngineMs);
+  const whose = scope === "mine" ? "your scans" : "every scan on Verdyx";
 
   return (
     <div className="space-y-6">
-      {/* Platform Stats Overview */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Total Analysis Volume</CardTitle>
-            <Activity className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalVolume}</div>
-            <div className="flex items-center gap-1 text-xs text-success mt-1">
-              <TrendingUp className="h-3 w-3" />
-              <span>{stats?.completedToday ?? 0} completed today</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Active Engines</CardTitle>
-            <Shield className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{activeEnginesCount}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {activeEnginesCount} online
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Threat Detection Rate</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{detectionRate}%</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {maliciousTotal + suspiciousTotal} threats identified
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Avg Response Time</CardTitle>
-            <Zap className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats?.avgResponseTime ?? "—"}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {stats?.avgResponseTime ? "Average engine processing time" : "No completed analyses timed yet"}
-            </p>
-          </CardContent>
-        </Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Every number on this tab counts <span className="text-foreground">{whose}</span>. Days and hours are in{" "}
+          {data?.timezone ?? timezone}.
+        </p>
+        <div className="flex gap-1.5" role="group" aria-label="Whose scans">
+          {(
+            [
+              ["mine", "My scans"],
+              ["all", "All of Verdyx"],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              size="sm"
+              variant={scope === key ? "default" : "outline"}
+              onClick={() => setScope(key)}
+              aria-pressed={scope === key}
+              data-testid={`analytics-scope-${key}`}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Threat Trends Over Time */}
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5" />
-              Threat Detection Trends
-            </CardTitle>
-            <CardDescription>Analysis outcomes by submission date</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={threatTrends}>
-                <defs>
-                  <linearGradient id="maliciousGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--destructive))" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="hsl(var(--destructive))" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="suspiciousGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--warning))" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="hsl(var(--warning))" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="cleanGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--accent))" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="hsl(var(--accent))" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="date"
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '11px' }}
-                  angle={-45}
-                  textAnchor="end"
-                  height={60}
-                />
-                <YAxis
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '12px' }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "var(--radius)",
-                  }}
-                />
-                <Legend />
-                <Area
-                  type="monotone"
-                  dataKey="malicious"
-                  stackId="1"
-                  stroke="hsl(var(--destructive))"
-                  fill="url(#maliciousGradient)"
-                  name="Malicious"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="suspicious"
-                  stackId="1"
-                  stroke="hsl(var(--warning))"
-                  fill="url(#suspiciousGradient)"
-                  name="Pending / Suspicious"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="clean"
-                  stackId="1"
-                  stroke="hsl(var(--accent))"
-                  fill="url(#cleanGradient)"
-                  name="Clean"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+      {isLoading ? (
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          {[...Array(4)].map((_, i) => (
+            <StatCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : isError || !data || !totals ? (
+        <InlineErrorState message="The analytics couldn't be loaded. Try again in a moment." />
+      ) : (
+        <>
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">Scans</CardTitle>
+                <ActivityIcon className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{totals.scans}</div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {totals.today} today · {totals.pending} in progress
+                  {totals.failed ? ` · ${totals.failed} failed` : ""}
+                </p>
+              </CardContent>
+            </Card>
 
-        {/* Hourly Analysis Volume */}
-        <Card className="glassmorphism border-primary/20">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Activity className="h-5 w-5" />
-              Analysis Volume (24h)
-            </CardTitle>
-            <CardDescription>Hourly submission distribution</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={hourlyVolume}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="hour"
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '11px' }}
-                  angle={-45}
-                  textAnchor="end"
-                  height={60}
-                />
-                <YAxis
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '12px' }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "var(--radius)",
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="analyses"
-                  stroke="hsl(var(--primary))"
-                  strokeWidth={2}
-                  dot={{ fill: "hsl(var(--primary))", r: 4 }}
-                  activeDot={{ r: 6 }}
-                  name="Analyses"
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">Engines voting</CardTitle>
+                <Shield className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{engines.length ? voting : "—"}</div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {engines.length
+                    ? `of ${engines.length}${advisory ? ` · ${advisory} advisory, not counted` : ""}`
+                    : "Engine status unavailable"}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">Flagged as threats</CardTitle>
+                <AlertTriangle className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold" data-testid="analytics-flagged">
+                  {flagged ?? "—"}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {totals.finished
+                    ? `${totals.malicious} malicious, ${totals.suspicious} suspicious of ${totals.finished} finished`
+                    : "No finished scans yet"}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">Avg engine time</CardTitle>
+                <Zap className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{avg ?? "—"}</div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {avg ? "Per engine, per scan" : "No engine times recorded yet"}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5" />
+                  Verdicts by day
+                </CardTitle>
+                <CardDescription>Scans from the last 14 days, by outcome, oldest first</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={daily}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      stroke="hsl(var(--muted-foreground))"
+                      style={{ fontSize: "11px" }}
+                      interval="preserveStartEnd"
+                    />
+                    <YAxis allowDecimals={false} stroke="hsl(var(--muted-foreground))" style={{ fontSize: "12px" }} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.3)" }} />
+                    <Legend />
+                    {OUTCOME_BARS.map((b) => (
+                      <Bar key={b.key} dataKey={b.key} name={b.name} stackId="day" fill={b.color} />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card className="glassmorphism border-primary/20">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Clock className="h-5 w-5" />
+                  Scans in the last 24 hours
+                </CardTitle>
+                <CardDescription>Scans started each hour, up to now</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={hourly}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      stroke="hsl(var(--muted-foreground))"
+                      style={{ fontSize: "11px" }}
+                      interval={2}
+                    />
+                    <YAxis allowDecimals={false} stroke="hsl(var(--muted-foreground))" style={{ fontSize: "12px" }} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.3)" }} />
+                    <Bar dataKey="scans" name="Scans" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Engine Performance Comparison */}
         <Card className="glassmorphism border-primary/20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5" />
-              Engine Performance
+              Engine performance
             </CardTitle>
-            <CardDescription>Top engines by accuracy rate</CardDescription>
+            <CardDescription>
+              From the benchmark run on {runDate(benchmark.ranAt)}: how much known malware each engine caught, and
+              how many clean files it wrongly flagged. Each engine is only given the files it reads.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            {enginePerformance.length === 0 ? (
-              <p className="flex h-[300px] items-center justify-center text-center text-sm text-muted-foreground">
-                Engine accuracy hasn&apos;t been measured yet.
-              </p>
-            ) : (
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={enginePerformance} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  type="number"
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '12px' }}
-                  domain={[0, 100]}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  stroke="hsl(var(--muted-foreground))"
-                  style={{ fontSize: '11px' }}
-                  width={100}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "var(--radius)",
-                  }}
-                />
-                <Bar dataKey="accuracy" fill="hsl(var(--primary))" radius={[0, 8, 8, 0]} name="Accuracy %" />
-              </BarChart>
-            </ResponsiveContainer>
-            )}
+          <CardContent className="space-y-3">
+            <ul className="space-y-3" data-testid="analytics-engine-performance">
+              {engineRows.map((row) => (
+                <li key={row.name} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="font-medium">{row.name}</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {row.caught}/{row.samples} caught · {row.falseAlarms}/{row.cleanFiles} false alarms
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                    role="img"
+                    aria-label={`${row.caughtPct.toFixed(1)}% of malware caught`}
+                  >
+                    <div className="h-full bg-primary" style={{ width: `${row.caughtPct}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <Link
+              href="/benchmark"
+              className="inline-block text-sm underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground"
+            >
+              The full benchmark
+            </Link>
           </CardContent>
         </Card>
 
-        {/* Live engine status */}
         <Card className="glassmorphism border-primary/20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -429,52 +304,32 @@ export function PlatformAnalytics() {
         </Card>
       </div>
 
-      {/* Analysis Type Distribution */}
-      <Card className="glassmorphism border-primary/20">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="h-5 w-5" />
-            Analysis Type Distribution
-          </CardTitle>
-          <CardDescription>Your submissions by analysis depth</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={analysisTypeData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis
-                dataKey="type"
-                stroke="hsl(var(--muted-foreground))"
-                style={{ fontSize: '12px' }}
-              />
-              <YAxis
-                stroke="hsl(var(--muted-foreground))"
-                style={{ fontSize: '12px' }}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: "var(--radius)",
-                }}
-                content={({ active, payload }) => {
-                  if (active && payload && payload.length) {
-                    const data = payload[0].payload;
-                    return (
-                      <div className="bg-card border border-border rounded-lg p-3">
-                        <p className="font-semibold">{data.type}</p>
-                        <p className="text-sm text-muted-foreground">Count: {data.count}</p>
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
-              <Bar dataKey="count" fill="hsl(var(--primary))" radius={[8, 8, 0, 0]} name="Analysis Count" />
-            </BarChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
+      {data && (
+        <Card className="glassmorphism border-primary/20">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <FileStack className="h-5 w-5" />
+              What was scanned
+            </CardTitle>
+            <CardDescription>Files, URLs and emails, all time</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {kinds.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">No scans yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={kinds}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                  <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" style={{ fontSize: "12px" }} />
+                  <YAxis allowDecimals={false} stroke="hsl(var(--muted-foreground))" style={{ fontSize: "12px" }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.3)" }} />
+                  <Bar dataKey="count" name="Scans" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} maxBarSize={80} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
