@@ -27,10 +27,17 @@ use tracing::warn;
 use uuid::Uuid;
 
 use crate::models::analysis_result::{
-    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
+    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict, STRONG_SIGNAL_KEY,
 };
 
 pub const ENGINE_NAME: &str = "Verdyx PE Model";
+
+/// A malicious score at least this high is strong evidence: engines that
+/// found nothing in the file can't outvote it into clean (the consensus is
+/// then at least Suspicious). Without it, the static and heuristic engines'
+/// clean votes outvoted the model on 30 of the benchmark's malicious Windows
+/// programs, all scored 0.99 or more; no clean file scored above 0.81.
+pub const STRONG_PROBABILITY: f32 = 0.95;
 
 /// Whether the model's verdict counts in the consensus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,6 +241,9 @@ impl PeModelAnalyzer {
         ]);
         if let Some(summary) = summary {
             metadata.insert("summary".to_string(), json!(summary));
+        }
+        if votes && verdict == ThreatVerdict::Malicious && probability >= STRONG_PROBABILITY {
+            metadata.insert(STRONG_SIGNAL_KEY.to_string(), json!(true));
         }
 
         let categories = match verdict {
@@ -471,6 +481,34 @@ mod tests {
             .unwrap()
             .contains("virtualallocex"));
         assert_eq!(det.metadata["counts_toward_verdict"], json!(true));
+        // 0.93 is below the strong-evidence bar.
+        assert!(!det.metadata.contains_key(STRONG_SIGNAL_KEY));
+    }
+
+    #[tokio::test]
+    async fn a_confident_malicious_score_is_strong_evidence() {
+        let base = serve(scoring_service(
+            reply("malicious", 0.99, true),
+            Arc::new(AtomicUsize::new(0)),
+        ))
+        .await;
+        let det = analyzer(Some(base), VotePolicy::Auto)
+            .analyze(&pe_bytes())
+            .await
+            .unwrap();
+        assert_eq!(det.metadata[STRONG_SIGNAL_KEY], json!(true));
+
+        // Only malicious verdicts: a suspicious one never is.
+        let base = serve(scoring_service(
+            reply("suspicious", 0.97, true),
+            Arc::new(AtomicUsize::new(0)),
+        ))
+        .await;
+        let det = analyzer(Some(base), VotePolicy::Auto)
+            .analyze(&pe_bytes())
+            .await
+            .unwrap();
+        assert!(!det.metadata.contains_key(STRONG_SIGNAL_KEY));
     }
 
     #[tokio::test]
