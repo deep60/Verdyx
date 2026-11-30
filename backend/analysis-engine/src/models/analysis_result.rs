@@ -253,8 +253,10 @@ pub const AGGREGATE_KEY: &str = "aggregate";
 /// verdict: engines that found nothing can't outvote a confirmed sample.
 pub const AUTHORITATIVE_KEY: &str = "authoritative";
 
-/// Metadata key marking a malicious vote backed by a specific rule match
-/// (a YARA rule, a signature, or heuristic patterns scoring high). Engines
+/// Metadata key marking a malicious vote backed by strong evidence: a
+/// specific rule match (a YARA rule, a signature, or heuristic patterns
+/// scoring high), or the Windows program model's score at 0.95 or more
+/// (pe_model_analyzer.rs). Engines
 /// that found nothing are absence of evidence, so they can't turn it into a
 /// clean verdict: the result is at least Suspicious. Unlike
 /// [`AUTHORITATIVE_KEY`], it doesn't force Malicious, because a rule can
@@ -581,7 +583,7 @@ impl AnalysisResult {
                 )
             } else if outvoted_strong {
                 format!(
-                    "Suspicious: {} matched specific malicious patterns. Engines that found nothing can't clear that, so the file needs a closer look. {flagged}{not_voting_note}",
+                    "Suspicious: {} found strong evidence that it's malicious. Engines that found nothing can't clear that, so the file needs a closer look. {flagged}{not_voting_note}",
                     strong_by.join(", ")
                 )
             } else if confirmed_by.is_empty() {
@@ -857,7 +859,31 @@ mod consensus_tests {
         assert_eq!(r.consensus_verdict, ThreatVerdict::Suspicious);
         assert!(r
             .consensus_explanation
-            .starts_with("Suspicious: Verdyx Heuristic Engine matched"));
+            .starts_with("Suspicious: Verdyx Heuristic Engine found strong evidence"));
+    }
+
+    #[test]
+    fn a_confident_model_verdict_is_not_outvoted_into_clean() {
+        // The benchmark case: the Windows program model scored a sample 0.99
+        // malicious, and the static and heuristic engines found nothing in
+        // it. A plain majority made that clean.
+        let r = result_of(vec![
+            det(
+                "Verdyx PE Model",
+                ThreatVerdict::Malicious,
+                &[(STRONG_SIGNAL_KEY, true.into())],
+            ),
+            det("Verdyx Static Analyzer", ThreatVerdict::Benign, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Suspicious);
+        // A less certain score still loses to two clean votes.
+        let r = result_of(vec![
+            det("Verdyx PE Model", ThreatVerdict::Malicious, &[]),
+            det("Verdyx Static Analyzer", ThreatVerdict::Benign, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Benign);
     }
 
     #[test]
