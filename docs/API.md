@@ -316,11 +316,30 @@ A monitored domain is scanned like `POST /findings/scan` on
 `https://<domain>/`, in the name of the person who turned monitoring on. The
 first run is the baseline. After that, a run with new live subdomains, new
 issues or reopened issues sends a `monitor.changed` webhook event to that
-person's webhooks, with `assetId`, `domain`, `teamId`, `scanId`, `status`,
-`newSubdomains`, `newFindings`, `reopened`, `notCompared` and `url`. Nothing
-is sent for subdomains no longer live or issues not seen. A failed run is
-retried an hour later, up to three times. See
-[design/monitoring.md](design/monitoring.md).
+person's webhooks, and saves it in the owner's alerts inbox (below). The
+event has `alertId`, `assetId`, `domain`, `teamId`, `scanId`, `status`,
+`newSubdomains`, `newFindings`, `reopened`, `findings` (each issue's `id`,
+`fingerprint`, `title`, `severity` and `reason`), `topSeverity`,
+`notCompared` and `url`. Only what passes the owner's alert rules is
+included, and nothing is sent when nothing passes. Nothing is sent for
+subdomains no longer live or issues not seen. A failed run is retried an hour
+later, up to three times. See [design/monitoring.md](design/monitoring.md).
+
+## Alerts
+
+What monitoring found, kept per owner (a person or a team; a team shares one
+inbox). The newest 500 are kept. See [design/alerts.md](design/alerts.md).
+
+| Endpoint | |
+|---|---|
+| `GET /alerts?teamId=&unread=true` | Alerts, newest first (up to 200), with `unread` (the count) and `yourRole` |
+| `POST /alerts/{id}/read` | Mark one read, for everyone on the team |
+| `POST /alerts/read-all` | `{ "teamId" }`: mark all read. Returns `marked` |
+| `GET /alerts/rules?teamId=` | The rules (defaults if never saved), and `canEdit` |
+| `PUT /alerts/rules` | `{ "teamId", "newSubdomains", "newIssues", "reopened", "minSeverity" }`. For a team, owners and admins only |
+
+`minSeverity` (`info`, `low`, `medium`, `high`, `critical`) applies to issues.
+New subdomains have no severity, so it doesn't filter them.
 
 ## Marketplace network
 

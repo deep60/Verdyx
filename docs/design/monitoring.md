@@ -54,6 +54,10 @@ in the alert's `notCompared`.
 
 ## How it alerts
 
+Every alert is saved in the owner's alerts inbox and filtered by their alert
+rules first (see [alerts.md](alerts.md)). The webhook below carries only what
+passed.
+
 A `monitor.changed` webhook event to the webhooks of the person who turned
 monitoring on (subscribed to `monitor.changed` or `*`):
 

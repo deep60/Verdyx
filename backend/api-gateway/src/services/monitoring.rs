@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::handlers::alerts;
 use crate::handlers::findings::{self, ScanError};
 use crate::handlers::organization::member_role;
 use crate::services::{audit, webhook_delivery};
@@ -233,31 +234,108 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
     .record(pool)
     .await;
 
-    let Some(mut alert) = alert_for(&out.changes, out.reopened) else {
+    let Some(raw) = alert_for(&out.changes, out.reopened) else {
         return Ok(());
     };
-    alert["assetId"] = json!(due.id);
-    alert["domain"] = json!(due.domain);
-    alert["teamId"] = json!(due.organization_id);
-    alert["scanId"] = json!(out.scan_id);
-    alert["status"] = json!(status);
-    alert["url"] = json!(format!(
-        "{}/dashboard#findings",
-        webhook_delivery::web_url()
-    ));
+    // The issues behind the changes, then the owner's rules on top.
+    let new_fingerprints = strings(&raw["newFindings"]);
+    let items = alerts::items_for_run(pool, due.owner_id, out.scan_id, &new_fingerprints).await?;
+    let rules = alerts::rules_for(pool, due.owner_id).await?;
+    let Some((subdomains, items)) =
+        alerts::apply_rules(&rules, strings(&raw["newSubdomains"]), items)
+    else {
+        return Ok(());
+    };
+    let not_compared = strings(&raw["notCompared"]);
+    let alert_id = alerts::record(
+        pool,
+        &alerts::NewAlert {
+            owner: due.owner_id,
+            team: due.organization_id,
+            asset: Some(due.id),
+            scan: out.scan_id,
+            domain: &due.domain,
+            subdomains: subdomains.clone(),
+            items: items.clone(),
+            not_compared: not_compared.clone(),
+        },
+    )
+    .await?;
+
+    let payload = webhook_payload(WebhookAlert {
+        alert_id,
+        asset_id: due.id,
+        domain: &due.domain,
+        team_id: due.organization_id,
+        scan_id: out.scan_id,
+        status,
+        subdomains: &subdomains,
+        items: &items,
+        not_compared: &not_compared,
+    });
     sqlx::query(shared::webhooks::ENQUEUE_SQL)
         .bind(actor)
         .bind(shared::webhooks::MONITOR_CHANGED)
-        .bind(&alert)
+        .bind(&payload)
         .execute(pool)
         .await?;
     tag(audit::Event::system("monitoring.changed")
-        .target("scan", out.scan_id)
+        .target("alert", alert_id)
         .detail("domain", due.domain.clone())
-        .detail("alert", alert))
+        .detail("scanId", out.scan_id.to_string())
+        .detail("newSubdomains", subdomains.len())
+        .detail("issues", items.len()))
     .record(pool)
     .await;
     Ok(())
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub struct WebhookAlert<'a> {
+    pub alert_id: Uuid,
+    pub asset_id: Uuid,
+    pub domain: &'a str,
+    pub team_id: Option<Uuid>,
+    pub scan_id: Uuid,
+    pub status: &'a str,
+    pub subdomains: &'a [String],
+    pub items: &'a [alerts::Item],
+    pub not_compared: &'a [String],
+}
+
+/// The `monitor.changed` event: only what passed the rules.
+pub fn webhook_payload(a: WebhookAlert<'_>) -> Value {
+    let new_findings: Vec<&str> = a
+        .items
+        .iter()
+        .filter(|i| i.reason == "new")
+        .map(|i| i.fingerprint.as_str())
+        .collect();
+    let reopened = a.items.iter().filter(|i| i.reason == "reopened").count();
+    json!({
+        "alertId": a.alert_id,
+        "assetId": a.asset_id,
+        "domain": a.domain,
+        "teamId": a.team_id,
+        "scanId": a.scan_id,
+        "status": a.status,
+        "newSubdomains": a.subdomains,
+        "newFindings": new_findings,
+        "reopened": reopened,
+        "findings": a.items,
+        "topSeverity": alerts::top_severity(a.items),
+        "notCompared": a.not_compared,
+        "url": format!("{}/dashboard#alerts", webhook_delivery::web_url()),
+    })
 }
 
 /// One round: reserve due assets and scan them one at a time.
@@ -327,6 +405,41 @@ mod tests {
         assert_eq!(next_scan(now, 24, 1), h(1));
         assert_eq!(next_scan(now, 24, 3), h(1));
         assert_eq!(next_scan(now, 24, 4), h(24));
+    }
+
+    #[test]
+    fn the_webhook_carries_only_what_passed_the_rules() {
+        let item = |reason: &str, fp: &str, severity: &str| alerts::Item {
+            id: Uuid::nil(),
+            fingerprint: fp.into(),
+            title: "t".into(),
+            severity: severity.into(),
+            reason: reason.into(),
+        };
+        let items = [
+            item("new", "takeover:a.example.com", "high"),
+            item(
+                "reopened",
+                "key:example.com:Stripe key:sk_live_…abcd",
+                "critical",
+            ),
+        ];
+        let p = webhook_payload(WebhookAlert {
+            alert_id: Uuid::nil(),
+            asset_id: Uuid::nil(),
+            domain: "example.com",
+            team_id: None,
+            scan_id: Uuid::nil(),
+            status: "complete",
+            subdomains: &["a.example.com".to_string()],
+            items: &items,
+            not_compared: &[],
+        });
+        assert_eq!(p["newFindings"], json!(["takeover:a.example.com"]));
+        assert_eq!(p["reopened"], 1);
+        assert_eq!(p["topSeverity"], "critical");
+        assert_eq!(p["findings"][1]["reason"], "reopened");
+        assert!(p["url"].as_str().unwrap().ends_with("/dashboard#alerts"));
     }
 
     #[test]
