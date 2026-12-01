@@ -109,3 +109,62 @@ export function rulesSummary(r: AlertRules): string {
   const floor = issues && r.minSeverity !== "info" ? ` Issues alert only at ${r.minSeverity} severity or above.` : "";
   return `Alerts on ${kinds.join(", ")}.${floor}`;
 }
+
+// ─── Email (docs/design/alert-email.md) ─────────────────────────────────
+
+export const ALERT_EMAIL = "/api/alerts/email";
+
+export type EmailMode = "off" | "instant" | "daily";
+
+export interface EmailSettings {
+  mode: EmailMode;
+  digestHour: number;
+  quietStart: number | null;
+  quietEnd: number | null;
+  timezone: string;
+}
+
+export interface EmailResponse {
+  settings: EmailSettings;
+  address: string | null;
+  addressVerified: boolean;
+  emailAvailable: boolean;
+  lastSentAt: string | null;
+  lastError: string | null;
+}
+
+export const EMAIL_MODE_LABELS: Record<EmailMode, string> = {
+  daily: "Daily digest",
+  instant: "As they happen",
+  off: "Off",
+};
+
+export const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+/** The browser's time zone, or UTC if it can't say. */
+export function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+/** Why alert email can't reach this person, if it can't. */
+export function emailBlocker(r: Pick<EmailResponse, "emailAvailable" | "addressVerified" | "address">): string | null {
+  if (!r.emailAvailable) return "Email isn't set up on this server yet, so alerts stay in this inbox.";
+  if (!r.address) return "Your account has no email address.";
+  if (!r.addressVerified) return `Verify ${r.address} first; alert emails only go to a verified address.`;
+  return null;
+}
+
+/** What the email settings mean, in a sentence. */
+export function emailSummary(s: EmailSettings): string {
+  if (s.mode === "off") return "No alert emails.";
+  if (s.mode === "daily") return `One email a day at ${hourLabel(s.digestHour)} (${s.timezone}) with the alerts still unread.`;
+  const quiet =
+    s.quietStart !== null && s.quietEnd !== null && s.quietStart !== s.quietEnd
+      ? `, except ${hourLabel(s.quietStart)} to ${hourLabel(s.quietEnd)} (${s.timezone}), when they wait and go out together`
+      : "";
+  return `An email as alerts arrive${quiet}.`;
+}

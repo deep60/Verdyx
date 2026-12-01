@@ -17,7 +17,9 @@ use uuid::Uuid;
 
 use crate::handlers::organization::member_role;
 use crate::middleware::auth::Claims;
+use crate::services::alert_email::{self, MODES};
 use crate::services::audit;
+use crate::services::mailer::Mailer;
 use crate::AppState;
 
 /// Alerts kept per owner; older ones are removed as new ones arrive.
@@ -205,6 +207,7 @@ pub async fn record(pool: &sqlx::PgPool, a: &NewAlert<'_>) -> Result<Uuid, sqlx:
     .bind(KEEP_ALERTS)
     .execute(pool)
     .await?;
+    alert_email::enqueue(pool, id, a.owner, a.team).await?;
     Ok(id)
 }
 
@@ -440,6 +443,139 @@ pub async fn put_rules(
     ))
 }
 
+// ─── Email settings ───────────────────────────────────────────────────────
+
+#[derive(sqlx::FromRow)]
+struct EmailRow {
+    mode: String,
+    digest_hour: i32,
+    quiet_start: Option<i32>,
+    quiet_end: Option<i32>,
+    timezone: String,
+    last_sent_at: Option<DateTime<Utc>>,
+    last_error: Option<String>,
+}
+
+async fn email_json(pool: &sqlx::PgPool, user: Uuid) -> Result<Value, sqlx::Error> {
+    let row: Option<EmailRow> = sqlx::query_as(
+        "SELECT mode, digest_hour, quiet_start, quiet_end, timezone, last_sent_at, last_error
+         FROM alert_email_settings WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await?;
+    let address: Option<(String, Option<bool>)> =
+        sqlx::query_as("SELECT email, is_verified FROM users WHERE id = $1")
+            .bind(user)
+            .fetch_optional(pool)
+            .await?;
+    let r = row.unwrap_or(EmailRow {
+        mode: "daily".into(),
+        digest_hour: 8,
+        quiet_start: None,
+        quiet_end: None,
+        timezone: "UTC".into(),
+        last_sent_at: None,
+        last_error: None,
+    });
+    Ok(json!({
+        "settings": {
+            "mode": r.mode, "digestHour": r.digest_hour,
+            "quietStart": r.quiet_start, "quietEnd": r.quiet_end, "timezone": r.timezone,
+        },
+        "address": address.as_ref().map(|a| a.0.clone()),
+        "addressVerified": address.and_then(|a| a.1).unwrap_or(false),
+        "emailAvailable": Mailer::available(),
+        "lastSentAt": r.last_sent_at,
+        "lastError": r.last_error,
+    }))
+}
+
+/// `GET /alerts/email`: the caller's alert email settings.
+pub async fn get_email(
+    State(state): State<AppState>,
+    claims: Claims,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(
+        email_json(state.db.pool(), claims.sub)
+            .await
+            .map_err(db_err)?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailRequest {
+    pub mode: String,
+    pub digest_hour: i32,
+    pub quiet_start: Option<i32>,
+    pub quiet_end: Option<i32>,
+    pub timezone: String,
+}
+
+/// What's wrong with requested email settings, if anything.
+pub fn email_problem(r: &EmailRequest) -> Option<&'static str> {
+    let hour = |h: i32| (0..=23).contains(&h);
+    if !MODES.contains(&r.mode.as_str()) {
+        return Some("mode must be off, instant or daily");
+    }
+    if !hour(r.digest_hour) {
+        return Some("digestHour must be 0 to 23");
+    }
+    match (r.quiet_start, r.quiet_end) {
+        (None, None) => {}
+        (Some(s), Some(e)) if hour(s) && hour(e) => {}
+        _ => return Some("quietStart and quietEnd must both be set, 0 to 23, or both empty"),
+    }
+    if alert_email::parse_tz(&r.timezone).is_none() {
+        return Some("timezone must be an IANA name such as Europe/Berlin");
+    }
+    None
+}
+
+/// `PUT /alerts/email`
+pub async fn put_email(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(req): Json<EmailRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if let Some(problem) = email_problem(&req) {
+        return Err(err(StatusCode::BAD_REQUEST, problem));
+    }
+    let pool = state.db.pool();
+    sqlx::query(
+        "INSERT INTO alert_email_settings (user_id, mode, digest_hour, quiet_start, quiet_end,
+                                           timezone, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW())
+         ON CONFLICT (user_id) DO UPDATE SET
+           mode = EXCLUDED.mode, digest_hour = EXCLUDED.digest_hour,
+           quiet_start = EXCLUDED.quiet_start, quiet_end = EXCLUDED.quiet_end,
+           timezone = EXCLUDED.timezone, failures = 0, next_try_at = NULL,
+           last_error = NULL, updated_at = NOW()",
+    )
+    .bind(claims.sub)
+    .bind(&req.mode)
+    .bind(req.digest_hour)
+    .bind(req.quiet_start)
+    .bind(req.quiet_end)
+    .bind(&req.timezone)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    if req.mode == "off" {
+        sqlx::query("DELETE FROM alert_email_queue WHERE user_id = $1")
+            .bind(claims.sub)
+            .execute(pool)
+            .await
+            .map_err(db_err)?;
+    }
+    audit::Event::by(&claims, "alerts.email_changed")
+        .detail("mode", req.mode.clone())
+        .record(pool)
+        .await;
+    Ok(Json(email_json(pool, claims.sub).await.map_err(db_err)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,6 +653,38 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].reason, "new");
         assert_eq!(top_severity(&[]), None);
+    }
+
+    #[test]
+    fn email_settings_are_checked() {
+        let ok = EmailRequest {
+            mode: "instant".into(),
+            digest_hour: 8,
+            quiet_start: Some(22),
+            quiet_end: Some(7),
+            timezone: "Europe/Berlin".into(),
+        };
+        assert_eq!(email_problem(&ok), None);
+        let bad = |f: fn(&mut EmailRequest)| {
+            let mut r = EmailRequest {
+                mode: ok.mode.clone(),
+                timezone: ok.timezone.clone(),
+                ..ok
+            };
+            f(&mut r);
+            email_problem(&r)
+        };
+        assert!(bad(|r| r.mode = "weekly".into()).is_some());
+        assert!(bad(|r| r.digest_hour = 24).is_some());
+        assert!(bad(|r| r.quiet_end = None).is_some(), "both or neither");
+        assert!(bad(|r| r.timezone = "Mars/Olympus".into()).is_some());
+        assert_eq!(
+            bad(|r| {
+                r.quiet_start = None;
+                r.quiet_end = None;
+            }),
+            None
+        );
     }
 
     #[test]

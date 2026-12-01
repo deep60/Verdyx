@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, Loader2 } from "lucide-react";
+import { Bell, CheckCheck, Loader2, Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,10 +15,16 @@ import { timeAgo } from "@/lib/live-hunts";
 import { cn } from "@/lib/utils";
 import {
   ALERTS,
+  ALERT_EMAIL,
+  EMAIL_MODE_LABELS,
   MIN_SEVERITY_LABELS,
   SEVERITIES,
   alertHeadline,
   alertsUrl,
+  browserTimeZone,
+  emailBlocker,
+  emailSummary,
+  hourLabel,
   itemName,
   rulesSummary,
   rulesUrl,
@@ -26,6 +32,9 @@ import {
   type Alert,
   type AlertList,
   type AlertRules,
+  type EmailMode,
+  type EmailResponse,
+  type EmailSettings,
   type RulesResponse,
   type Severity,
 } from "@/lib/alerts";
@@ -189,6 +198,147 @@ function RulesCard({ scope }: { scope: string }) {
   );
 }
 
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+function HourSelect({
+  value,
+  onChange,
+  label,
+  disabled,
+}: {
+  value: number;
+  onChange: (h: number) => void;
+  label: string;
+  disabled: boolean;
+}) {
+  return (
+    <Select value={String(value)} onValueChange={(v) => onChange(Number(v))} disabled={disabled}>
+      <SelectTrigger className="h-8 w-[92px] text-xs" aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {HOURS.map((h) => (
+          <SelectItem key={h} value={String(h)}>
+            {hourLabel(h)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** The caller's own alert email settings; they cover personal and team alerts. */
+function EmailCard() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data } = useQuery<EmailResponse>({ queryKey: [ALERT_EMAIL] });
+  const [edits, setDraft] = useState<EmailSettings | null>(null);
+
+  const save = useMutation({
+    mutationFn: async (s: EmailSettings) =>
+      (await apiRequest("PUT", ALERT_EMAIL, { ...s, timezone: browserTimeZone() })).json(),
+    onSuccess: (r: EmailResponse) => {
+      queryClient.setQueryData([ALERT_EMAIL], r);
+      setDraft(null);
+      toast({ title: "Email settings saved", description: emailSummary(r.settings) });
+    },
+    onError: (err) =>
+      toast({ title: "Couldn't save", description: serverMessage(err, "Please try again."), variant: "destructive" }),
+  });
+
+  if (!data) return null;
+  const draft = edits ?? data.settings;
+  const changed = JSON.stringify(draft) !== JSON.stringify(data.settings) || data.settings.timezone !== browserTimeZone();
+  const blocker = emailBlocker(data);
+  const quiet = draft.quietStart !== null && draft.quietEnd !== null;
+  const busy = save.isPending;
+
+  return (
+    <div className="space-y-3 rounded-md border border-border/60 p-3" data-testid="alert-email">
+      <div>
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <Mail className="h-4 w-4 text-primary" /> Email
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Your own setting, for your alerts and every team you&apos;re in. {emailSummary(data.settings)}
+        </p>
+      </div>
+      {blocker && <p className="text-xs text-amber-600 dark:text-amber-400">{blocker}</p>}
+      {data.lastError && !blocker && (
+        <p className="text-xs text-amber-600 dark:text-amber-400">The last email couldn&apos;t be sent: {data.lastError}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={draft.mode} onValueChange={(v) => setDraft({ ...draft, mode: v as EmailMode })} disabled={busy}>
+          <SelectTrigger className="h-8 w-[160px] text-xs" aria-label="When to email">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(EMAIL_MODE_LABELS) as EmailMode[]).map((m) => (
+              <SelectItem key={m} value={m}>
+                {EMAIL_MODE_LABELS[m]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {draft.mode === "daily" && (
+          <>
+            <span className="text-xs">at</span>
+            <HourSelect
+              value={draft.digestHour}
+              onChange={(h) => setDraft({ ...draft, digestHour: h })}
+              label="Digest hour"
+              disabled={busy}
+            />
+          </>
+        )}
+      </div>
+      {draft.mode === "instant" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Checkbox
+            id="quiet-hours"
+            checked={quiet}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              setDraft(v === true ? { ...draft, quietStart: 22, quietEnd: 7 } : { ...draft, quietStart: null, quietEnd: null })
+            }
+          />
+          <Label htmlFor="quiet-hours" className="text-xs font-normal">
+            Quiet hours
+          </Label>
+          {quiet && (
+            <>
+              <HourSelect
+                value={draft.quietStart ?? 22}
+                onChange={(h) => setDraft({ ...draft, quietStart: h })}
+                label="Quiet hours start"
+                disabled={busy}
+              />
+              <span className="text-xs">to</span>
+              <HourSelect
+                value={draft.quietEnd ?? 7}
+                onChange={(h) => setDraft({ ...draft, quietEnd: h })}
+                label="Quiet hours end"
+                disabled={busy}
+              />
+            </>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" className="h-8" disabled={!changed || busy} onClick={() => save.mutate(draft)}>
+          {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+          Save email settings
+        </Button>
+        <span className="text-[11px] text-muted-foreground">
+          Times are in {browserTimeZone()}
+          {data.address ? ` · to ${data.address}` : ""}
+          {data.lastSentAt ? ` · last sent ${timeAgo(data.lastSentAt)}` : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** Alerts from monitoring, newest first, and the rules for what counts. */
 export function AlertsPanel() {
   const { toast } = useToast();
@@ -240,7 +390,10 @@ export function AlertsPanel() {
         </Select>
       </div>
 
-      <RulesCard key={scope} scope={scope} />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <RulesCard key={scope} scope={scope} />
+        <EmailCard />
+      </div>
 
       {isError ? (
         <p className="text-sm text-destructive">

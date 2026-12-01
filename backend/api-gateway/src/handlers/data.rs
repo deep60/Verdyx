@@ -335,6 +335,14 @@ pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(),
         .bind(user)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM alert_email_queue WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM alert_email_settings WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
         .bind(user)
         .execute(&mut *tx)

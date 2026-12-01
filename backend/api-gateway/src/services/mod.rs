@@ -1,3 +1,4 @@
+pub mod alert_email;
 pub mod audit;
 pub mod auth_service;
 pub mod blockchain;
@@ -6,6 +7,7 @@ pub mod chain_indexer;
 pub mod consensus_client;
 pub mod database;
 pub mod event_bus;
+pub mod mailer;
 pub mod monitoring;
 pub mod oidc;
 pub mod plans;

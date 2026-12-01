@@ -5,7 +5,12 @@ import { AlertsPanel } from "@/components/alerts-panel";
 import { toDashboardTab } from "@/lib/dashboard";
 import {
   ALERTS,
+  ALERT_EMAIL,
   ALERT_RULES,
+  emailBlocker,
+  emailSummary,
+  hourLabel,
+  type EmailResponse,
   alertHeadline,
   alertsUrl,
   itemName,
@@ -98,5 +103,41 @@ describe("alerts", () => {
     expect(html).not.toContain("Save rules");
     expect(html).toContain("Only team owners and admins can change the rules.");
     expect(html).toContain("No alerts yet");
+  });
+
+  it("says when and whether alert email is sent", () => {
+    const base = { mode: "daily" as const, digestHour: 8, quietStart: null, quietEnd: null, timezone: "Europe/Berlin" };
+    expect(hourLabel(7)).toBe("07:00");
+    expect(emailSummary(base)).toBe("One email a day at 08:00 (Europe/Berlin) with the alerts still unread.");
+    expect(emailSummary({ ...base, mode: "instant" })).toBe("An email as alerts arrive.");
+    expect(emailSummary({ ...base, mode: "instant", quietStart: 22, quietEnd: 7 })).toBe(
+      "An email as alerts arrive, except 22:00 to 07:00 (Europe/Berlin), when they wait and go out together.",
+    );
+    expect(emailSummary({ ...base, mode: "off" })).toBe("No alert emails.");
+
+    const ok = { emailAvailable: true, address: "me@example.com", addressVerified: true };
+    expect(emailBlocker(ok)).toBeNull();
+    expect(emailBlocker({ ...ok, emailAvailable: false })).toMatch(/isn't set up on this server/);
+    expect(emailBlocker({ ...ok, addressVerified: false })).toMatch(/Verify me@example.com first/);
+  });
+
+  it("shows the email settings and why email can't arrive", () => {
+    const email: EmailResponse = {
+      settings: { mode: "daily", digestHour: 8, quietStart: null, quietEnd: null, timezone: "UTC" },
+      address: "me@example.com",
+      addressVerified: false,
+      emailAvailable: true,
+      lastSentAt: null,
+      lastError: null,
+    };
+    const html = render([
+      [[ALERTS], { alerts: [], unread: 0, yourRole: "owner" }],
+      [[ALERT_RULES], { rules: defaults, canEdit: true, severities: [] }],
+      [[ALERT_EMAIL], email],
+    ]);
+    expect(html).toContain('data-testid="alert-email"');
+    expect(html).toContain("Verify me@example.com first");
+    expect(html).toContain('aria-label="Digest hour"');
+    expect(html).toContain("Save email settings");
   });
 });
