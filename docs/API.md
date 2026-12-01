@@ -341,6 +341,20 @@ inbox). The newest 500 are kept. See [design/alerts.md](design/alerts.md).
 `minSeverity` (`info`, `low`, `medium`, `high`, `critical`) applies to issues.
 New subdomains have no severity, so it doesn't filter them.
 
+### Alert email
+
+Each person's own setting, covering their alerts and every team they're in.
+See [design/alert-email.md](design/alert-email.md).
+
+| Endpoint | |
+|---|---|
+| `GET /alerts/email` | `settings` (`mode`, `digestHour`, `quietStart`, `quietEnd`, `timezone`), `address`, `addressVerified`, `emailAvailable` (SMTP is set up), `lastSentAt`, `lastError` |
+| `PUT /alerts/email` | `{ "mode": "off" \| "instant" \| "daily", "digestHour": 8, "quietStart": 22, "quietEnd": 7, "timezone": "Europe/Berlin" }`. Quiet hours are both set or both `null`; they only hold back instant emails. `timezone` is an IANA name |
+
+The default is a daily digest at 08:00 UTC of the alerts still unread. Email
+only goes to a verified address, and several alerts due at once go out as one
+email.
+
 ## Marketplace network
 
 `GET /api/v1/chain` (public) tells the website which network and contracts the

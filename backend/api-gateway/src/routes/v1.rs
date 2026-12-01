@@ -388,6 +388,7 @@ fn alert_routes() -> Router<AppState> {
         .route("/", get(al::list))
         .route("/read-all", post(al::read_all))
         .route("/rules", get(al::get_rules).put(al::put_rules))
+        .route("/email", get(al::get_email).put(al::put_email))
         .route("/{id}/read", post(al::mark_read))
 }
 

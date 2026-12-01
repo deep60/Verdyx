@@ -61,6 +61,6 @@ rules.
 
 ## Not in this slice
 
-- Email, digests and quiet hours (5b).
+- Email, digests and quiet hours: see [alert-email.md](alert-email.md).
 - Per-person read state within a team.
 - Per-domain rules.
