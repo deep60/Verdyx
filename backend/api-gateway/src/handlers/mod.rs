@@ -9,6 +9,7 @@ use thiserror::Error;
 // Handler modules
 pub mod activity;
 pub mod analysis;
+pub mod assets;
 pub mod audit;
 pub mod auth;
 pub mod bounty;

@@ -68,8 +68,9 @@ A finding belongs to a person or to a team, like scans and live hunts.
 
 ## Not in this slice
 
-- **Domain ownership verification** (DNS TXT, HTTP file), and passive versus
-  active permissions. This is the next slice. Until then, findings use the
-  same public, read-only checks recon already runs for anyone.
+- Passive versus active permissions. Domain ownership verification is now in
+  [Assets](assets.md), and findings on a verified domain are marked as the
+  owner's. Findings still use the same public, read-only checks recon runs
+  for anyone.
 - Scheduled scans, change alerts, tickets (GitHub, Jira, Slack), SARIF.
 - Findings from file, URL and email scans.
