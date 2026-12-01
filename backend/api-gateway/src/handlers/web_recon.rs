@@ -1102,6 +1102,123 @@ async fn analyze_javascript(page_url: &str, root: &str) -> Value {
     })
 }
 
+// ─── Retests ──────────────────────────────────────────────────────────────
+
+/// What checking one issue again found.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Recheck {
+    /// Still there, with what was seen.
+    Present(Value),
+    /// Checked and gone, with what was seen instead.
+    Absent(Value),
+    /// The check couldn't run, so nothing can be said. Never counts as fixed.
+    Inconclusive(String),
+}
+
+/// Checks one subdomain for a takeover again, with fresh DNS.
+pub(crate) async fn recheck_takeover(subdomain: &str) -> Recheck {
+    let r = resolve(&api_client(Duration::from_secs(6)), subdomain).await;
+    takeover_recheck(subdomain, &r, || async {
+        let cname = r.cname.as_deref().unwrap_or_default();
+        let fingerprint = service_for(cname).and_then(|s| s.fingerprint)?;
+        let client = target_client(Duration::from_secs(8));
+        for scheme in ["https", "http"] {
+            let url = format!("{scheme}://{subdomain}/");
+            if let Ok((_, _, body)) = fetch_limited(&client, &url, 64 * 1024).await {
+                return Some((url, body.contains(fingerprint)));
+            }
+        }
+        None
+    })
+    .await
+}
+
+/// The decision for [`recheck_takeover`]. `page` fetches the subdomain and
+/// says whether the service's "nothing here" text is on it, or `None` if the
+/// page couldn't be fetched.
+async fn takeover_recheck<F, Fut>(subdomain: &str, r: &Resolution, page: F) -> Recheck
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Option<(String, bool)>>,
+{
+    let dns = json!({ "subdomain": subdomain, "status": r.status, "cname": r.cname, "ips": r.ips });
+    if r.status == "error" {
+        return Recheck::Inconclusive("The DNS lookup failed.".into());
+    }
+    if let Some(hit) = takeover_from_dns(subdomain, r) {
+        return Recheck::Present(json!({ "dns": dns, "detail": hit["evidence"] }));
+    }
+    let fingerprint = r
+        .cname
+        .as_deref()
+        .and_then(service_for)
+        .and_then(|s| s.fingerprint);
+    if r.status == "live" && fingerprint.is_some() {
+        return match page().await {
+            None => Recheck::Inconclusive("The page couldn't be fetched.".into()),
+            Some((url, true)) => Recheck::Present(json!({
+                "dns": dns,
+                "detail": format!("{url} still shows \"{}\".", fingerprint.unwrap_or_default()),
+            })),
+            Some((url, false)) => Recheck::Absent(json!({
+                "dns": dns,
+                "detail": format!("{url} no longer shows the unclaimed-service page."),
+            })),
+        };
+    }
+    Recheck::Absent(json!({
+        "dns": dns,
+        "detail": match &r.cname {
+            Some(c) => format!("The CNAME to {c} now resolves, so nothing is left to claim."),
+            None => "No CNAME to a third-party service any more.".to_string(),
+        },
+    }))
+}
+
+/// Checks a page's own JavaScript again for one key.
+pub(crate) async fn recheck_key(page_url: &str, root: &str, kind: &str, masked: &str) -> Recheck {
+    key_recheck(&analyze_javascript(page_url, root).await, kind, masked)
+}
+
+/// The decision for [`recheck_key`], from a fresh JavaScript report.
+fn key_recheck(js: &Value, kind: &str, masked: &str) -> Recheck {
+    if js["available"] != json!(true) {
+        return Recheck::Inconclusive(
+            js["error"]
+                .as_str()
+                .unwrap_or("The page couldn't be fetched.")
+                .to_string(),
+        );
+    }
+    let found = js["exposedKeys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|k| k["kind"] == kind && k["masked"] == masked);
+    let read: Vec<&Value> = js["scripts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["status"] == "read")
+        .map(|s| &s["url"])
+        .collect();
+    let failed = js["scripts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|s| s["status"] == "failed");
+    let seen = json!({ "pageUrl": js["pageUrl"], "scriptsRead": read });
+    match found {
+        Some(k) => Recheck::Present(json!({ "seen": seen, "source": k["source"] })),
+        // A script that didn't load may still hold the key.
+        None if failed => Recheck::Inconclusive(
+            "Some of the page's scripts couldn't be read, so the key may still be in one of them."
+                .into(),
+        ),
+        None => Recheck::Absent(json!({ "seen": seen })),
+    }
+}
+
 // ─── The report ───────────────────────────────────────────────────────────
 
 /// The subdomain list for a report, with DNS facts where they were looked up.
@@ -1414,6 +1531,92 @@ mod tests {
         let items = subdomain_items(&["a.example.com".into(), "b.example.com".into()], &resolved);
         assert_eq!(items[0]["status"], "live");
         assert_eq!(items[1]["status"], "unchecked");
+    }
+
+    fn res(status: &'static str, cname: Option<&str>) -> Resolution {
+        Resolution {
+            status,
+            ips: if status == "live" {
+                vec!["203.0.113.9".into()]
+            } else {
+                vec![]
+            },
+            cname: cname.map(str::to_string),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_takeover_retest_never_calls_a_failed_check_fixed() {
+        let r = res("error", Some("x.github.io"));
+        assert!(matches!(
+            takeover_recheck("a.example.com", &r, || async { None }).await,
+            Recheck::Inconclusive(_)
+        ));
+        // Live behind a service with a fingerprint, but the page didn't load.
+        let r = res("live", Some("x.github.io"));
+        assert!(matches!(
+            takeover_recheck("a.example.com", &r, || async { None }).await,
+            Recheck::Inconclusive(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_takeover_retest_sees_it_still_there_or_gone() {
+        let dangling = res("nxdomain", Some("gone.herokuapp.com"));
+        assert!(matches!(
+            takeover_recheck("a.example.com", &dangling, || async { None }).await,
+            Recheck::Present(_)
+        ));
+        let live = res("live", Some("x.github.io"));
+        let page = |shown: bool| {
+            move || async move { Some(("https://a.example.com/".to_string(), shown)) }
+        };
+        assert!(matches!(
+            takeover_recheck("a.example.com", &live, page(true)).await,
+            Recheck::Present(_)
+        ));
+        assert!(matches!(
+            takeover_recheck("a.example.com", &live, page(false)).await,
+            Recheck::Absent(_)
+        ));
+        // The CNAME was removed.
+        assert!(matches!(
+            takeover_recheck("a.example.com", &res("live", None), || async { None }).await,
+            Recheck::Absent(_)
+        ));
+    }
+
+    #[test]
+    fn a_key_retest_needs_every_script_read_to_call_it_gone() {
+        let key = json!({"kind": "GitHub token", "masked": "ghp_…abcd", "source": "https://example.com/app.js"});
+        let report = |keys: Value, scripts: Value| json!({"available": true, "pageUrl": "https://example.com/", "exposedKeys": keys, "scripts": scripts});
+        let read = json!([{"url": "https://example.com/app.js", "status": "read"}]);
+        let one_failed = json!([{"url": "https://example.com/app.js", "status": "failed"}]);
+
+        assert!(matches!(
+            key_recheck(
+                &report(json!([key.clone()]), read.clone()),
+                "GitHub token",
+                "ghp_…abcd"
+            ),
+            Recheck::Present(_)
+        ));
+        assert!(matches!(
+            key_recheck(&report(json!([]), read), "GitHub token", "ghp_…abcd"),
+            Recheck::Absent(_)
+        ));
+        assert!(matches!(
+            key_recheck(&report(json!([]), one_failed), "GitHub token", "ghp_…abcd"),
+            Recheck::Inconclusive(_)
+        ));
+        assert!(matches!(
+            key_recheck(
+                &json!({"available": false, "error": "timed out"}),
+                "GitHub token",
+                "ghp_…abcd"
+            ),
+            Recheck::Inconclusive(_)
+        ));
     }
 }
 
