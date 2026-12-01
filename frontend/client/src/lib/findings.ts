@@ -2,6 +2,8 @@
 // The rules mirror `manual_transition` in backend/api-gateway/src/handlers/findings.rs;
 // the server enforces them, this only decides which buttons to show.
 
+import type { ScanChanges } from "@/lib/scan-history";
+
 export const FINDINGS = "/api/findings";
 
 export type FindingStatus =
@@ -56,6 +58,9 @@ export interface FindingList {
 }
 
 export interface ScanResult {
+  scanId?: string;
+  status?: "complete" | "incomplete";
+  changes?: ScanChanges | null;
   rootDomain: string;
   detected: number;
   new: number;

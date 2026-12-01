@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::handlers::organization::member_role;
+use crate::handlers::scan_runs;
 use crate::handlers::web_recon::{self, Recheck};
 use crate::middleware::auth::Claims;
 use crate::services::audit;
@@ -252,13 +253,15 @@ struct Row {
     updated_at: DateTime<Utc>,
     /// The owner has a verified asset for the domain.
     verified: bool,
+    first_scan_id: Option<Uuid>,
+    last_scan_id: Option<Uuid>,
 }
 
 const COLUMNS: &str = "f.id, f.owner_id, f.organization_id, o.name AS team_name, f.kind, \
     f.root_domain, f.asset, f.title, f.severity, f.confidence, f.status, f.evidence, f.recheck, \
     f.first_seen, f.last_seen, f.last_checked_at, f.last_check_result, f.created_at, f.updated_at, \
     EXISTS (SELECT 1 FROM assets a WHERE a.owner_id = f.owner_id AND a.domain = f.root_domain \
-            AND a.status = 'verified') AS verified";
+            AND a.status = 'verified') AS verified, f.first_scan_id, f.last_scan_id";
 
 fn row_json(r: &Row) -> Value {
     json!({
@@ -268,6 +271,7 @@ fn row_json(r: &Row) -> Value {
         "evidence": r.evidence, "firstSeen": r.first_seen, "lastSeen": r.last_seen,
         "lastCheckedAt": r.last_checked_at, "lastCheckResult": r.last_check_result,
         "createdAt": r.created_at, "updatedAt": r.updated_at, "verified": r.verified,
+        "firstScanId": r.first_scan_id, "lastScanId": r.last_scan_id,
     })
 }
 
@@ -331,6 +335,7 @@ pub async fn record_detected(
     created_by: Uuid,
     root: &str,
     detected: &[Detected],
+    scan: Option<Uuid>,
 ) -> Result<(usize, usize, usize), sqlx::Error> {
     let (mut added, mut again, mut reopened) = (0, 0, 0);
     for d in detected {
@@ -346,8 +351,9 @@ pub async fn record_detected(
                 let id = Uuid::new_v4();
                 let inserted = sqlx::query(
                     "INSERT INTO findings (id, owner_id, created_by, organization_id, kind, fingerprint,
-                        root_domain, asset, title, severity, confidence, evidence, recheck)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                        root_domain, asset, title, severity, confidence, evidence, recheck,
+                        first_scan_id, last_scan_id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
                      ON CONFLICT (owner_id, fingerprint) DO NOTHING",
                 )
                 .bind(id)
@@ -363,6 +369,7 @@ pub async fn record_detected(
                 .bind(d.confidence)
                 .bind(&d.evidence)
                 .bind(&d.recheck)
+                .bind(scan)
                 .execute(pool)
                 .await?
                 .rows_affected();
@@ -386,11 +393,13 @@ pub async fn record_detected(
                 let next = after_seen_again(&status);
                 sqlx::query(
                     "UPDATE findings SET last_seen = NOW(), evidence = $2,
-                        status = COALESCE($3, status), updated_at = NOW() WHERE id = $1",
+                        status = COALESCE($3, status), last_scan_id = COALESCE($4, last_scan_id),
+                        updated_at = NOW() WHERE id = $1",
                 )
                 .bind(id)
                 .bind(&d.evidence)
                 .bind(next)
+                .bind(scan)
                 .execute(pool)
                 .await?;
                 if let Some(to) = next {
@@ -449,6 +458,7 @@ pub async fn scan(
     Json(req): Json<ScanRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = owner_for(&state, &claims, req.team_id).await?;
+    let started = Utc::now();
     let report = web_recon::run_recon(&req.url)
         .await
         .map_err(|s| err(s, "that URL can't be scanned"))?;
@@ -457,42 +467,62 @@ pub async fn scan(
         .unwrap_or_default()
         .to_string();
     let detected = findings_from_report(&report);
+    let pool = state.db.pool();
+
+    // The run first, so its findings can point at it. Its `incomplete` lists
+    // the checks that didn't finish, so "no findings" isn't read as "clean".
+    let seen = scan_runs::observed(&report);
+    let fingerprints: Vec<String> = detected.iter().map(|d| d.fingerprint.clone()).collect();
+    let target = report["targetUrl"].as_str().unwrap_or(&req.url).to_string();
+    let scan_id = scan_runs::start(
+        pool,
+        owner,
+        req.team_id,
+        claims.sub,
+        &root,
+        &target,
+        &seen,
+        &fingerprints,
+        started,
+    )
+    .await
+    .map_err(db_err)?;
     let (added, again, reopened) = record_detected(
-        state.db.pool(),
+        pool,
         owner,
         req.team_id,
         claims.sub,
         &root,
         &detected,
+        Some(scan_id),
     )
     .await
     .map_err(db_err)?;
-
-    // Parts of recon that didn't run, so "no findings" isn't read as "clean".
-    let mut incomplete = Vec::new();
-    if report["javascript"]["available"] != json!(true) {
-        incomplete.push("javascript");
-    }
-    if report["subdomains"]["available"] != json!(true) {
-        incomplete.push("subdomains");
-    }
+    scan_runs::finish(pool, scan_id, added, again, reopened)
+        .await
+        .map_err(db_err)?;
+    let changes = scan_runs::changes(pool, scan_id).await.map_err(db_err)?;
 
     let mut event = audit::Event::by(&claims, "findings.scanned")
+        .target("scan", scan_id)
         .detail("rootDomain", root.clone())
         .detail("new", added)
         .detail("reopened", reopened);
     if let Some(t) = req.team_id {
         event = event.team(t);
     }
-    event.record(state.db.pool()).await;
+    event.record(pool).await;
 
     Ok(Json(json!({
+        "scanId": scan_id,
+        "status": if seen.incomplete.is_empty() { "complete" } else { "incomplete" },
         "rootDomain": root,
         "detected": detected.len(),
         "new": added,
         "seenAgain": again,
         "reopened": reopened,
-        "incomplete": incomplete,
+        "incomplete": seen.incomplete,
+        "changes": changes,
     })))
 }
 
@@ -874,21 +904,21 @@ mod tests {
         let found = findings_from_report(&report());
 
         assert_eq!(
-            record_detected(&db, alice, None, alice, "example.com", &found)
+            record_detected(&db, alice, None, alice, "example.com", &found, None)
                 .await
                 .unwrap(),
             (4, 0, 0)
         );
         // Scanning again doesn't duplicate.
         assert_eq!(
-            record_detected(&db, alice, None, alice, "example.com", &found)
+            record_detected(&db, alice, None, alice, "example.com", &found, None)
                 .await
                 .unwrap(),
             (0, 4, 0)
         );
         // Another owner gets their own copies.
         assert_eq!(
-            record_detected(&db, bob, None, bob, "example.com", &found)
+            record_detected(&db, bob, None, bob, "example.com", &found, None)
                 .await
                 .unwrap(),
             (4, 0, 0)
@@ -908,7 +938,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            record_detected(&db, alice, None, alice, "example.com", &found[..1])
+            record_detected(&db, alice, None, alice, "example.com", &found[..1], None)
                 .await
                 .unwrap(),
             (0, 1, 1)
