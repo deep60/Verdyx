@@ -27,6 +27,7 @@ pub mod plans;
 pub mod privacy;
 pub mod reputation;
 pub mod retrohunt;
+pub mod scan_runs;
 pub mod scim;
 pub mod similarity;
 pub mod sso;

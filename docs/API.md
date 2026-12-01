@@ -273,6 +273,8 @@ A finding is a security issue recon found, kept with its evidence and history un
 | `GET /findings/{id}` | One finding with its `evidence`, `history` and `yourRole` |
 | `PATCH /findings/{id}` `{"status": "...", "note": "..."}` | Change its state. `false_positive` and `accepted_risk` need a `note`. Only team owners and admins can accept a risk |
 | `POST /findings/{id}/retest` | Check it again. At most once a minute per finding (`429`) |
+| `GET /findings/scans?teamId=&domain=` | Past scans, newest first: `status` (`complete` or `incomplete`), `incomplete`, `scannerVersion`, counts, `startedAt`, `durationMs`. The last 100 per domain are kept |
+| `GET /findings/scans/{id}` | One scan, its `findings`, and `changes` since the scan before it (`null` for the first) |
 
 States: `new`, `confirmed`, `fixed`, `resolved`, `false_positive`, `accepted_risk`, `reopened`.
 - **Nobody can set `resolved`.** Only a retest that no longer sees the issue can. Mark it `fixed`, then retest.
@@ -280,6 +282,8 @@ States: `new`, `confirmed`, `fixed`, `resolved`, `false_positive`, `accepted_ris
 - A retest that still sees a `fixed` or `resolved` issue reopens it, and so does a new scan that finds it again.
 - Team viewers can read findings but not change or retest them.
 - Each finding has `verified`: true when its owner has verified the domain in [Assets](#assets).
+- Each finding has `firstScanId` and `lastScanId`. `POST /findings/scan` also returns `scanId`, `status` and `changes`.
+- `changes` lists `newSubdomains`, `goneSubdomains`, `newFindings` and `notSeenFindings` (fingerprints), and `notCompared`. A change is only listed when both scans could see it: a check that didn't finish, or a cut-short subdomain list, is never reported as "gone". "Not seen" isn't "fixed" and changes no finding. See [the design](design/scan-history.md).
 
 ## Assets
 
