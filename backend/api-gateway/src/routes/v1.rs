@@ -61,6 +61,7 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/invitations", invitation_routes())
         .nest("/retrohunts", retrohunt_routes())
         .nest("/livehunts", livehunt_routes())
+        .nest("/findings", finding_routes())
         .nest("/admin", admin_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -366,6 +367,15 @@ fn livehunt_routes() -> Router<AppState> {
         .route("/", get(l::list).post(l::create))
         .route("/{id}", get(l::get).patch(l::update).delete(l::remove))
         .route("/{id}/seen", post(l::mark_seen))
+}
+
+fn finding_routes() -> Router<AppState> {
+    use crate::handlers::findings as f;
+    Router::new()
+        .route("/", get(f::list))
+        .route("/scan", post(f::scan))
+        .route("/{id}", get(f::get).patch(f::update))
+        .route("/{id}/retest", post(f::retest))
 }
 
 fn invitation_routes() -> Router<AppState> {

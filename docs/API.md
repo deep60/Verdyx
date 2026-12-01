@@ -262,6 +262,24 @@ How hunts run:
 - **Matches** are recorded once per hunt and file.
 - **API keys** need the `write` scope to change hunts and `read` to list them. Team keys can't use hunts.
 
+## Findings
+
+A finding is a security issue recon found, kept with its evidence and history until a retest shows it's gone. For now there are two kinds: `subdomain_takeover` and `exposed_key`. A finding belongs to you, or to a team (`teamId`). See [the design](design/findings.md).
+
+| Request | What |
+|---|---|
+| `POST /findings/scan` `{"url": "...", "teamId": null}` | Run recon and record what it finds. Returns `detected`, `new`, `seenAgain`, `reopened`, and `incomplete`: the checks that didn't finish, so an empty result isn't read as clean |
+| `GET /findings?status=&teamId=` | Your findings or a team's, most severe first, with `counts` by status |
+| `GET /findings/{id}` | One finding with its `evidence`, `history` and `yourRole` |
+| `PATCH /findings/{id}` `{"status": "...", "note": "..."}` | Change its state. `false_positive` and `accepted_risk` need a `note`. Only team owners and admins can accept a risk |
+| `POST /findings/{id}/retest` | Check it again. At most once a minute per finding (`429`) |
+
+States: `new`, `confirmed`, `fixed`, `resolved`, `false_positive`, `accepted_risk`, `reopened`.
+- **Nobody can set `resolved`.** Only a retest that no longer sees the issue can. Mark it `fixed`, then retest.
+- **A retest that can't run** (DNS or the page failed) is `inconclusive` and changes nothing.
+- A retest that still sees a `fixed` or `resolved` issue reopens it, and so does a new scan that finds it again.
+- Team viewers can read findings but not change or retest them.
+
 ## Marketplace network
 
 `GET /api/v1/chain` (public) tells the website which network and contracts the

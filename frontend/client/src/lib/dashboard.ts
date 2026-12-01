@@ -137,7 +137,7 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export const DASHBOARD_TABS = ["overview", "recon", "yara", "compare", "analytics"] as const;
+export const DASHBOARD_TABS = ["overview", "recon", "findings", "yara", "compare", "analytics"] as const;
 export type DashboardTab = (typeof DASHBOARD_TABS)[number];
 
 /** Old tab names still sent by bookmarks and the command palette. */
