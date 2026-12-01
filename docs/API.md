@@ -294,6 +294,7 @@ An asset is a domain you, or a team, have proved you control. Verdyx keeps the r
 | `GET /assets?teamId=` | Your assets or a team's, with `yourRole` and, for each, the `dns` record and `http` file to publish |
 | `POST /assets` `{"domain": "...", "teamId": null}` | Add a domain (`201`), or return it if it's already there (`200`). At most 100 per person or team |
 | `POST /assets/{id}/verify` | Check both proofs now. Returns the `asset`, the `result` (`found`, `missing` or `inconclusive`) and each check. At most once every 30 seconds per asset (`429`) |
+| `PUT /assets/{id}/monitor` | Scheduled scans on or off: `{ "enabled": true, "intervalHours": 24 }` (`24` or `168`). Only verified domains can be turned on (`409`), at most 20 per owner (`409`). Returns the asset |
 | `DELETE /assets/{id}` | Remove it. For a team, owners and admins only |
 
 To verify, publish **either**:
@@ -303,7 +304,23 @@ To verify, publish **either**:
 States: `pending`, `verified`, `lapsed`.
 - **A check that can't run** (DNS or the site didn't answer) is `inconclusive` and changes nothing.
 - Verified assets are checked again daily, with the method that verified them. If the proof is gone, or can't be confirmed for 30 days, the asset becomes `lapsed`. Verify it again to restore it.
-- Team viewers can read assets but not add, verify or remove them.
+- Team viewers can read assets but not add, verify, monitor or remove them.
+
+### Monitoring
+
+Each asset has a `monitoring` object: `enabled`, `state` (`off`, `active`,
+or `paused` while the domain isn't verified), `intervalHours`, `nextScanAt`,
+`lastScanAt`, `lastScanId` and `lastError`.
+
+A monitored domain is scanned like `POST /findings/scan` on
+`https://<domain>/`, in the name of the person who turned monitoring on. The
+first run is the baseline. After that, a run with new live subdomains, new
+issues or reopened issues sends a `monitor.changed` webhook event to that
+person's webhooks, with `assetId`, `domain`, `teamId`, `scanId`, `status`,
+`newSubdomains`, `newFindings`, `reopened`, `notCompared` and `url`. Nothing
+is sent for subdomains no longer live or issues not seen. A failed run is
+retried an hour later, up to three times. See
+[design/monitoring.md](design/monitoring.md).
 
 ## Marketplace network
 

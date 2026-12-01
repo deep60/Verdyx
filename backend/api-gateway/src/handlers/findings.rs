@@ -451,34 +451,53 @@ async fn owner_for(
     Ok(team)
 }
 
-/// `POST /findings/scan`
-pub async fn scan(
-    State(state): State<AppState>,
-    claims: Claims,
-    Json(req): Json<ScanRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let owner = owner_for(&state, &claims, req.team_id).await?;
+/// What one findings scan did: its run, its counts and what changed since
+/// the run before.
+pub struct ScanOutcome {
+    pub scan_id: Uuid,
+    pub root: String,
+    pub detected: usize,
+    pub new: usize,
+    pub seen_again: usize,
+    pub reopened: usize,
+    pub incomplete: Vec<&'static str>,
+    pub changes: Value,
+}
+
+pub enum ScanError {
+    /// The URL couldn't be scanned; the status says why.
+    Recon(StatusCode),
+    Db(sqlx::Error),
+}
+
+/// Scans a URL for `owner` and records the run and its findings. Used by
+/// `POST /findings/scan` and by scheduled monitoring
+/// (`services::monitoring`).
+pub async fn run_scan(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    team: Option<Uuid>,
+    actor: Uuid,
+    url: &str,
+) -> Result<ScanOutcome, ScanError> {
     let started = Utc::now();
-    let report = web_recon::run_recon(&req.url)
-        .await
-        .map_err(|s| err(s, "that URL can't be scanned"))?;
+    let report = web_recon::run_recon(url).await.map_err(ScanError::Recon)?;
     let root = report["rootDomain"]
         .as_str()
         .unwrap_or_default()
         .to_string();
     let detected = findings_from_report(&report);
-    let pool = state.db.pool();
 
     // The run first, so its findings can point at it. Its `incomplete` lists
     // the checks that didn't finish, so "no findings" isn't read as "clean".
     let seen = scan_runs::observed(&report);
     let fingerprints: Vec<String> = detected.iter().map(|d| d.fingerprint.clone()).collect();
-    let target = report["targetUrl"].as_str().unwrap_or(&req.url).to_string();
+    let target = report["targetUrl"].as_str().unwrap_or(url).to_string();
     let scan_id = scan_runs::start(
         pool,
         owner,
-        req.team_id,
-        claims.sub,
+        team,
+        actor,
         &root,
         &target,
         &seen,
@@ -486,43 +505,63 @@ pub async fn scan(
         started,
     )
     .await
-    .map_err(db_err)?;
-    let (added, again, reopened) = record_detected(
-        pool,
-        owner,
-        req.team_id,
-        claims.sub,
-        &root,
-        &detected,
-        Some(scan_id),
-    )
-    .await
-    .map_err(db_err)?;
-    scan_runs::finish(pool, scan_id, added, again, reopened)
+    .map_err(ScanError::Db)?;
+    let (new, seen_again, reopened) =
+        record_detected(pool, owner, team, actor, &root, &detected, Some(scan_id))
+            .await
+            .map_err(ScanError::Db)?;
+    scan_runs::finish(pool, scan_id, new, seen_again, reopened)
         .await
-        .map_err(db_err)?;
-    let changes = scan_runs::changes(pool, scan_id).await.map_err(db_err)?;
+        .map_err(ScanError::Db)?;
+    let changes = scan_runs::changes(pool, scan_id)
+        .await
+        .map_err(ScanError::Db)?;
+    Ok(ScanOutcome {
+        scan_id,
+        root,
+        detected: detected.len(),
+        new,
+        seen_again,
+        reopened,
+        incomplete: seen.incomplete,
+        changes,
+    })
+}
+
+/// `POST /findings/scan`
+pub async fn scan(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(req): Json<ScanRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = owner_for(&state, &claims, req.team_id).await?;
+    let pool = state.db.pool();
+    let out = match run_scan(pool, owner, req.team_id, claims.sub, &req.url).await {
+        Ok(out) => out,
+        Err(ScanError::Recon(s)) => return Err(err(s, "that URL can't be scanned")),
+        Err(ScanError::Db(e)) => return Err(db_err(e)),
+    };
 
     let mut event = audit::Event::by(&claims, "findings.scanned")
-        .target("scan", scan_id)
-        .detail("rootDomain", root.clone())
-        .detail("new", added)
-        .detail("reopened", reopened);
+        .target("scan", out.scan_id)
+        .detail("rootDomain", out.root.clone())
+        .detail("new", out.new)
+        .detail("reopened", out.reopened);
     if let Some(t) = req.team_id {
         event = event.team(t);
     }
     event.record(pool).await;
 
     Ok(Json(json!({
-        "scanId": scan_id,
-        "status": if seen.incomplete.is_empty() { "complete" } else { "incomplete" },
-        "rootDomain": root,
-        "detected": detected.len(),
-        "new": added,
-        "seenAgain": again,
-        "reopened": reopened,
-        "incomplete": seen.incomplete,
-        "changes": changes,
+        "scanId": out.scan_id,
+        "status": if out.incomplete.is_empty() { "complete" } else { "incomplete" },
+        "rootDomain": out.root,
+        "detected": out.detected,
+        "new": out.new,
+        "seenAgain": out.seen_again,
+        "reopened": out.reopened,
+        "incomplete": out.incomplete,
+        "changes": out.changes,
     })))
 }
 

@@ -387,6 +387,7 @@ fn asset_routes() -> Router<AppState> {
         .route("/", get(a::list).post(a::create))
         .route("/{id}", delete(a::remove))
         .route("/{id}/verify", post(a::verify))
+        .route("/{id}/monitor", put(a::set_monitor))
 }
 
 fn invitation_routes() -> Router<AppState> {
