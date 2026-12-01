@@ -59,6 +59,11 @@ const DEFAULT_EVENTS = [
   { id: "analysis.completed", label: "analysis.completed", desc: "A scan you submitted finished, with its verdict" },
   { id: "analysis.updated", label: "analysis.updated", desc: "A finished scan's verdict changed, e.g. a sandbox report arrived" },
   { id: "livehunt.match", label: "livehunt.match", desc: "One of your live YARA hunts matched a new upload" },
+  {
+    id: "monitor.changed",
+    label: "monitor.changed",
+    desc: "A monitored domain has new live subdomains, new issues or reopened issues",
+  },
 ];
 
 export function WebhooksManager() {

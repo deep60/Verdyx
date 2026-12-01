@@ -175,11 +175,18 @@ struct Row {
     last_check_result: Option<String>,
     last_check_detail: Option<String>,
     created_at: DateTime<Utc>,
+    monitor_enabled: bool,
+    monitor_interval_hours: i32,
+    monitor_next_at: Option<DateTime<Utc>>,
+    monitor_last_at: Option<DateTime<Utc>>,
+    monitor_last_scan_id: Option<Uuid>,
+    monitor_last_error: Option<String>,
 }
 
 const COLUMNS: &str = "a.id, a.owner_id, a.organization_id, o.name AS team_name, a.domain, \
     a.token, a.status, a.method, a.verified_at, a.last_checked_at, a.last_check_result, \
-    a.last_check_detail, a.created_at";
+    a.last_check_detail, a.created_at, a.monitor_enabled, a.monitor_interval_hours, \
+    a.monitor_next_at, a.monitor_last_at, a.monitor_last_scan_id, a.monitor_last_error";
 
 fn row_json(r: &Row) -> Value {
     json!({
@@ -197,6 +204,29 @@ fn row_json(r: &Row) -> Value {
             "url": format!("https://{}{FILE_PATH}", r.domain),
             "body": r.token,
         },
+        "monitoring": monitoring_json(r),
+    })
+}
+
+/// Monitoring of an asset: on or off, and when on, whether it's running or
+/// paused (the domain isn't verified) and how its last run went.
+fn monitoring_json(r: &Row) -> Value {
+    let state = match (r.monitor_enabled, r.status.as_str()) {
+        (false, _) => "off",
+        (true, "verified") => "active",
+        (true, _) => "paused",
+    };
+    json!({
+        "enabled": r.monitor_enabled,
+        "state": state,
+        "pausedReason": (state == "paused").then_some(
+            "the domain isn't verified, so scheduled scans are paused until it is"
+        ),
+        "intervalHours": r.monitor_interval_hours,
+        "nextScanAt": if state == "active" { r.monitor_next_at } else { None },
+        "lastScanAt": r.monitor_last_at,
+        "lastScanId": r.monitor_last_scan_id,
+        "lastError": r.monitor_last_error,
     })
 }
 
@@ -318,6 +348,7 @@ pub async fn list(
         "assets": rows.iter().map(row_json).collect::<Vec<_>>(),
         "yourRole": role,
         "limit": MAX_ASSETS,
+        "monitorLimit": MAX_MONITORED,
     })))
 }
 
@@ -498,6 +529,134 @@ pub async fn remove(
     }
     event.record(state.db.pool()).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ─── Monitoring ───────────────────────────────────────────────────────────
+
+/// Most monitored domains per owner (a person or a team).
+pub const MAX_MONITORED: i64 = 20;
+pub const MONITOR_INTERVALS: [i32; 2] = [24, 168];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorRequest {
+    pub enabled: bool,
+    pub interval_hours: Option<i32>,
+}
+
+/// `PUT /assets/{id}/monitor`: scheduled scans on or off. See
+/// docs/design/monitoring.md.
+pub async fn set_monitor(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(id): Path<Uuid>,
+    Json(req): Json<MonitorRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let (row, role) = load(&state, &claims, id).await?;
+    if role == "viewer" {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "viewers can't change monitoring",
+        ));
+    }
+    let interval = req.interval_hours.unwrap_or(row.monitor_interval_hours);
+    if !MONITOR_INTERVALS.contains(&interval) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "intervalHours must be 24 (daily) or 168 (weekly)",
+        ));
+    }
+    let pool = state.db.pool();
+
+    if !req.enabled {
+        sqlx::query(
+            "UPDATE assets SET monitor_enabled = FALSE, monitor_next_at = NULL,
+                    monitor_interval_hours = $2, updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(interval)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    } else if row.monitor_enabled {
+        // Already on: a new interval counts from the last run.
+        sqlx::query(
+            "UPDATE assets SET monitor_interval_hours = $2,
+                    monitor_next_at = COALESCE(monitor_last_at + make_interval(hours => $2), NOW()),
+                    updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(interval)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    } else {
+        if row.status != "verified" {
+            return Err(err(
+                StatusCode::CONFLICT,
+                "verify you own this domain before monitoring it",
+            ));
+        }
+        // The cap is checked in the update itself, so two requests at once
+        // can't both get past it.
+        let on = sqlx::query(
+            "UPDATE assets SET monitor_enabled = TRUE, monitor_interval_hours = $2,
+                    monitor_enabled_by = $3, monitor_next_at = NOW(),
+                    monitor_last_error = NULL, monitor_failures = 0, updated_at = NOW()
+             WHERE id = $1 AND NOT monitor_enabled
+               AND (SELECT COUNT(*) FROM assets m
+                    WHERE m.owner_id = $4 AND m.monitor_enabled) < $5",
+        )
+        .bind(id)
+        .bind(interval)
+        .bind(claims.sub)
+        .bind(row.owner_id)
+        .bind(MAX_MONITORED)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+        if on.rows_affected() == 0 {
+            let now_on: bool =
+                sqlx::query_scalar("SELECT monitor_enabled FROM assets WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(db_err)?
+                    .unwrap_or(false);
+            if !now_on {
+                return Err(err(
+                    StatusCode::CONFLICT,
+                    &format!("you can monitor at most {MAX_MONITORED} domains"),
+                ));
+            }
+        }
+    }
+
+    if req.enabled != row.monitor_enabled {
+        let mut event = audit::Event::by(
+            &claims,
+            if req.enabled {
+                "monitoring.enabled"
+            } else {
+                "monitoring.disabled"
+            },
+        )
+        .target("asset", id)
+        .detail("domain", row.domain.clone())
+        .detail("intervalHours", interval);
+        if let Some(t) = row.organization_id {
+            event = event.team(t);
+        }
+        event.record(pool).await;
+    }
+
+    let updated = fetch(pool, id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "asset not found"))?;
+    Ok(Json(row_json(&updated)))
 }
 
 // ─── Daily recheck ────────────────────────────────────────────────────────

@@ -346,6 +346,7 @@ async fn main() -> Result<()> {
     services::storage_scan::spawn(state.clone());
     services::status::spawn(state.clone());
     handlers::assets::spawn(state.clone());
+    services::monitoring::spawn(state.clone());
     let app = routes::create_router(state)
         .layer(axum::middleware::from_fn(move |req, next| {
             let ip = audit_client_ip.clone();

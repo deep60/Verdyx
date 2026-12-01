@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Copy, Globe2, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { BadgeCheck, Copy, Globe2, Loader2, Plus, Radar, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,11 +17,18 @@ import {
   ASSET_STATUS_LABELS,
   assetStatusClass,
   canEditAssets,
+  canMonitor,
   canRemoveAssets,
   lastCheckLine,
+  MONITOR_LABELS,
+  monitorBody,
+  monitorChoice,
+  monitoringLine,
+  timeUntil,
   verifySummary,
   type Asset,
   type AssetList,
+  type MonitorChoice,
   type VerifyResult,
 } from "@/lib/assets";
 
@@ -78,7 +85,24 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
     onError: failed("Couldn't remove"),
   });
 
+  const monitor = useMutation({
+    mutationFn: async (choice: MonitorChoice) =>
+      (await apiRequest("PUT", `${ASSETS}/${a.id}/monitor`, monitorBody(choice))).json(),
+    onSuccess: (updated: Asset) => {
+      onChanged();
+      const m = updated.monitoring;
+      toast({
+        title: m.enabled ? "Monitoring on" : "Monitoring off",
+        description: m.enabled
+          ? `${a.domain} will be scanned ${m.intervalHours === 24 ? "daily" : "weekly"}. The first scan is the baseline; after that, new live subdomains, new issues and reopened issues are sent to your webhooks as monitor.changed.`
+          : `${a.domain} won't be scanned on a schedule.`,
+      });
+    },
+    onError: failed("Couldn't change monitoring"),
+  });
+
   const line = lastCheckLine(a);
+  const monitorLine = monitoringLine(a.monitoring, timeAgo, timeUntil);
   return (
     <li className="rounded-md border border-border/60 p-3" data-testid="asset-row">
       <div className="flex flex-wrap items-center gap-2">
@@ -122,6 +146,48 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
         {line && <span>{line}</span>}
         {a.teamName && <span>· {a.teamName}</span>}
       </p>
+      {canMonitor(a) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="asset-monitoring">
+          <Radar
+            className={cn("h-3.5 w-3.5", a.monitoring.state === "active" ? "text-primary" : "text-muted-foreground")}
+          />
+          {canEditAssets(role) ? (
+            <Select
+              value={monitorChoice(a.monitoring)}
+              onValueChange={(v) => monitor.mutate(v as MonitorChoice)}
+              disabled={monitor.isPending}
+            >
+              <SelectTrigger className="h-7 w-[150px] text-xs" aria-label={`Monitoring for ${a.domain}`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(MONITOR_LABELS) as MonitorChoice[]).map((c) => (
+                  <SelectItem key={c} value={c} disabled={c !== "off" && a.status !== "verified"}>
+                    {MONITOR_LABELS[c]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="text-xs">{MONITOR_LABELS[monitorChoice(a.monitoring)]}</span>
+          )}
+          {monitorLine && (
+            <span
+              className={cn(
+                "text-xs",
+                a.monitoring.lastError || a.monitoring.state === "paused"
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-muted-foreground",
+              )}
+            >
+              {monitorLine}
+            </span>
+          )}
+        </div>
+      )}
+      {!canMonitor(a) && a.monitoring.lastError && (
+        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{monitorLine}</p>
+      )}
 
       {open && (
         <div className="mt-3 space-y-3 border-t border-border/50 pt-3" data-testid="asset-instructions">
@@ -147,8 +213,8 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
 }
 
 /**
- * Assets: the domains a person or team has proved they control. Monitoring
- * and alerts will only run on verified ones.
+ * Assets: the domains a person or team has proved they control. Verified
+ * ones can be monitored: scanned on a schedule, with alerts on new things.
  */
 export function AssetsPanel() {
   const { toast } = useToast();
@@ -192,7 +258,8 @@ export function AssetsPanel() {
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           The domains you own. Verify each one with a DNS record or a file, so Verdyx knows it&apos;s yours: findings on
-          a verified domain are marked as yours, and monitoring will only run on verified domains.
+          a verified domain are marked as yours, and verified domains can be monitored: scanned daily or weekly, with a
+          webhook alert when a new subdomain or issue turns up.
         </p>
       </div>
 
@@ -254,7 +321,8 @@ export function AssetsPanel() {
       ) : (
         <>
           <p className="text-xs text-muted-foreground" data-testid="assets-summary">
-            {verified} of {assets.length} verified · up to {data?.limit ?? 100}
+            {verified} of {assets.length} verified · {assets.filter((a) => a.monitoring?.enabled).length} monitored (up
+            to {data?.monitorLimit ?? 20}) · up to {data?.limit ?? 100} domains
           </p>
           <ul className="space-y-2" data-testid="assets-list">
             {assets.map((a) => (

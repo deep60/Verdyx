@@ -6,7 +6,7 @@
 //! event. The gateway's delivery worker sends them, signs them and retries.
 
 /// Events that are delivered, with a description for the API's event list.
-pub const EVENTS: [(&str, &str); 4] = [
+pub const EVENTS: [(&str, &str); 5] = [
     (
         ANALYSIS_COMPLETED,
         "A scan you submitted finished, with its verdict",
@@ -19,12 +19,17 @@ pub const EVENTS: [(&str, &str); 4] = [
         LIVEHUNT_MATCH,
         "One of your live hunts matched a new upload",
     ),
+    (
+        MONITOR_CHANGED,
+        "A monitored domain has new live subdomains, new issues or reopened issues",
+    ),
     (TEST, "Sent by the test button; never by a real event"),
 ];
 
 pub const ANALYSIS_COMPLETED: &str = "analysis.completed";
 pub const ANALYSIS_UPDATED: &str = "analysis.updated";
 pub const LIVEHUNT_MATCH: &str = "livehunt.match";
+pub const MONITOR_CHANGED: &str = "monitor.changed";
 pub const TEST: &str = "webhook.test";
 
 /// Subscribing to this receives every event.
@@ -57,6 +62,7 @@ mod tests {
     fn known_events() {
         assert!(is_known_event("analysis.completed"));
         assert!(is_known_event("livehunt.match"));
+        assert!(is_known_event("monitor.changed"));
         assert!(is_known_event("*"));
         assert!(!is_known_event("bounty.created"));
         assert!(!is_known_event(""));

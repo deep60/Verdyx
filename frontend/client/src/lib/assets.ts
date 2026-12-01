@@ -21,12 +21,65 @@ export interface Asset {
   createdAt: string;
   dns: { name: string; type: "TXT"; value: string };
   http: { url: string; body: string };
+  monitoring: Monitoring;
+}
+
+/** Scheduled scans of a verified asset (docs/design/monitoring.md). */
+export interface Monitoring {
+  enabled: boolean;
+  state: "off" | "active" | "paused";
+  pausedReason: string | null;
+  intervalHours: 24 | 168;
+  nextScanAt: string | null;
+  lastScanAt: string | null;
+  lastScanId: string | null;
+  lastError: string | null;
+}
+
+export type MonitorChoice = "off" | "24" | "168";
+
+export const MONITOR_LABELS: Record<MonitorChoice, string> = {
+  off: "Not monitored",
+  "24": "Scan daily",
+  "168": "Scan weekly",
+};
+
+export function monitorChoice(m: Monitoring): MonitorChoice {
+  return m.enabled ? (String(m.intervalHours) as MonitorChoice) : "off";
+}
+
+/** The request body for a choice. */
+export function monitorBody(choice: MonitorChoice): { enabled: boolean; intervalHours?: number } {
+  return choice === "off" ? { enabled: false } : { enabled: true, intervalHours: Number(choice) };
+}
+
+/** Monitoring can be turned on for verified assets, and off for any. */
+export const canMonitor = (a: Pick<Asset, "status" | "monitoring">) => a.status === "verified" || a.monitoring.enabled;
+
+/**
+ * A short line on how monitoring is going, for the row. `ago` formats a past
+ * time and `inTime` a future one (passed in so this stays testable).
+ */
+export function monitoringLine(
+  m: Monitoring,
+  ago: (iso: string) => string,
+  inTime: (iso: string) => string,
+): string | null {
+  if (m.state === "off") return m.lastError ? `Monitoring was switched off: ${m.lastError}` : null;
+  if (m.state === "paused") return "Monitoring paused until the domain is verified again";
+  const parts: string[] = [];
+  if (m.lastError) parts.push(`Last scheduled scan failed: ${m.lastError}`);
+  else if (m.lastScanAt) parts.push(`Last scheduled scan ${ago(m.lastScanAt)}`);
+  if (m.nextScanAt) parts.push(`next ${inTime(m.nextScanAt)}`);
+  else parts.push("first scan in a few minutes");
+  return parts.join(", ");
 }
 
 export interface AssetList {
   assets: Asset[];
   yourRole: string;
   limit: number;
+  monitorLimit: number;
 }
 
 export interface VerifyResult {
@@ -83,4 +136,15 @@ export function lastCheckLine(a: Pick<Asset, "status" | "method" | "lastCheckRes
   if (a.lastCheckResult === "found") return null;
   const what = a.lastCheckResult === "inconclusive" ? "Last check couldn't run" : "Last check didn't find the token";
   return a.lastCheckDetail ? `${what}: ${a.lastCheckDetail}` : what;
+}
+
+/** A future time, roughly: "in 3 hours". Past or imminent times read "soon". */
+export function timeUntil(iso: string, now = Date.now()): string {
+  const s = Math.round((new Date(iso).getTime() - now) / 1000);
+  if (s < 60) return "soon";
+  const m = Math.round(s / 60);
+  if (m < 60) return `in ${m} ${m === 1 ? "minute" : "minutes"}`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `in ${h} ${h === 1 ? "hour" : "hours"}`;
+  return `in ${Math.round(h / 24)} days`;
 }
