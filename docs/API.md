@@ -279,6 +279,27 @@ States: `new`, `confirmed`, `fixed`, `resolved`, `false_positive`, `accepted_ris
 - **A retest that can't run** (DNS or the page failed) is `inconclusive` and changes nothing.
 - A retest that still sees a `fixed` or `resolved` issue reopens it, and so does a new scan that finds it again.
 - Team viewers can read findings but not change or retest them.
+- Each finding has `verified`: true when its owner has verified the domain in [Assets](#assets).
+
+## Assets
+
+An asset is a domain you, or a team, have proved you control. Verdyx keeps the registrable domain (`www.shop.example.co.uk` becomes `example.co.uk`), so one proof covers its subdomains. See [the design](design/assets.md).
+
+| Request | What |
+|---|---|
+| `GET /assets?teamId=` | Your assets or a team's, with `yourRole` and, for each, the `dns` record and `http` file to publish |
+| `POST /assets` `{"domain": "...", "teamId": null}` | Add a domain (`201`), or return it if it's already there (`200`). At most 100 per person or team |
+| `POST /assets/{id}/verify` | Check both proofs now. Returns the `asset`, the `result` (`found`, `missing` or `inconclusive`) and each check. At most once every 30 seconds per asset (`429`) |
+| `DELETE /assets/{id}` | Remove it. For a team, owners and admins only |
+
+To verify, publish **either**:
+- a DNS TXT record at `_verdyx-challenge.<domain>` with the value `verdyx-site-verification=<token>`, or
+- a file at `https://<domain>/.well-known/verdyx-verification.txt` containing the token. Redirects are followed only within the domain, over HTTPS.
+
+States: `pending`, `verified`, `lapsed`.
+- **A check that can't run** (DNS or the site didn't answer) is `inconclusive` and changes nothing.
+- Verified assets are checked again daily, with the method that verified them. If the proof is gone, or can't be confirmed for 30 days, the asset becomes `lapsed`. Verify it again to restore it.
+- Team viewers can read assets but not add, verify or remove them.
 
 ## Marketplace network
 

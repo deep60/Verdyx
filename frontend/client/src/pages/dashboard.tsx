@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { ArrowLeftRight, BarChart3, Binary, Globe, LayoutGrid, ListChecks } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Binary, Globe, Globe2, LayoutGrid, ListChecks } from "lucide-react";
 import { SWITCH_DASHBOARD_TAB_EVENT } from "@/components/command-palette";
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
@@ -11,6 +11,7 @@ import { FileSubmissionForm } from "@/components/file-submission-form";
 import { PlatformAnalytics } from "@/components/platform-analytics";
 import { WebsiteIntelligencePanel } from "@/components/website-intelligence-panel";
 import { FindingsPanel } from "@/components/findings-panel";
+import { AssetsPanel } from "@/components/assets-panel";
 import { YaraStudio } from "@/components/yara-studio";
 import { ScanDiffPanel } from "@/components/scan-diff";
 import { LatestCatch, SubmissionList } from "@/components/analyst-profile";
@@ -27,6 +28,7 @@ const TABS: { value: DashboardTab; label: string; icon: typeof Globe }[] = [
   { value: "overview", label: "Overview", icon: LayoutGrid },
   { value: "recon", label: "Website recon", icon: Globe },
   { value: "findings", label: "Findings", icon: ListChecks },
+  { value: "assets", label: "Assets", icon: Globe2 },
   { value: "yara", label: "YARA studio", icon: Binary },
   { value: "compare", label: "Compare scans", icon: ArrowLeftRight },
   { value: "analytics", label: "Analytics", icon: BarChart3 },
@@ -225,6 +227,11 @@ export default function Dashboard() {
           {tab === "findings" && (
             <div className="animate-fade-up">
               <FindingsPanel />
+            </div>
+          )}
+          {tab === "assets" && (
+            <div className="animate-fade-up">
+              <AssetsPanel />
             </div>
           )}
           {tab === "yara" && (

@@ -62,6 +62,7 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/retrohunts", retrohunt_routes())
         .nest("/livehunts", livehunt_routes())
         .nest("/findings", finding_routes())
+        .nest("/assets", asset_routes())
         .nest("/admin", admin_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -376,6 +377,14 @@ fn finding_routes() -> Router<AppState> {
         .route("/scan", post(f::scan))
         .route("/{id}", get(f::get).patch(f::update))
         .route("/{id}/retest", post(f::retest))
+}
+
+fn asset_routes() -> Router<AppState> {
+    use crate::handlers::assets as a;
+    Router::new()
+        .route("/", get(a::list).post(a::create))
+        .route("/{id}", delete(a::remove))
+        .route("/{id}/verify", post(a::verify))
 }
 
 fn invitation_routes() -> Router<AppState> {

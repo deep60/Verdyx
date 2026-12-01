@@ -1219,6 +1219,83 @@ fn key_recheck(js: &Value, kind: &str, masked: &str) -> Recheck {
     }
 }
 
+// ─── Ownership checks (for assets) ────────────────────────────────────────
+
+/// The TXT strings in a DNS-over-HTTPS answer. `Ok` with none when DNS
+/// answered that there are no such records, `Err` when it didn't answer.
+pub(crate) fn parse_txt(v: &Value) -> Result<Vec<String>, String> {
+    match v["Status"].as_u64() {
+        Some(0) | Some(3) => {}
+        Some(code) => return Err(format!("DNS answered with error code {code}")),
+        None => return Err("DNS didn't answer".to_string()),
+    }
+    Ok(v["Answer"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|a| a["type"].as_u64() == Some(16))
+        .filter_map(|a| a["data"].as_str())
+        .map(|data| {
+            // One record can be split into quoted chunks: "abc" "def".
+            if data.contains('"') {
+                data.split('"').skip(1).step_by(2).collect::<String>()
+            } else {
+                data.to_string()
+            }
+        })
+        .collect())
+}
+
+/// TXT records at `name`, read fresh over DNS over HTTPS.
+pub(crate) async fn lookup_txt(name: &str) -> Result<Vec<String>, String> {
+    let url = format!(
+        "https://cloudflare-dns.com/dns-query?name={}&type=TXT",
+        urlencoding::encode(name)
+    );
+    let client = api_client(Duration::from_secs(6));
+    let resp = client
+        .get(&url)
+        .header("Accept", "application/dns-json")
+        .send()
+        .await
+        .map_err(|e| format!("DNS lookup {}", describe(&e)))?;
+    let v: Value = resp
+        .json()
+        .await
+        .map_err(|_| "DNS gave an unreadable answer".to_string())?;
+    parse_txt(&v)
+}
+
+/// GETs `https://<domain><path>`, following up to three redirects that stay
+/// on HTTPS within `domain`. Returns the final status and up to 4 KB of the
+/// body. A redirect anywhere else stops and returns the redirect's status.
+pub(crate) async fn fetch_proof_file(domain: &str, path: &str) -> Result<(u16, String), String> {
+    let root = domain.to_string();
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        let url = attempt.url();
+        let inside = url.scheme() == "https"
+            && url
+                .host_str()
+                .is_some_and(|h| registrable_domain(h) == root);
+        if attempt.previous().len() >= 3 || !inside || check_url(url.as_str()).is_err() {
+            attempt.stop()
+        } else {
+            attempt.follow()
+        }
+    });
+    let client = public_client_builder(false)
+        .redirect(policy)
+        .timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(5))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|_| "couldn't start the request".to_string())?;
+    let (_, status, body) =
+        fetch_limited(&client, &format!("https://{domain}{path}"), 4096).await?;
+    Ok((status, body))
+}
+
 // ─── The report ───────────────────────────────────────────────────────────
 
 /// The subdomain list for a report, with DNS facts where they were looked up.

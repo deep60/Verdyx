@@ -31,6 +31,8 @@ export interface Finding {
   lastSeen: string;
   lastCheckedAt: string | null;
   lastCheckResult: "present" | "absent" | "inconclusive" | null;
+  /** The owner has verified the domain in Assets. */
+  verified?: boolean;
 }
 
 export interface FindingEvent {

@@ -250,11 +250,15 @@ struct Row {
     last_check_result: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    /// The owner has a verified asset for the domain.
+    verified: bool,
 }
 
 const COLUMNS: &str = "f.id, f.owner_id, f.organization_id, o.name AS team_name, f.kind, \
     f.root_domain, f.asset, f.title, f.severity, f.confidence, f.status, f.evidence, f.recheck, \
-    f.first_seen, f.last_seen, f.last_checked_at, f.last_check_result, f.created_at, f.updated_at";
+    f.first_seen, f.last_seen, f.last_checked_at, f.last_check_result, f.created_at, f.updated_at, \
+    EXISTS (SELECT 1 FROM assets a WHERE a.owner_id = f.owner_id AND a.domain = f.root_domain \
+            AND a.status = 'verified') AS verified";
 
 fn row_json(r: &Row) -> Value {
     json!({
@@ -263,7 +267,7 @@ fn row_json(r: &Row) -> Value {
         "severity": r.severity, "confidence": r.confidence, "status": r.status,
         "evidence": r.evidence, "firstSeen": r.first_seen, "lastSeen": r.last_seen,
         "lastCheckedAt": r.last_checked_at, "lastCheckResult": r.last_check_result,
-        "createdAt": r.created_at, "updatedAt": r.updated_at,
+        "createdAt": r.created_at, "updatedAt": r.updated_at, "verified": r.verified,
     })
 }
 

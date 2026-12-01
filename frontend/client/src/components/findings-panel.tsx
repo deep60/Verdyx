@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ListChecks, Loader2, RotateCcw, ScanSearch, ShieldAlert } from "lucide-react";
+import { BadgeCheck, CheckCircle2, ListChecks, Loader2, RotateCcw, ScanSearch, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -196,6 +196,16 @@ function FindingRow({ f, open, onToggle, onChanged }: { f: Finding; open: boolea
             {f.severity}
           </Badge>
           <span className="text-sm font-medium">{f.title}</span>
+          {f.verified && (
+            <Badge
+              variant="outline"
+              className="border-emerald-500/40 text-[10px] text-emerald-600 dark:text-emerald-400"
+              title={`${f.rootDomain} is a verified asset`}
+            >
+              <BadgeCheck className="mr-1 h-3 w-3" />
+              Your domain
+            </Badge>
+          )}
         </span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span className="truncate font-mono">{f.asset}</span>
