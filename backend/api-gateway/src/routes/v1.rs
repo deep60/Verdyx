@@ -375,6 +375,8 @@ fn finding_routes() -> Router<AppState> {
     Router::new()
         .route("/", get(f::list))
         .route("/scan", post(f::scan))
+        .route("/scans", get(crate::handlers::scan_runs::list))
+        .route("/scans/{id}", get(crate::handlers::scan_runs::get))
         .route("/{id}", get(f::get).patch(f::update))
         .route("/{id}/retest", post(f::retest))
 }

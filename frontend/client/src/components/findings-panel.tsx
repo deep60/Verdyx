@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
+import { ScanHistory } from "@/components/scan-history";
+import { changeSummary, scansUrl } from "@/lib/scan-history";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { serverMessage, type TeamSummary } from "@/lib/teams";
@@ -247,10 +249,11 @@ export function FindingsPanel() {
       (await apiRequest("POST", `${FINDINGS}/scan`, { url: url.trim(), teamId: scope === "personal" ? null : scope })).json(),
     onSuccess: (r: ScanResult) => {
       refresh();
+      queryClient.invalidateQueries({ queryKey: [scansUrl(scope)] });
       setGroup("open");
       toast({
         title: r.detected ? "Scan finished" : "Nothing found",
-        description: scanSummary(r),
+        description: r.changes ? `${scanSummary(r)} ${changeSummary(r.changes)}` : scanSummary(r),
         variant: r.incomplete.length && !r.detected ? "destructive" : undefined,
       });
     },
@@ -358,6 +361,8 @@ export function FindingsPanel() {
           ))}
         </ul>
       )}
+
+      <ScanHistory scope={scope} />
     </Card>
   );
 }
