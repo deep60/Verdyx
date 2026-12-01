@@ -63,6 +63,7 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/livehunts", livehunt_routes())
         .nest("/findings", finding_routes())
         .nest("/assets", asset_routes())
+        .nest("/alerts", alert_routes())
         .nest("/admin", admin_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -379,6 +380,15 @@ fn finding_routes() -> Router<AppState> {
         .route("/scans/{id}", get(crate::handlers::scan_runs::get))
         .route("/{id}", get(f::get).patch(f::update))
         .route("/{id}/retest", post(f::retest))
+}
+
+fn alert_routes() -> Router<AppState> {
+    use crate::handlers::alerts as al;
+    Router::new()
+        .route("/", get(al::list))
+        .route("/read-all", post(al::read_all))
+        .route("/rules", get(al::get_rules).put(al::put_rules))
+        .route("/{id}/read", post(al::mark_read))
 }
 
 fn asset_routes() -> Router<AppState> {

@@ -313,7 +313,8 @@ pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(),
         .bind(user)
         .execute(&mut *tx)
         .await?;
-    // Personal findings, assets and scan runs; a team's stay with the team.
+    // Personal findings, assets, scan runs and alerts; a team's stay with the
+    // team.
     sqlx::query("DELETE FROM findings WHERE owner_id = $1 AND organization_id IS NULL")
         .bind(user)
         .execute(&mut *tx)
@@ -323,6 +324,14 @@ pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(),
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM scan_runs WHERE owner_id = $1 AND organization_id IS NULL")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM alerts WHERE owner_id = $1 AND organization_id IS NULL")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM alert_rules WHERE owner_id = $1 AND organization_id IS NULL")
         .bind(user)
         .execute(&mut *tx)
         .await?;

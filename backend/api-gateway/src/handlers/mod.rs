@@ -8,6 +8,7 @@ use thiserror::Error;
 
 // Handler modules
 pub mod activity;
+pub mod alerts;
 pub mod analysis;
 pub mod assets;
 pub mod audit;
