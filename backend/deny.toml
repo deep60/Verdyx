@@ -24,6 +24,10 @@ ignore = [
     # Every service, sqlx and the JSON models use its types; replacing it
     # (e.g. with jiff) is a migration of its own.
     "RUSTSEC-2026-0543",
+    # chrono-tz is unmaintained (December 2026) but has no known vulnerability.
+    # tokio-cron-scheduler already builds it, and the gateway uses it for
+    # alert-email time zones; replacing it belongs with the chrono migration.
+    "RUSTSEC-2026-0555",
 ]
 
 [licenses]
