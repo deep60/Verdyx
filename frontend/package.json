@@ -74,7 +74,7 @@
     "vaul": "^1.1.2",
     "viem": "2.58.8",
     "wouter": "^3.13.0",
-    "ws": "^8.18.3",
+    "ws": "^8.23.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.1.9"
   },
@@ -110,7 +110,7 @@
     "@vitest/mocker": "^4.1.12",
     "happy-dom": "^21.0.4",
     "postcss-selector-parser": "^6.1.5",
-    "ws": "^8.18.3",
+    "ws": "^8.23.1",
     "semver": "^7.7.1",
     "esbuild": "^0.25.12",
     "cookie": "^0.7.2",
