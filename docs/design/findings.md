@@ -17,6 +17,8 @@ Only the two recon results that are real, specific security issues:
 |---|---|---|
 | `subdomain_takeover` | A CNAME pointing at an unclaimed service | High if likely, medium if it needs a check |
 | `exposed_key` | A secret pattern in first-party JavaScript | By key type: high for tokens and private keys, low for Google API keys, info for Firebase URLs |
+| `email_spoofing` | Missing or weak SPF and DMARC records | Low to high by issue; see [coverage.md](coverage.md) |
+| `exposed_file` | A downloadable `.git/HEAD` or `.env`, on verified domains only | Critical for `.env`, high for `.git` |
 
 Other recon output (subdomain lists, archived URLs, endpoints) is
 information, not an issue, and doesn't become a finding.

@@ -62,8 +62,10 @@ pub fn observed(report: &Value) -> Observed {
     if report["subdomains"]["available"] != json!(true) {
         incomplete.push("subdomains");
     }
-    if report["javascript"]["available"] != json!(true) {
-        incomplete.push("javascript");
+    for check in ["javascript", "email", "files"] {
+        if report[check]["available"] != json!(true) {
+            incomplete.push(check);
+        }
     }
     let subs = &report["subdomains"];
     let live: BTreeSet<String> = subs["items"]
@@ -107,10 +109,11 @@ fn strings(v: &Value) -> Vec<String> {
 
 /// Which check a finding's fingerprint depends on.
 fn check_for(fingerprint: &str) -> &'static str {
-    if fingerprint.starts_with("key:") {
-        "javascript"
-    } else {
-        "subdomains"
+    match fingerprint.split(':').next() {
+        Some("key") => "javascript",
+        Some("email") => "email",
+        Some("file") => "files",
+        _ => "subdomains",
     }
 }
 
@@ -152,8 +155,10 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Value {
     } else if !gone_trusted {
         not_compared.push("subdomains no longer seen");
     }
-    if !both_saw("javascript") {
-        not_compared.push("javascript");
+    for check in ["javascript", "email", "files"] {
+        if !both_saw(check) {
+            not_compared.push(check);
+        }
     }
 
     json!({
@@ -461,15 +466,39 @@ mod tests {
                 { "name": "c.example.com", "status": "nxdomain" },
             ]},
             "javascript": { "available": false },
+            "email": { "available": true },
+            "files": { "available": false, "skipped": true },
         });
         let o = observed(&report);
-        assert_eq!(o.incomplete, vec!["javascript"]);
+        assert_eq!(o.incomplete, vec!["javascript", "files"]);
         assert_eq!(o.live_subdomains, vec!["a.example.com", "b.example.com"]);
         assert_eq!((o.subdomains_total, o.subdomains_live), (3, 2));
         assert!(!o.subdomains_truncated);
         assert_eq!(
             observed(&json!({})).incomplete,
-            vec!["subdomains", "javascript"]
+            vec!["subdomains", "javascript", "email", "files"]
+        );
+    }
+
+    #[test]
+    fn email_and_file_findings_are_only_compared_when_both_runs_checked() {
+        let before = snap(
+            &[],
+            false,
+            &[],
+            &["email:x.com:spf-missing", "file:x.com/.git/HEAD"],
+        );
+        // The email check failed and files were skipped this time.
+        let after = snap(&["email", "files"], false, &[], &[]);
+        let c = compare(&before, &after);
+        assert_eq!(c["notSeenFindings"], json!([]));
+        assert_eq!(c["notCompared"], json!(["email", "files"]));
+        let after = snap(&[], false, &[], &["email:x.com:dmarc-none"]);
+        let c = compare(&before, &after);
+        assert_eq!(c["newFindings"], json!(["email:x.com:dmarc-none"]));
+        assert_eq!(
+            c["notSeenFindings"],
+            json!(["email:x.com:spf-missing", "file:x.com/.git/HEAD"])
         );
     }
 

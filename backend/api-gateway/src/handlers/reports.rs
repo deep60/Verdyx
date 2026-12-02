@@ -40,8 +40,10 @@ const MAX_DOMAINS: i64 = 200;
 /// What Verdyx checks today, stated in every report so nobody reads it as
 /// a full assessment.
 pub const COVERAGE: &str = "Verdyx checks a domain's subdomains for takeover risks \
-    (DNS records pointing at unclaimed services) and its public JavaScript for exposed keys. \
-    It doesn't test the application itself, its servers or its code.";
+    (DNS records pointing at unclaimed services), its public JavaScript for exposed keys, and \
+    its SPF and DMARC records for email spoofing. On domains verified in Assets it also checks \
+    whether a .git folder or .env file can be downloaded. It doesn't test the application \
+    itself, its servers or its code.";
 
 /// Statuses that still need work. `fixed` counts: someone says it's fixed,
 /// but no retest has confirmed it.
@@ -182,6 +184,8 @@ fn check_label(c: &str) -> &str {
     match c {
         "subdomains" => "subdomain discovery",
         "javascript" => "the JavaScript check",
+        "email" => "the email check",
+        "files" => "the exposed-files check (verified domains only)",
         other => other,
     }
 }
@@ -201,6 +205,15 @@ pub fn fix_for(kind: &str, key_kind: Option<&str>) -> String {
             .into(),
         ("exposed_key", _) => "Revoke or rotate the key at its provider, remove it from the \
             JavaScript you serve, and move the call that needs it to your server. Then retest."
+            .into(),
+        ("email_spoofing", _) => "Publish an SPF record listing the services that send your \
+            email, ending in -all or ~all, and a DMARC record at _dmarc with p=quarantine or \
+            p=reject (start with p=none and reports if you need to find your senders first). A \
+            domain that sends no email can publish v=spf1 -all and p=reject. Then retest."
+            .into(),
+        ("exposed_file", _) => "Block the file at the web server or remove it from the \
+            deployed site, then treat everything in it as leaked: rotate the secrets in a .env, \
+            and for a .git folder, any credentials in the code or its history. Then retest."
             .into(),
         _ => "Review the evidence, fix the cause, then retest.".into(),
     }
@@ -402,6 +415,7 @@ pub fn evidence_lines(kind: &str, e: &Value) -> Vec<(&'static str, String)> {
             ("pageUrl", "On page"),
             ("note", "Note"),
         ],
+        "email_spoofing" | "exposed_file" => &[("detail", "What Verdyx saw"), ("url", "URL")],
         _ => &[],
     };
     fields

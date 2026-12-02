@@ -127,6 +127,8 @@ export const DOWNLOADS: { format: ReportFormat; label: string; hint: string }[] 
 export function checkName(c: string): string {
   if (c === "subdomains") return "subdomain discovery";
   if (c === "javascript") return "the JavaScript check";
+  if (c === "email") return "the email check";
+  if (c === "files") return "the exposed-files check (verified domains only)";
   return c;
 }
 

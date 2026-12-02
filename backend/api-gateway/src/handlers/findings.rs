@@ -2,7 +2,8 @@
 //! retest shows it's gone. See `docs/design/findings.md`.
 //!
 //! - `POST /findings/scan {"url", "teamId"?}` runs recon on the URL and records
-//!   each takeover risk and exposed key as a finding.
+//!   each takeover risk, exposed key, email spoofing gap and (on verified
+//!   domains) exposed file as a finding.
 //! - `GET /findings?status=&teamId=` lists your findings, or a team's.
 //! - `GET /findings/{id}` returns one, with its history.
 //! - `PATCH /findings/{id} {"status", "note"?}` changes its state.
@@ -27,6 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::handlers::exposure;
 use crate::handlers::organization::member_role;
 use crate::handlers::scan_runs;
 use crate::handlers::web_recon::{self, Recheck};
@@ -142,7 +144,51 @@ pub fn findings_from_report(report: &Value) -> Vec<Detected> {
             recheck: json!({ "pageUrl": page, "root": root, "kind": kind, "masked": masked }),
         });
     }
+    for i in report["email"]["issues"].as_array().into_iter().flatten() {
+        let (Some(id), Some(title)) = (i["id"].as_str(), i["title"].as_str()) else {
+            continue;
+        };
+        out.push(Detected {
+            kind: "email_spoofing",
+            fingerprint: format!("email:{root}:{id}"),
+            asset: root.to_string(),
+            title: title.to_string(),
+            severity: severity(i["severity"].as_str()),
+            confidence: "confirmed",
+            evidence: json!({
+                "detail": i["detail"], "spf": report["email"]["spf"], "dmarc": report["email"]["dmarc"],
+            }),
+            recheck: json!({ "root": root, "issue": id }),
+        });
+    }
+    let host = report["files"]["host"].as_str().unwrap_or_default();
+    for i in report["files"]["issues"].as_array().into_iter().flatten() {
+        let (Some(path), Some(title)) = (i["id"].as_str(), i["title"].as_str()) else {
+            continue;
+        };
+        out.push(Detected {
+            kind: "exposed_file",
+            fingerprint: format!("file:{host}{path}"),
+            asset: format!("https://{host}{path}"),
+            title: title.to_string(),
+            severity: severity(i["severity"].as_str()),
+            confidence: "confirmed",
+            evidence: json!({ "detail": i["detail"], "url": format!("https://{host}{path}") }),
+            recheck: json!({ "host": host, "path": path }),
+        });
+    }
     out
+}
+
+/// A severity from a report, as one of the five the database allows.
+fn severity(s: Option<&str>) -> &'static str {
+    match s {
+        Some("critical") => "critical",
+        Some("high") => "high",
+        Some("medium") => "medium",
+        Some("low") => "low",
+        _ => "info",
+    }
 }
 
 // ─── The lifecycle ────────────────────────────────────────────────────────
@@ -481,11 +527,23 @@ pub async fn run_scan(
     url: &str,
 ) -> Result<ScanOutcome, ScanError> {
     let started = Utc::now();
-    let report = web_recon::run_recon(url).await.map_err(ScanError::Recon)?;
+    let mut report = web_recon::run_recon(url).await.map_err(ScanError::Recon)?;
     let root = report["rootDomain"]
         .as_str()
         .unwrap_or_default()
         .to_string();
+    // Exposed files are only looked for on a domain the owner has proved
+    // is theirs.
+    let verified: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM assets WHERE owner_id = $1 AND domain = $2
+                         AND status = 'verified')",
+    )
+    .bind(owner)
+    .bind(&root)
+    .fetch_one(pool)
+    .await
+    .map_err(ScanError::Db)?;
+    exposure::add_checks(&mut report, verified).await;
     let detected = findings_from_report(&report);
 
     // The run first, so its findings can point at it. Its `incomplete` lists
@@ -741,6 +799,8 @@ async fn run_recheck(kind: &str, recheck: &Value) -> Recheck {
         "exposed_key" => {
             web_recon::recheck_key(s("pageUrl"), s("root"), s("kind"), s("masked")).await
         }
+        "email_spoofing" => exposure::recheck_email(s("root"), s("issue")).await,
+        "exposed_file" => exposure::recheck_file(s("host"), s("path")).await,
         _ => Recheck::Inconclusive("Verdyx can't retest this kind of finding yet.".into()),
     }
 }
@@ -852,6 +912,43 @@ mod tests {
                 {"kind": "Google API key", "masked": "AIza…wxyz", "source": "inline", "note": "n"}
             ]}
         })
+    }
+
+    #[test]
+    fn email_and_file_issues_become_findings() {
+        let mut r = report();
+        r["host"] = json!("www.example.com");
+        r["email"] = json!({"available": true, "spf": [], "dmarc": [], "issues": [
+            {"id": "dmarc-missing", "severity": "medium", "title": "No DMARC record for example.com", "detail": "d"}
+        ]});
+        r["files"] = json!({"available": true, "host": "www.example.com", "issues": [
+            {"id": "/.env", "severity": "critical", "title": ".env file exposed on www.example.com", "detail": "d"}
+        ]});
+        let found = findings_from_report(&r);
+        let email = found
+            .iter()
+            .find(|d| d.kind == "email_spoofing")
+            .expect("email");
+        assert_eq!(email.fingerprint, "email:example.com:dmarc-missing");
+        assert_eq!(email.asset, "example.com");
+        assert_eq!(email.severity, "medium");
+        assert_eq!(
+            email.recheck,
+            json!({"root": "example.com", "issue": "dmarc-missing"})
+        );
+        let file = found
+            .iter()
+            .find(|d| d.kind == "exposed_file")
+            .expect("file");
+        assert_eq!(file.fingerprint, "file:www.example.com/.env");
+        assert_eq!(file.asset, "https://www.example.com/.env");
+        assert_eq!(file.severity, "critical");
+        assert_eq!(
+            file.recheck,
+            json!({"host": "www.example.com", "path": "/.env"})
+        );
+        // An unknown severity never reaches the database's check.
+        assert_eq!(severity(Some("urgent")), "info");
     }
 
     #[test]

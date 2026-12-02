@@ -18,6 +18,7 @@ pub mod chain;
 pub mod consensus_proxy;
 pub mod data;
 pub mod engines;
+pub mod exposure;
 pub mod findings;
 pub mod health;
 pub mod identity;
