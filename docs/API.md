@@ -355,6 +355,22 @@ The default is a daily digest at 08:00 UTC of the alerts still unread. Email
 only goes to a verified address, and several alerts due at once go out as one
 email.
 
+## Reports
+
+One domain's security report for you or a team: a summary, the scans in the
+period, and every issue with its evidence, history and how to fix it. Any team
+member can read a team's reports. See [design/reports.md](design/reports.md).
+
+| Endpoint | |
+|---|---|
+| `GET /reports/domains?teamId=` | Domains with scans or findings (up to 200), newest scan first: `domain`, `lastScanAt`, `unresolved`, `verified` |
+| `GET /reports/domains/{domain}?teamId=&days=90&format=json` | The report. `days` is 1 to 365. `format` is `json` (add `download=1` for a file), `md`, `csv` (one row per issue) or `html` (a printable page). 404 when the domain has never been scanned |
+
+`summary.headline` never calls a domain clean when the last scan didn't
+finish a check: `summary.lastScanGaps` lists those checks. Unresolved counts
+include `fixed`, since only a retest confirms a fix. Downloads (anything but
+plain `json`) are recorded in the activity log as `report.downloaded`.
+
 ## Marketplace network
 
 `GET /api/v1/chain` (public) tells the website which network and contracts the
