@@ -34,7 +34,7 @@ export const PLANS: PlanInfo[] = [
     id: "free",
     name: "Free",
     price: "$0",
-    blurb: "Every engine, the API and teams, during the beta.",
+    blurb: "Every engine, the API and teams. No card needed.",
     limits: {
       scansPerMinute: 10,
       scansPerDay: 100,
@@ -47,7 +47,7 @@ export const PLANS: PlanInfo[] = [
   {
     id: "team",
     name: "Team",
-    price: "Ask us",
+    price: "$99/month",
     blurb: "For security teams scanning every day.",
     limits: {
       scansPerMinute: 60,
@@ -61,8 +61,8 @@ export const PLANS: PlanInfo[] = [
   {
     id: "enterprise",
     name: "Enterprise",
-    price: "Ask us",
-    blurb: "Limits set to fit your organisation.",
+    price: "Custom",
+    blurb: "Limits, an SLA and invoicing set to fit your organisation.",
     limits: {
       scansPerMinute: 300,
       scansPerDay: 20000,

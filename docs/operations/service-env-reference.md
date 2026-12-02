@@ -31,6 +31,10 @@ database is unreachable.
 | `THREAT_TOKEN_ADDRESS`, `REPUTATION_SYSTEM_ADDRESS`, `BOUNTY_MANAGER_ADDRESS` | if blockchain on | Contract addresses |
 | `CHAIN_ID` | no | Defaults to 31337 |
 | `STATUS_CHECKS` | no | `off` stops the status page's checks every minute (default on); see monitoring.md |
+| `STRIPE_SECRET_KEY` | for billing | Stripe API key. With the webhook key and a price, turns checkout on; see billing.md |
+| `STRIPE_WEBHOOK_SECRET` | for billing | Signing value of the webhook endpoint `/api/v1/billing/webhook` |
+| `STRIPE_PRICE_TEAM_MONTHLY`, `STRIPE_PRICE_TEAM_YEARLY` | for billing | The Team plan's Stripe price ids; at least one |
+| `BILLING_TRIAL_DAYS` | no | Free days on a team's first subscription; default 14, 0 for none |
 
 ## user-service
 

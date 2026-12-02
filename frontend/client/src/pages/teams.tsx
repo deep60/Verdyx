@@ -9,6 +9,7 @@ import { ThreatFeedCard } from "@/components/threat-feed-card";
 import { TeamSso } from "@/components/team-sso";
 import { TeamStorage } from "@/components/team-storage";
 import { TeamPlan } from "@/components/team-plan";
+import { TeamBilling } from "@/components/team-billing";
 import { RetentionSelect, retentionLabel } from "@/components/data-controls";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -577,7 +578,7 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Tabs defaultValue="scans">
+        <Tabs defaultValue={readParam("billing") || readParam("upgrade") ? "settings" : "scans"}>
           <TabsList className="flex-wrap">
             <TabsTrigger value="scans">
               <FileSearch className="mr-1 h-3.5 w-3.5" /> Scans
@@ -605,7 +606,7 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
                 <History className="mr-1 h-3.5 w-3.5" /> Audit log
               </TabsTrigger>
             )}
-            <TabsTrigger value="settings">Settings</TabsTrigger>
+            <TabsTrigger value="settings">Plan and settings</TabsTrigger>
           </TabsList>
           <TabsContent value="scans" className="pt-4">
             <TeamScans team={team} />
@@ -658,6 +659,7 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
           )}
           <TabsContent value="settings" className="space-y-8 pt-4">
             <TeamPlan teamId={team.id} />
+            <TeamBilling teamId={team.id} />
             <TeamSettings team={team} onGone={onGone} />
           </TabsContent>
         </Tabs>
@@ -736,6 +738,11 @@ export default function Teams() {
                 <Card className="glassmorphism">
                   <CardContent className="space-y-2 p-6 text-sm text-muted-foreground">
                     <Label className="text-base text-foreground">Start a team</Label>
+                    {readParam("upgrade") && (
+                      <p className="text-foreground">
+                        Plans belong to a team. Create one on the left, then upgrade it under Plan and settings.
+                      </p>
+                    )}
                     <p>
                       Create a team, invite colleagues by email, and save scans to it so everyone sees the results.
                       You can also create API keys that scan for the team.

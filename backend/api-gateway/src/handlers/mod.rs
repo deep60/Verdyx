@@ -13,6 +13,7 @@ pub mod analysis;
 pub mod assets;
 pub mod audit;
 pub mod auth;
+pub mod billing;
 pub mod bounty;
 pub mod chain;
 pub mod consensus_proxy;

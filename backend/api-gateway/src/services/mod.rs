@@ -1,6 +1,7 @@
 pub mod alert_email;
 pub mod audit;
 pub mod auth_service;
+pub mod billing;
 pub mod blockchain;
 pub mod cache_service;
 pub mod chain_indexer;

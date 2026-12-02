@@ -91,7 +91,7 @@ export default function Register() {
           </Link>
           <CardTitle className="text-2xl text-center font-display tracking-tight">Create an account</CardTitle>
           <CardDescription className="text-center">
-            Scan files, links and emails with every engine. Free during the beta.
+            Scan files, links and emails with every engine. Free to start, no card needed.
           </CardDescription>
         </CardHeader>
 
