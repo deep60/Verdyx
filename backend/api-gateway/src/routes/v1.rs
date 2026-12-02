@@ -64,6 +64,7 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/findings", finding_routes())
         .nest("/assets", asset_routes())
         .nest("/alerts", alert_routes())
+        .nest("/reports", report_routes())
         .nest("/admin", admin_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -390,6 +391,13 @@ fn alert_routes() -> Router<AppState> {
         .route("/rules", get(al::get_rules).put(al::put_rules))
         .route("/email", get(al::get_email).put(al::put_email))
         .route("/{id}/read", post(al::mark_read))
+}
+
+fn report_routes() -> Router<AppState> {
+    use crate::handlers::reports as r;
+    Router::new()
+        .route("/domains", get(r::domains))
+        .route("/domains/{domain}", get(r::domain_report))
 }
 
 fn asset_routes() -> Router<AppState> {
