@@ -52,6 +52,9 @@ describe("scan history", () => {
   it("names issues and durations readably", () => {
     expect(describeFingerprint("takeover:old.example.com")).toBe("Takeover risk on old.example.com");
     expect(describeFingerprint("key:example.com:Stripe key:sk_live_…abcd")).toBe("Stripe key sk_live_…abcd");
+    expect(describeFingerprint("email:example.com:dmarc-missing")).toBe("No DMARC record on example.com");
+    expect(describeFingerprint("email:example.com:something-new")).toBe("Email spoofing risk on example.com");
+    expect(describeFingerprint("file:www.example.com/.git/HEAD")).toBe("Exposed file www.example.com/.git/HEAD");
     expect(formatDuration(850)).toBe("850 ms");
     expect(formatDuration(8400)).toBe("8.4 s");
   });

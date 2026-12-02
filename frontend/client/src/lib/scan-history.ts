@@ -63,6 +63,15 @@ export function changeSummary(c: ScanChanges | null): string {
   return line;
 }
 
+const EMAIL_ISSUES: Record<string, string> = {
+  "dmarc-missing": "No DMARC record",
+  "dmarc-none": "DMARC only monitors",
+  "dmarc-invalid": "Broken DMARC",
+  "spf-missing": "No SPF record",
+  "spf-multiple": "Several SPF records",
+  "spf-allow-all": "SPF allows any server",
+};
+
 /** A finding fingerprint as something readable. */
 export function describeFingerprint(fp: string): string {
   if (fp.startsWith("takeover:")) return `Takeover risk on ${fp.slice("takeover:".length)}`;
@@ -70,6 +79,11 @@ export function describeFingerprint(fp: string): string {
     const [, , kind, masked] = fp.split(":");
     return `${kind} ${masked ?? ""}`.trim();
   }
+  if (fp.startsWith("email:")) {
+    const [, domain, issue] = fp.split(":");
+    return `${EMAIL_ISSUES[issue] ?? "Email spoofing risk"} on ${domain}`;
+  }
+  if (fp.startsWith("file:")) return `Exposed file ${fp.slice("file:".length)}`;
   return fp;
 }
 
