@@ -11,7 +11,7 @@
 export const LEGAL_CONTACT_EMAIL = "privacy@verdyx.dev";
 
 /** Date the current text took effect. Bump it whenever the wording changes. */
-export const LEGAL_UPDATED = "28 November 2026";
+export const LEGAL_UPDATED = "2 December 2026";
 
 export const PRIVACY_META = {
   title: "Privacy policy",
@@ -22,7 +22,7 @@ export const PRIVACY_META = {
 export const TERMS_META = {
   title: "Terms of service",
   description:
-    "The rules for using Verdyx during its beta: what you may scan, the limits, what the results mean, and what we can't promise.",
+    "The rules for using Verdyx: what you may scan, the limits, paid plans and cancelling, what the results mean, and what we can't promise.",
 };
 
 function ContactLink() {
@@ -134,6 +134,10 @@ export function PrivacyContent() {
           <li>The database runs on our own server at Oracle Cloud, and its encrypted backups are stored on Cloudflare R2.</li>
           <li>Brevo sends account emails, such as password resets.</li>
           <li>
+            Stripe handles payments for paid plans: it receives the card and billing details you enter on its page, and
+            the team&apos;s name and your email address from us. We never see or store card numbers.
+          </li>
+          <li>
             Sentry receives error reports when something breaks: the error, the page address without its query string,
             and your browser and system type. Not your IP address, cookies, form input or files.
           </li>
@@ -231,8 +235,8 @@ export function PrivacyContent() {
 export function TermsIntro() {
   return (
     <p>
-      These terms apply when you use verdyx.dev or its API. By using Verdyx you agree to them. Verdyx is a free beta, so
-      they are short; questions go to <ContactLink />.
+      These terms apply when you use verdyx.dev or its API. By using Verdyx you agree to them. They are short;
+      questions go to <ContactLink />.
     </p>
   );
 }
@@ -273,6 +277,32 @@ export function TermsContent() {
       </section>
 
       <section>
+        <h2>Paid plans</h2>
+        <ul>
+          <li>
+            The Team plan is paid monthly or yearly, in advance, at the price on the <a href="/pricing">pricing page</a>{" "}
+            when you subscribe, plus any tax that applies. Payments are handled by Stripe.
+          </li>
+          <li>
+            A team&apos;s first subscription may start with a free trial. You add a card at the start and are charged
+            when the trial ends unless you cancel before then.
+          </li>
+          <li>
+            Subscriptions renew automatically. You can cancel any time from the team&apos;s settings (Manage billing);
+            the plan stays until the end of the period you paid for, and then the team goes back to Free. Payments
+            aren&apos;t refunded for the rest of a period, except where the law requires it.
+          </li>
+          <li>
+            If a payment fails, we and Stripe retry it for a while; if it still fails, the team goes back to Free.
+          </li>
+          <li>
+            If prices change, we tell subscribers by email at least 30 days before their next renewal at the new price.
+          </li>
+          <li>Enterprise is agreed with us directly and invoiced; the agreement and the SLA set its terms.</li>
+        </ul>
+      </section>
+
+      <section>
         <h2>What results mean</h2>
         <p>
           Verdyx combines several detection engines, and every one of them can be wrong. A clean result does not prove a
@@ -292,7 +322,7 @@ export function TermsContent() {
       <section>
         <h2>No warranty</h2>
         <p>
-          Verdyx is provided as is, during a beta. It may change, be unavailable, or lose data, and we don&apos;t
+          Verdyx is provided as is. It may change, be unavailable, or lose data, and we don&apos;t
           guarantee any result. To the extent the law allows, we are not liable for losses that come from using it or
           relying on its results.
         </p>

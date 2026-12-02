@@ -174,6 +174,12 @@ export function PlanEditor({ teamId, data }: { teamId: string; data: AdminTeamPl
 
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="plan-editor" noValidate>
+      {data.billing?.viaStripe && (
+        <p className="border border-amber-500/40 p-3 text-sm" data-testid="plan-via-stripe">
+          This team pays for Team through Stripe ({data.billing.status}). Its plan follows the subscription: to end it,
+          cancel the subscription in Stripe. Moving it to Enterprise here sticks, so cancel the subscription then too.
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="admin-plan">Plan</Label>

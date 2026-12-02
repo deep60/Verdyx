@@ -40,6 +40,8 @@ export interface AdminTeamPlan extends TeamUsage {
   name: string;
   overrides: Overrides;
   history: PlanChange[];
+  /** Missing from gateways older than billing. */
+  billing?: { status: string | null; periodEnd: string | null; viaStripe: boolean };
 }
 
 export type PlanFilter = "all" | PlanId | "custom";

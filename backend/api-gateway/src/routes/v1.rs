@@ -20,6 +20,11 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/health", health_routes())
         .nest("/auth", auth_routes(state.clone()))
         .route("/status", get(crate::handlers::status::public_status))
+        .route(
+            "/billing/config",
+            get(crate::handlers::billing::public_config),
+        )
+        .route("/billing/webhook", post(crate::handlers::billing::webhook))
         .route("/chain", get(chain::get_chain))
         .route("/chain/bounties", get(chain::get_chain_bounties));
 
@@ -323,6 +328,18 @@ fn team_routes() -> Router<AppState> {
                 .delete(crate::handlers::sso::revoke_scim_token),
         )
         .route("/{org_id}/usage", get(crate::handlers::plans::team_usage))
+        .route(
+            "/{org_id}/billing",
+            get(crate::handlers::billing::team_billing),
+        )
+        .route(
+            "/{org_id}/billing/checkout",
+            post(crate::handlers::billing::checkout),
+        )
+        .route(
+            "/{org_id}/billing/portal",
+            post(crate::handlers::billing::portal),
+        )
         .route(
             "/{org_id}/storage",
             get(crate::handlers::storage::list).post(crate::handlers::storage::create),

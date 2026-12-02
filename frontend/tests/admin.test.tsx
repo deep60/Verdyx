@@ -142,4 +142,32 @@ describe("the admin console", () => {
     expect(html).toContain("Plan&#x27;s: 50");
     expect(html).toContain("Free → Team, 500 members");
   });
+
+  it("warns when Stripe sets the team's plan", () => {
+    const base: AdminTeamPlan = {
+      name: "Paying Co",
+      plan: "team",
+      custom: false,
+      limits: { ...PLANS[1].limits },
+      usage: { scansThisMonth: 0, seats: 1, teamKeys: 0, storageConnections: 0 },
+      periodStart: "2026-12-01T00:00:00Z",
+      resetsAt: "2027-01-01T00:00:00Z",
+      overrides: {},
+      history: [],
+    };
+    const html = (data: AdminTeamPlan) => {
+      const client = new QueryClient();
+      client.setQueryData(["/api/admin/teams/t2/plan"], data);
+      return renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <TeamAdmin teamId="t2" />
+        </QueryClientProvider>,
+      );
+    };
+    expect(html({ ...base, billing: { status: "active", periodEnd: null, viaStripe: true } })).toContain(
+      'data-testid="plan-via-stripe"',
+    );
+    expect(html({ ...base, billing: { status: "canceled", periodEnd: null, viaStripe: false } })).not.toContain("plan-via-stripe");
+    expect(html(base)).not.toContain("plan-via-stripe");
+  });
 });

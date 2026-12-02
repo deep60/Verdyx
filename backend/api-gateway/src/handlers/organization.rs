@@ -182,6 +182,7 @@ pub async fn member_role(
 /// own passes to its longest-standing admin (or member, then viewer); a team
 /// with nobody else in it is deleted. Their team keys stop working.
 pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::Error> {
+    let mut ended: Vec<String> = Vec::new();
     let mut tx = pool.begin().await?;
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT organization_id, role FROM organization_members WHERE user_id = $1")
@@ -212,10 +213,13 @@ pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::E
                 .execute(&mut *tx)
                 .await?;
                 if promoted.rows_affected() == 0 {
-                    sqlx::query("DELETE FROM organizations WHERE id = $1")
-                        .bind(org_id)
-                        .execute(&mut *tx)
-                        .await?;
+                    let sub: Option<Option<String>> = sqlx::query_scalar(
+                        "DELETE FROM organizations WHERE id = $1 RETURNING stripe_subscription_id",
+                    )
+                    .bind(org_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    ended.extend(sub.flatten());
                     continue;
                 }
             }
@@ -232,7 +236,16 @@ pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::E
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    // A team deleted with its only member's account stops being charged.
+    if let Some(c) = crate::services::billing::Config::from_env() {
+        for sub in ended {
+            if let Err(e) = crate::services::billing::cancel_now(&c, &sub).await {
+                tracing::error!(subscription = %sub, "billing: couldn't cancel a deleted team's subscription: {e}");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The caller's role, or 404. Team keys can't use these endpoints (the key
@@ -456,6 +469,24 @@ pub async fn delete_team(
         return Err(err(
             StatusCode::FORBIDDEN,
             "only an owner can delete the team",
+        ));
+    }
+    // A team that's paying keeps its subscription until it's cancelled, so
+    // nobody is charged for a team that's gone.
+    let billing: Option<String> =
+        sqlx::query_scalar("SELECT billing_status FROM organizations WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(state.db.pool())
+            .await
+            .map_err(db_err)?
+            .flatten();
+    if billing
+        .as_deref()
+        .is_some_and(crate::services::billing::grants_team)
+    {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "cancel the team's subscription in Manage billing before deleting the team",
         ));
     }
     sqlx::query("DELETE FROM organizations WHERE id = $1")

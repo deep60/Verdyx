@@ -213,6 +213,20 @@ pub async fn admin_get_plan(
     usage["name"] = json!(name);
     usage["overrides"] = json!(plan.overrides);
     usage["history"] = json!(plan_history(pool, org_id).await.map_err(db_err)?);
+    // Whether Stripe sets this team's plan, so it isn't changed here by mistake.
+    let billing: Option<(Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT billing_status, billing_period_end FROM organizations WHERE id = $1",
+    )
+    .bind(org_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    let (status, period_end) = billing.unwrap_or_default();
+    usage["billing"] = json!({
+        "status": status,
+        "periodEnd": period_end,
+        "viaStripe": status.as_deref().is_some_and(crate::services::billing::grants_team),
+    });
     Ok(Json(usage))
 }
 
