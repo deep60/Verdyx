@@ -4,10 +4,8 @@ A Python SDK for [Verdyx](https://verdyx.dev) malware and URL scanning. Python 3
 
 ## Install
 
-The package isn't on PyPI yet. Until it is, install it from the repository:
-
 ```bash
-pip install "git+https://github.com/deep60/Verdyx.git#subdirectory=sdk/python"
+pip install verdyx
 ```
 
 ## Use

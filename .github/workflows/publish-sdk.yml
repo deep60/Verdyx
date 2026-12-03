@@ -1,0 +1,113 @@
+# Publishes the SDKs to npm and PyPI when a GitHub release is published
+# with a tag like `sdk-v0.2.0`. Other releases are ignored.
+#
+# No tokens: both registries trust this workflow through GitHub's OIDC
+# ("trusted publishing"), set up once on npmjs.com and pypi.org; see
+# docs/releasing-sdks.md. npm adds a provenance statement saying the
+# package was built here, from this commit.
+#
+# The tag's version must match sdk/typescript/package.json and
+# sdk/python/pyproject.toml. A registry that already has that version is
+# skipped, so a release can be re-run after one side failed.
+
+name: Publish SDKs
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: startsWith(github.event.release.tag_name, 'sdk-v')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag matches both packages
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          want="${TAG#sdk-v}"
+          npm_v=$(node -p "require('./sdk/typescript/package.json').version")
+          py_v=$(python -c "import tomllib; print(tomllib.load(open('sdk/python/pyproject.toml','rb'))['project']['version'])")
+          echo "tag $want, npm $npm_v, PyPI $py_v"
+          if [ "$npm_v" != "$want" ] || [ "$py_v" != "$want" ]; then
+            echo "::error::Set version $want in sdk/typescript/package.json and sdk/python/pyproject.toml before tagging."
+            exit 1
+          fi
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - name: JavaScript tests
+        working-directory: sdk/typescript
+        run: node --test test/
+      - name: Python tests
+        working-directory: sdk/python
+        run: python -m unittest discover -s tests -v
+
+  npm:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - name: Publish
+        working-directory: sdk/typescript
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          if npm view "verdyx@$VERSION" version >/dev/null 2>&1; then
+            echo "verdyx@$VERSION is already on npm; skipping."
+            exit 0
+          fi
+          npm publish --access public
+
+  pypi:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Already on PyPI?
+        id: exists
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/verdyx/$VERSION/json")
+          echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.exists.outputs.published != 'true'
+        working-directory: sdk/python
+        run: python -m pip install --quiet build && python -m build
+      - name: Publish
+        if: steps.exists.outputs.published != 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdk/python/dist

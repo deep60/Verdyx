@@ -136,6 +136,11 @@ Full reference: [`docs/API.md`](docs/API.md) · OpenAPI spec: [`docs/api/openapi
 
 ### 3. Use a client
 
+```bash
+npm install -g verdyx   # the verdyx command, the JS/TS SDK and the MCP server
+pip install verdyx      # the Python SDK (Python 3.10+)
+```
+
 | Client | Example |
 |---|---|
 | [`verdyx` CLI and JS/TS SDK](sdk/typescript) | `verdyx scan --fail-on suspicious dist/*.exe https://example.com` |
