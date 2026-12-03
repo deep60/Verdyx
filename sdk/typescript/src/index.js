@@ -59,7 +59,7 @@ export class Verdyx {
     this.apiUrl = (options.apiUrl ?? env.VERDYX_API_URL ?? DEFAULT_API_URL).replace(/\/+$/, "");
     this.webUrl = (options.webUrl ?? env.VERDYX_WEB_URL ?? DEFAULT_WEB_URL).replace(/\/+$/, "");
     this.fetch = options.fetch ?? globalThis.fetch;
-    this.userAgent = options.userAgent ?? "verdyx-js/0.1.0";
+    this.userAgent = options.userAgent ?? "verdyx-js/0.1.1";
     this.maxRetries = options.maxRetries ?? 3;
     if (typeof this.fetch !== "function") {
       throw new VerdyxError("no fetch available; use Node.js 18+ or pass options.fetch");

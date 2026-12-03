@@ -7,7 +7,7 @@
     print(result.verdict, result.report_url)
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from .client import (  # noqa: E402
     DEFAULT_API_URL,

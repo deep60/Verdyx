@@ -1,6 +1,6 @@
 {
   "name": "verdyx",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Verdyx malware and URL scanning: JavaScript/TypeScript SDK and the verdyx command",
   "license": "MIT",
   "type": "module",
