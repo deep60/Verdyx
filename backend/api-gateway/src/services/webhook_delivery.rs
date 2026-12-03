@@ -749,6 +749,16 @@ mod tests {
             "http://metadata.google.internal/",
             "http://printer.local/",
             "http://intranet/",
+            // Docker service names on the server's own network.
+            "http://redis:6379/",
+            "http://bounty-manager/",
+            "http://api-gateway-2:8080/",
+            // Other ways of writing a private address.
+            "http://127.1/",
+            "http://017700000001/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:a9fe:a9fe]/",
+            "http://10.0.0.1.nip.io.local/",
             "not a url",
         ] {
             assert!(check_url(bad).is_err(), "{bad} should be refused");
