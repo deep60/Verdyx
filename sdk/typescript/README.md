@@ -4,15 +4,19 @@ The `verdyx` command and a JavaScript/TypeScript SDK for [Verdyx](https://verdyx
 
 ## Install
 
-The package isn't on npm yet. Until it is, run it from a clone of the repository:
+The `verdyx` command:
 
 ```bash
-git clone https://github.com/deep60/Verdyx.git
+npm install -g verdyx
 ```
 
+The SDK, in a project:
+
 ```bash
-cd Verdyx/sdk/typescript && npm link
+npm install verdyx
 ```
+
+Or run the command once without installing: `npx verdyx scan file.exe`.
 
 ## API key
 
@@ -104,7 +108,7 @@ claude mcp add verdyx --env VERDYX_API_KEY=vdx_... --env VERDYX_MCP_ROOTS="$HOME
 }
 ```
 
-Until the package is on npm, run `npm link` in this folder first (see Install), or use `"command": "node"` with `"args": ["/path/to/Verdyx/sdk/typescript/bin/verdyx.js", "mcp"]`.
+This needs `npm install -g verdyx` first. Without installing it, use `"command": "npx"` with `"args": ["-y", "verdyx", "mcp"]`.
 
 ## The SDK
 

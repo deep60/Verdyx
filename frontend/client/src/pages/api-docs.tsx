@@ -19,7 +19,7 @@ const QUICKSTART: Snippet[] = [
   {
     id: "cli",
     label: "CLI",
-    install: "git clone https://github.com/deep60/Verdyx.git && cd Verdyx/sdk/typescript && npm link",
+    install: "npm install -g verdyx",
     code: `export VERDYX_API_KEY=vdx_...
 
 verdyx scan suspicious.exe https://example.com/login
@@ -34,7 +34,7 @@ verdyx scan --fail-on suspicious dist/*.exe`,
   {
     id: "python",
     label: "Python",
-    install: 'pip install "git+https://github.com/deep60/Verdyx.git#subdirectory=sdk/python"',
+    install: "pip install verdyx",
     code: `from verdyx import Verdyx
 
 client = Verdyx()  # reads VERDYX_API_KEY
@@ -51,7 +51,7 @@ for e in result.engines:
   {
     id: "js",
     label: "JavaScript",
-    install: "git clone https://github.com/deep60/Verdyx.git && cd Verdyx/sdk/typescript && npm link",
+    install: "npm install verdyx",
     code: `import { Verdyx } from "verdyx";
 
 const client = new Verdyx(); // reads VERDYX_API_KEY
@@ -83,7 +83,7 @@ console.log(result.reportUrl); // https://verdyx.dev/analysis/...`,
 claude mcp add verdyx \\
   --env VERDYX_API_KEY=vdx_... \\
   --env VERDYX_MCP_ROOTS="$HOME/Downloads" \\
-  -- verdyx mcp`,
+  -- npx -y verdyx mcp`,
     doc: `${REPO}/tree/main/sdk/typescript#mcp-server-for-ai-assistants`,
   },
   {
