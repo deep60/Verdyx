@@ -13,7 +13,7 @@
     }
   },
   "bin": {
-    "verdyx": "./bin/verdyx.js"
+    "verdyx": "bin/verdyx.js"
   },
   "files": [
     "bin",
