@@ -16,7 +16,11 @@ use crate::AppState;
 pub struct UserProfile {
     pub id: Uuid,
     pub username: String,
-    pub email: String,
+    /// Only to the person themselves or an administrator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Only to the person themselves or an administrator.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ethereum_address: Option<String>,
     pub reputation_score: f64,
     pub total_submissions: u32,
@@ -128,7 +132,7 @@ async fn identity_to_profile_with_stats(
     UserProfile {
         id: u.id,
         username: u.username,
-        email: u.email,
+        email: Some(u.email),
         ethereum_address: u.ethereum_address,
         reputation_score: reputation_score as f64,
         total_submissions: total_subs as u32,
@@ -146,6 +150,7 @@ async fn identity_to_profile_with_stats(
 /// GET /api/v1/users/:id
 pub async fn get_user_by_id(
     State(state): State<AppState>,
+    claims: crate::middleware::auth::Claims,
     Path(user_id): Path<Uuid>,
 ) -> Result<Json<UserProfile>, StatusCode> {
     let user = state
@@ -158,10 +163,10 @@ pub async fn get_user_by_id(
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    Ok(Json(UserProfile {
+    let profile = UserProfile {
         id: user.id,
         username: user.username,
-        email: user.email,
+        email: Some(user.email),
         ethereum_address: user.wallet_address,
         reputation_score: user.reputation_score as f64,
         total_submissions: 0,
@@ -171,7 +176,25 @@ pub async fn get_user_by_id(
         rank: None,
         joined_at: user.created_at,
         last_active_at: Some(user.updated_at),
-    }))
+    };
+    Ok(Json(visible_to(profile, may_see_private(&claims, user_id))))
+}
+
+/// Whether the caller may see a person's private fields: it's them, in
+/// their own session, or a Verdyx administrator's session.
+fn may_see_private(claims: &crate::middleware::auth::Claims, user_id: Uuid) -> bool {
+    claims.org_id.is_none() && (claims.sub == user_id || claims.is_admin || claims.role == "admin")
+}
+
+/// A profile as someone else sees it: no email, wallet or last activity.
+/// User ids are public (the leaderboard shows them), so these fields can't be.
+fn visible_to(mut profile: UserProfile, private: bool) -> UserProfile {
+    if !private {
+        profile.email = None;
+        profile.ethereum_address = None;
+        profile.last_active_at = None;
+    }
+    profile
 }
 
 fn api_err(status: StatusCode, message: &str) -> (StatusCode, Json<serde_json::Value>) {
@@ -632,4 +655,64 @@ pub async fn revoke_api_key(
         .await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::middleware::auth::Claims;
+
+    fn profile(id: Uuid) -> UserProfile {
+        UserProfile {
+            id,
+            username: "alice".into(),
+            email: Some("alice@example.com".into()),
+            ethereum_address: Some("0xabc".into()),
+            reputation_score: 10.0,
+            total_submissions: 0,
+            successful_submissions: 0,
+            accuracy_rate: 0.0,
+            total_earnings: "0".into(),
+            rank: None,
+            joined_at: Utc::now(),
+            last_active_at: Some(Utc::now()),
+        }
+    }
+
+    #[test]
+    fn only_the_person_and_administrators_see_private_fields() {
+        let alice = Uuid::new_v4();
+        let claims = |sub: Uuid, role: &str, admin: bool, team_key: bool| {
+            let mut c = Claims::new(sub, "x@example.com".into(), role.into(), 1);
+            c.is_admin = admin;
+            if team_key {
+                c.org_id = Some(Uuid::new_v4());
+            }
+            c
+        };
+        assert!(may_see_private(&claims(alice, "user", false, false), alice));
+        assert!(may_see_private(
+            &claims(Uuid::new_v4(), "admin", false, false),
+            alice
+        ));
+        assert!(may_see_private(
+            &claims(Uuid::new_v4(), "user", true, false),
+            alice
+        ));
+        // Anyone else, and any team API key, sees the public profile.
+        assert!(!may_see_private(
+            &claims(Uuid::new_v4(), "user", false, false),
+            alice
+        ));
+        assert!(!may_see_private(&claims(alice, "user", false, true), alice));
+
+        let public = serde_json::to_value(visible_to(profile(alice), false)).unwrap();
+        assert!(public.get("email").is_none());
+        assert!(public.get("ethereum_address").is_none());
+        assert!(public["last_active_at"].is_null());
+        assert_eq!(public["username"], "alice");
+        let own = serde_json::to_value(visible_to(profile(alice), true)).unwrap();
+        assert_eq!(own["email"], "alice@example.com");
+        assert_eq!(own["ethereum_address"], "0xabc");
+    }
 }
