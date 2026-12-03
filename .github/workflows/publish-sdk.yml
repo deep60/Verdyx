@@ -53,7 +53,7 @@ jobs:
           echo "version=$want" >> "$GITHUB_OUTPUT"
       - name: JavaScript tests
         working-directory: sdk/typescript
-        run: node --test test/
+        run: node --test test/*.test.js
       - name: Python tests
         working-directory: sdk/python
         run: python -m unittest discover -s tests -v
