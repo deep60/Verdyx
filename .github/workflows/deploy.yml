@@ -40,8 +40,8 @@ jobs:
       shared:               ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.shared }}
       infrastructure:       ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.infrastructure }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -85,8 +85,8 @@ jobs:
       run:
         working-directory: ./frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -125,9 +125,9 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.creds.outputs.ok == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.creds.outputs.ok == 'true'
         with:
           node-version: '20'
@@ -180,7 +180,7 @@ jobs:
           --health-cmd "redis-cli ping" --health-interval 10s
           --health-timeout 5s --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -230,7 +230,7 @@ jobs:
       needs.changes.outputs.submission-service == 'true' ||
       needs.changes.outputs.user-service == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rust supply-chain audit — BLOCKING on known vulnerabilities.
       # (Plain `cargo audit` fails on security advisories but not on
@@ -243,7 +243,7 @@ jobs:
 
       # npm audit for frontend
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -265,7 +265,7 @@ jobs:
           output: trivy-results.sarif
         continue-on-error: true
       - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always() && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: trivy-results.sarif
@@ -293,7 +293,7 @@ jobs:
         needs.changes.outputs.infrastructure == 'true'
       )
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Stage minimal .env for compose
         run: |
           cp .env.example .env || true
@@ -341,8 +341,8 @@ jobs:
       run:
         working-directory: ./ml
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -462,18 +462,18 @@ jobs:
             echo "Skipping ${{ matrix.service }} — no changes detected"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.should.outputs.build == 'true'
 
       - name: Set up Docker Buildx
         if: steps.should.outputs.build == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # Push to GHCR — this is the registry docker-compose.yml pulls from on the
       # VM. Uses the built-in GITHUB_TOKEN, so no extra registry secrets needed.
       - name: Login to GHCR
         if: steps.should.outputs.build == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -482,14 +482,14 @@ jobs:
       - name: Extract labels
         if: steps.should.outputs.build == 'true'
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/verdyx-${{ matrix.service }}
 
       - name: Build and push by digest
         if: steps.should.outputs.build == 'true'
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -509,7 +509,7 @@ jobs:
 
       - name: Upload digest
         if: steps.should.outputs.build == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.service }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
@@ -603,7 +603,7 @@ jobs:
 
       - name: Download digests
         if: steps.should.outputs.build == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
           pattern: digests-${{ matrix.service }}-*
@@ -611,11 +611,11 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.should.outputs.build == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
         if: steps.should.outputs.build == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -624,7 +624,7 @@ jobs:
       - name: Extract metadata
         if: steps.should.outputs.build == 'true'
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/verdyx-${{ matrix.service }}
           tags: |
@@ -680,7 +680,7 @@ jobs:
       SSH_USER: ${{ secrets.SSH_USER }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup SSH
         if: env.SSH_HOST != ''

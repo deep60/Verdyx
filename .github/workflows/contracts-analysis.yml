@@ -23,9 +23,9 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -44,7 +44,7 @@ jobs:
           fail-on: medium
 
       - name: Upload Slither SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always() && steps.slither.outputs.sarif != ''
         with:
           sarif_file: ${{ steps.slither.outputs.sarif }}
@@ -58,9 +58,9 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -97,9 +97,9 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -111,7 +111,7 @@ jobs:
 
       # Mythril's dependencies (cffi among them) ship wheels for 3.12; on a newer
       # runner Python pip builds cffi from source, which fails.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -161,7 +161,7 @@ jobs:
 
       - name: Upload Mythril reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mythril-reports
           path: blockchain/mythril-*.json
@@ -173,7 +173,7 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
@@ -212,7 +212,7 @@ jobs:
         working-directory: ./blockchain
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
@@ -226,7 +226,7 @@ jobs:
         run: forge coverage --report lcov --ir-minimum
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         with:
           files: ./blockchain/lcov.info
           flags: contracts
@@ -239,9 +239,9 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -260,9 +260,9 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -281,7 +281,7 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 

@@ -32,7 +32,7 @@ jobs:
       run:
         working-directory: ./backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -45,7 +45,7 @@ jobs:
         run: syft dir:. -o cyclonedx-json=../sbom-rust.json -o spdx-json=../sbom-rust.spdx.json
 
       - name: Upload SBOM as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-rust
           path: |
@@ -55,7 +55,7 @@ jobs:
 
       - name: Attach SBOM to release
         if: github.event_name == 'release'
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: sbom-rust.json
           category: sbom-rust
@@ -67,8 +67,8 @@ jobs:
       run:
         working-directory: ./frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -84,7 +84,7 @@ jobs:
         run: syft dir:. -o cyclonedx-json=../sbom-npm.json -o spdx-json=../sbom-npm.spdx.json
 
       - name: Upload SBOM as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-npm
           path: |
@@ -99,8 +99,8 @@ jobs:
       run:
         working-directory: ./blockchain
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
@@ -116,7 +116,7 @@ jobs:
         run: syft dir:. -o cyclonedx-json=../sbom-contracts.json -o spdx-json=../sbom-contracts.spdx.json
 
       - name: Upload SBOM as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-contracts
           path: |
@@ -143,7 +143,7 @@ jobs:
           done
 
       - name: Upload Docker SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-docker
           path: sbom-*.json
@@ -155,7 +155,7 @@ jobs:
     needs: [sbom-rust, sbom-npm, sbom-contracts]
     steps:
       - name: Download all SBOMs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ./sboms
           pattern: sbom-*
@@ -168,7 +168,7 @@ jobs:
           ./cyclonedx merge --input-files $(ls ./sboms/*.json | grep -v '\.spdx\.json$') --output-file sbom-merged.json
 
       - name: Upload merged SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-merged
           path: sbom-merged.json
@@ -176,7 +176,7 @@ jobs:
 
       - name: Upload to GHCR as attestation
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: sbom-merged.json
           predicate-type: https://in-toto.io/attestation/sbom/v1
