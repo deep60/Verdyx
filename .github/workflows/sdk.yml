@@ -108,6 +108,39 @@ jobs:
           paths: samples/nested/bad.exe
           fail-on: never
 
+      - name: A new high issue on a site fails the step
+        id: site_bad
+        continue-on-error: true
+        uses: ./action
+        with:
+          api-url: http://127.0.0.1:8787
+          api-key: mock-key
+          sites: https://takeover.example.com/
+
+      - name: Existing issues and a partial scan pass, with a warning
+        id: site_ok
+        uses: ./action
+        with:
+          api-url: http://127.0.0.1:8787
+          api-key: mock-key
+          sites: |
+            https://known.example.com/
+            https://partial.example.com/
+
+      - name: Check the exposure outcomes and outputs
+        env:
+          BAD_OUTCOME: ${{ steps.site_bad.outcome }}
+          BAD_BLOCKING: ${{ steps.site_bad.outputs.findings-blocking }}
+          OK_BLOCKING: ${{ steps.site_ok.outputs.findings-blocking }}
+          OK_INCOMPLETE: ${{ steps.site_ok.outputs.findings-incomplete }}
+          OK_RESULTS: ${{ steps.site_ok.outputs.exposure-results }}
+        run: |
+          test "$BAD_OUTCOME" = failure
+          test "$BAD_BLOCKING" = 1
+          test "$OK_BLOCKING" = 0
+          test "$OK_INCOMPLETE" = 1
+          node -e 'const d = require(process.argv[1]); if (d.scans.length !== 2) process.exit(1)' "$OK_RESULTS"
+
       - name: Check the outcomes and outputs
         env:
           CLEAN_VERDICT: ${{ steps.clean.outputs.verdict }}

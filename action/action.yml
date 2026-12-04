@@ -1,5 +1,5 @@
 name: Verdyx scan
-description: Scan build artifacts, files and URLs with Verdyx, and fail the job on a malicious verdict.
+description: Scan build artifacts, files and URLs with Verdyx, and run exposure scans of your sites. Fails the job on a malicious verdict or a new serious issue.
 author: Verdyx
 branding:
   icon: shield
@@ -16,6 +16,23 @@ inputs:
     description: URLs to scan, one per line.
     required: false
     default: ""
+  sites:
+    description: >
+      Sites to run a Verdyx exposure scan on (subdomain takeovers, exposed
+      keys, email spoofing, TLS, exposed files on verified domains and more),
+      one URL per line. Needs api-key with the scan and read scopes.
+    required: false
+    default: ""
+  findings-fail-on:
+    description: >
+      For sites: fail the job when the scan finds a new or reopened issue at
+      least this severe: critical, high, medium, low, info or never.
+    required: false
+    default: high
+  findings-all:
+    description: "For sites: count every unresolved issue, not only new and reopened ones (true or false)."
+    required: false
+    default: "false"
   api-key:
     description: >
       A Verdyx API key with the scan and read scopes, from a repository secret.
@@ -49,6 +66,15 @@ outputs:
   results:
     description: Path to a JSON file with every result.
     value: ${{ steps.scan.outputs.results }}
+  findings-blocking:
+    description: For sites, how many issues reached findings-fail-on.
+    value: ${{ steps.scan.outputs.findings-blocking }}
+  findings-incomplete:
+    description: For sites, how many scans had a check that couldn't run.
+    value: ${{ steps.scan.outputs.findings-incomplete }}
+  exposure-results:
+    description: For sites, path to a JSON file with every exposure scan.
+    value: ${{ steps.scan.outputs.exposure-results }}
 
 runs:
   using: composite
@@ -65,4 +91,7 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
         INPUT_TEAM: ${{ inputs.team }}
+        INPUT_SITES: ${{ inputs.sites }}
+        INPUT_FINDINGS_FAIL_ON: ${{ inputs.findings-fail-on }}
+        INPUT_FINDINGS_ALL: ${{ inputs.findings-all }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

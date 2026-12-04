@@ -500,7 +500,14 @@ pub struct AnalysisEngine {
     pe_model: PeModelAnalyzer,
     heuristic_engine: HeuristicEngine,
     signature_matcher: SignatureMatcher,
+    /// When the current analysis must be done by, so unpacking an archive
+    /// stops early enough to return what it found instead of timing out.
+    deadline: Option<std::time::Instant>,
 }
+
+/// Time kept back from the analysis timeout for the file being scanned when
+/// unpacking stops, and for building the result.
+const DEADLINE_MARGIN: Duration = Duration::from_secs(15);
 
 impl AnalysisEngine {
     /// Create a new analysis engine with the given configuration
@@ -532,6 +539,7 @@ impl AnalysisEngine {
             pe_model,
             heuristic_engine,
             signature_matcher,
+            deadline: None,
         })
     }
 
@@ -546,12 +554,11 @@ impl AnalysisEngine {
         debug!("File size: {} bytes", request.file_data.len());
 
         // Run analysis with timeout
-        let analysis_result = timeout(
-            Duration::from_secs(self.config.analysis_timeout_seconds),
-            self.perform_analysis(&request),
-        )
-        .await
-        .map_err(|_| {
+        let limit = Duration::from_secs(self.config.analysis_timeout_seconds);
+        self.deadline = Some(start_time + limit.saturating_sub(DEADLINE_MARGIN));
+        let analysis_result = timeout(limit, self.perform_analysis(&request)).await;
+        self.deadline = None;
+        let analysis_result = analysis_result.map_err(|_| {
             anyhow!(
                 "Analysis timeout after {} seconds",
                 self.config.analysis_timeout_seconds
@@ -867,8 +874,10 @@ impl AnalysisEngine {
         let started = std::time::Instant::now();
         let mut skipped = unpacked.skipped.clone();
         let mut scanned = Vec::new();
+        let deadline = self.deadline;
+        let past_deadline = || deadline.is_some_and(|d| std::time::Instant::now() >= d);
         for member in members {
-            if started.elapsed() > budget {
+            if started.elapsed() > budget || past_deadline() {
                 skipped.push(format!("{}: archive time limit reached", member.path));
                 continue;
             }
@@ -2164,6 +2173,23 @@ mod archive_tests {
         let outer = zip_of(&[("inner.zip", &inner)], None);
         let r = analyse("outer.zip", outer).await;
         assert_eq!(r.consensus_verdict, ThreatVerdict::Malicious);
+    }
+
+    #[tokio::test]
+    async fn unpacking_stops_at_the_deadline_and_says_so() {
+        // A deadline already passed: the archive is still judged, but its
+        // files are listed as skipped instead of the whole analysis timing out.
+        let mut e = engine().await;
+        e.deadline = Some(std::time::Instant::now());
+        let request = FileAnalysisRequest {
+            filename: "notes.zip".to_string(),
+            file_data: zip_of(&[("notes.txt", b"Meeting at 10.")], None),
+            file_hashes: None,
+            analysis_options: AnalysisOptions::default(),
+        };
+        let r = e.perform_analysis(&request).await.unwrap();
+        let skipped = contents(&r).metadata["skipped"].to_string();
+        assert!(skipped.contains("archive time limit reached"), "{skipped}");
     }
 
     #[tokio::test]

@@ -69,6 +69,7 @@ pub fn create_routes(state: AppState) -> Router {
         .nest("/findings", finding_routes())
         .nest("/assets", asset_routes())
         .nest("/alerts", alert_routes())
+        .nest("/integrations", integration_routes())
         .nest("/reports", report_routes())
         .nest("/admin", admin_routes())
         .route_layer(middleware::from_fn_with_state(
@@ -408,6 +409,11 @@ fn alert_routes() -> Router<AppState> {
         .route("/rules", get(al::get_rules).put(al::put_rules))
         .route("/email", get(al::get_email).put(al::put_email))
         .route("/{id}/read", post(al::mark_read))
+}
+
+fn integration_routes() -> Router<AppState> {
+    use crate::handlers::github as gh;
+    Router::new().route("/github", get(gh::get).put(gh::put).delete(gh::delete))
 }
 
 fn report_routes() -> Router<AppState> {
