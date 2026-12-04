@@ -45,6 +45,11 @@ lettre = { version = "0.11", default-features = false, features = ["tokio1-rustl
 # HTTP client
 reqwest = { version = "0.12", features = ["json", "multipart"] }
 
+# TLS certificate checks (handlers/tls.rs): a bare handshake, no request.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "ring"] }
+webpki-roots = "1"
+
 # Error handling
 anyhow = "1.0"
 thiserror = "1.0"

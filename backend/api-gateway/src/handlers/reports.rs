@@ -41,7 +41,8 @@ const MAX_DOMAINS: i64 = 200;
 /// a full assessment.
 pub const COVERAGE: &str = "Verdyx checks a domain's subdomains for takeover risks \
     (DNS records pointing at unclaimed services), its public JavaScript for exposed keys, and \
-    its SPF and DMARC records for email spoofing. On domains verified in Assets it also checks \
+    its SPF and DMARC records for email spoofing, and the TLS certificate the site serves \
+    (expired, expiring, wrong name or untrusted). On domains verified in Assets it also checks \
     whether a .git folder or .env file can be downloaded. It doesn't test the application \
     itself, its servers or its code.";
 
@@ -186,6 +187,7 @@ fn check_label(c: &str) -> &str {
         "javascript" => "the JavaScript check",
         "email" => "the email check",
         "files" => "the exposed-files check (verified domains only)",
+        "tls" => "the TLS certificate check",
         other => other,
     }
 }
@@ -214,6 +216,11 @@ pub fn fix_for(kind: &str, key_kind: Option<&str>) -> String {
         ("exposed_file", _) => "Block the file at the web server or remove it from the \
             deployed site, then treat everything in it as leaked: rotate the secrets in a .env, \
             and for a .git folder, any credentials in the code or its history. Then retest."
+            .into(),
+        ("tls_certificate", _) => "Renew or replace the certificate so it covers every name \
+            the site is served on, is issued by a public certificate authority, and is served \
+            with its intermediate certificates. Automate renewal (for example with ACME) so it \
+            can't lapse. Then retest."
             .into(),
         _ => "Review the evidence, fix the cause, then retest.".into(),
     }
@@ -416,6 +423,12 @@ pub fn evidence_lines(kind: &str, e: &Value) -> Vec<(&'static str, String)> {
             ("note", "Note"),
         ],
         "email_spoofing" | "exposed_file" => &[("detail", "What Verdyx saw"), ("url", "URL")],
+        "tls_certificate" => &[
+            ("detail", "What Verdyx saw"),
+            ("issuer", "Issued by"),
+            ("notAfter", "Valid until"),
+            ("names", "Names"),
+        ],
         _ => &[],
     };
     fields

@@ -1,6 +1,6 @@
-# Coverage: email spoofing and exposed files
+# Coverage: email spoofing, exposed files and TLS certificates
 
-Status: first slice of wider scanner coverage.
+Status: the first two slices of wider scanner coverage.
 
 ## Why
 
@@ -46,21 +46,60 @@ Only real files count, so a "not found" page served with 200 doesn't:
 and its history can usually be downloaded). Redirects are followed only
 within the same domain over HTTPS, through the public-only resolver.
 
+## TLS certificates (every scan)
+
+Certificate transparency logs say what was issued for a name; they don't say
+what the site serves. This check opens a TLS connection to the scanned host
+on port 443, through the public-only resolver, completes the handshake and
+closes it. No HTTP request is sent, so it's no more than the first step of
+any visit.
+
+| Issue | Severity | When |
+|---|---|---|
+| `cert-expired` | high | The served certificate's end date has passed |
+| `cert-wrong-name` | high | None of its DNS names (SAN) cover the host |
+| `cert-untrusted` | high | It doesn't chain to a root browsers trust: self-signed, a private CA, or a missing intermediate |
+| `cert-expiring` | medium | It expires within 14 days |
+| `cert-not-yet-valid` | medium | Its start date is in the future |
+
+- **Each problem is reported once.** The chain is checked as of a moment
+  inside the leaf certificate's own validity. So an expired certificate is
+  reported as expired, not also as untrusted. The name is checked from the
+  certificate's names, so a wrong name doesn't hide a trust problem either.
+- **The trust store** is the Mozilla root list (`webpki-roots`). Verdyx
+  doesn't fetch missing intermediates the way some browsers do, so a server
+  that leaves one out is reported as untrusted. Some browsers fill the gap
+  themselves, but many API clients, apps and older devices don't.
+- **Fingerprints** are `tls:<host>:<issue>`. Renewing a certificate that was
+  expiring resolves its finding at the next scan or retest. A certificate
+  that lapses opens `cert-expired`, and `cert-expiring` resolves.
+- **No connection, no verdict.** If the host has no HTTPS on 443, or the
+  handshake fails or times out (10 s), the check is recorded as not run.
+- **The section** keeps the certificate's subject, issuer, names, dates and
+  the TLS version agreed. The findings' evidence carries the issuer, the end
+  date and the names.
+
+It was checked live against example.com (no issues) and badssl.com's
+expired, wrong-name, self-signed and untrusted-root hosts. Each came back
+with exactly the one expected issue
+(`cargo test -- --ignored live_tls_check`).
+
 ## How they fit
 
-Both add a section to the scan's report (`email`, `files`) with `available`
+Each adds a section to the scan's report (`email`, `files`, `tls`) with `available`
 and `issues`. From there they work like the existing checks:
 
-- Each issue becomes a finding (`email_spoofing`, `exposed_file`) with
-  evidence and a retest.
+- Each issue becomes a finding (`email_spoofing`, `exposed_file`,
+  `tls_certificate`) with evidence and a retest.
 - A check that couldn't run is listed in the scan's `incomplete`, so scan
   comparisons skip it and reports say it isn't an all-clear.
 - Alerts, monitoring, reports and email pick them up with no changes of their
   own.
 
-## Not in this slice
+## Not in these slices
 
-TLS certificate checks (expired, expiring, wrong name), DKIM (it needs the
-selector, which DNS doesn't list), more exposed paths, and CVE matching from
-service banners. The blueprint warns against reporting fingerprints as
+Old protocol versions (TLS 1.0 and 1.1) and weak ciphers, which need a
+client that still speaks them; certificates on subdomains other than the
+scanned host; DKIM (it needs the selector, which DNS doesn't list); more
+exposed paths; and CVE matching from service banners. The blueprint warns against reporting fingerprints as
 confirmed vulnerabilities, so banner-based CVEs need their own design.

@@ -7,6 +7,9 @@
 //!   two GETs, but they look for things the owner wouldn't want read, so they
 //!   wait for proof of ownership.
 //!
+//! The served TLS certificate is checked in `tls.rs`; [`add_checks`] runs it
+//! alongside these.
+//!
 //! Both add a section to the recon report (`email`, `files`) with
 //! `available` and `issues`, so findings and scan history treat them like the
 //! other checks: a check that couldn't run is never read as "clean".
@@ -127,7 +130,7 @@ pub fn email_issues(root: &str, root_txt: &[String], dmarc_txt: &[String]) -> Ve
     out
 }
 
-fn issues_json(issues: &[Issue]) -> Vec<Value> {
+pub(crate) fn issues_json(issues: &[Issue]) -> Vec<Value> {
     issues
         .iter()
         .map(
@@ -252,16 +255,21 @@ pub async fn files_section(host: &str, verified: bool) -> Value {
     json!({ "available": true, "host": host, "checked": checked, "issues": issues_json(&issues) })
 }
 
-/// Adds the `email` and `files` sections to a recon report.
+/// Adds the `email`, `files` and `tls` sections to a recon report.
 pub async fn add_checks(report: &mut Value, verified: bool) {
     let root = report["rootDomain"]
         .as_str()
         .unwrap_or_default()
         .to_string();
     let host = report["host"].as_str().unwrap_or_default().to_string();
-    let (email, files) = tokio::join!(email_section(&root), files_section(&host, verified));
+    let (email, files, tls) = tokio::join!(
+        email_section(&root),
+        files_section(&host, verified),
+        super::tls::tls_section(&host)
+    );
     report["email"] = email;
     report["files"] = files;
+    report["tls"] = tls;
 }
 
 // ─── Retests ──────────────────────────────────────────────────────────────
@@ -283,10 +291,15 @@ pub fn recheck_from(section: &Value, issue: &str) -> Recheck {
         .find(|i| i["id"] == issue);
     match found {
         Some(i) => Recheck::Present(json!({ "detail": i["detail"] })),
-        None => Recheck::Absent(json!({
-            "detail": "Not found any more.",
-            "spf": section["spf"], "dmarc": section["dmarc"], "checked": section["checked"],
-        })),
+        None => {
+            let mut seen = json!({ "detail": "Not found any more." });
+            for k in ["spf", "dmarc", "checked", "certificate"] {
+                if !section[k].is_null() {
+                    seen[k] = section[k].clone();
+                }
+            }
+            Recheck::Absent(seen)
+        }
     }
 }
 

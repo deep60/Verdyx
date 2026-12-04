@@ -62,7 +62,7 @@ pub fn observed(report: &Value) -> Observed {
     if report["subdomains"]["available"] != json!(true) {
         incomplete.push("subdomains");
     }
-    for check in ["javascript", "email", "files"] {
+    for check in ["javascript", "email", "files", "tls"] {
         if report[check]["available"] != json!(true) {
             incomplete.push(check);
         }
@@ -113,6 +113,7 @@ fn check_for(fingerprint: &str) -> &'static str {
         Some("key") => "javascript",
         Some("email") => "email",
         Some("file") => "files",
+        Some("tls") => "tls",
         _ => "subdomains",
     }
 }
@@ -155,7 +156,7 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Value {
     } else if !gone_trusted {
         not_compared.push("subdomains no longer seen");
     }
-    for check in ["javascript", "email", "files"] {
+    for check in ["javascript", "email", "files", "tls"] {
         if !both_saw(check) {
             not_compared.push(check);
         }
@@ -468,6 +469,7 @@ mod tests {
             "javascript": { "available": false },
             "email": { "available": true },
             "files": { "available": false, "skipped": true },
+            "tls": { "available": true },
         });
         let o = observed(&report);
         assert_eq!(o.incomplete, vec!["javascript", "files"]);
@@ -476,7 +478,7 @@ mod tests {
         assert!(!o.subdomains_truncated);
         assert_eq!(
             observed(&json!({})).incomplete,
-            vec!["subdomains", "javascript", "email", "files"]
+            vec!["subdomains", "javascript", "email", "files", "tls"]
         );
     }
 

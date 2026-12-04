@@ -114,6 +114,9 @@ describe("reports", () => {
     expect(gapWarning({ ...report.summary, lastScanGaps: ["email", "files"] })).toBe(
       "The last scan couldn't finish the email check or the exposed-files check (verified domains only). Issues there may be missing.",
     );
+    expect(gapWarning({ ...report.summary, lastScanGaps: ["tls"] })).toBe(
+      "The last scan couldn't finish the TLS certificate check. Issues there may be missing.",
+    );
   });
 
   it("draws the trend oldest first, scaled to the busiest scan", () => {

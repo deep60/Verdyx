@@ -129,6 +129,7 @@ export function checkName(c: string): string {
   if (c === "javascript") return "the JavaScript check";
   if (c === "email") return "the email check";
   if (c === "files") return "the exposed-files check (verified domains only)";
+  if (c === "tls") return "the TLS certificate check";
   return c;
 }
 

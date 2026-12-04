@@ -273,8 +273,8 @@ export function FindingsPanel() {
           <ListChecks className="h-5 w-5 text-primary" /> Findings
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Scan a site for subdomain takeover risks, keys exposed in its JavaScript, and SPF or DMARC gaps that let
-          others send email as it. On domains you&apos;ve verified in Assets, Verdyx also checks whether a .git folder
+          Scan a site for subdomain takeover risks, keys exposed in its JavaScript, SPF or DMARC gaps that let
+          others send email as it, and problems with the TLS certificate it serves. On domains you&apos;ve verified in Assets, Verdyx also checks whether a .git folder
           or .env file can be downloaded. Each issue is kept here with its evidence until a retest shows it&apos;s
           gone. Only scan sites you&apos;re allowed to test.
         </p>
