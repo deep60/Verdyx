@@ -32,6 +32,8 @@ use sha2::{Digest, Sha256};
 const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
 /// Name used for the ML engine's prediction while it's advisory-only.
 const ML_ADVISORY: &str = "ML Engine (advisory)";
+/// Row in the timing table for a file's whole analysis.
+const WHOLE_FILE: &str = "Whole file";
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -92,6 +94,22 @@ struct Vote {
     reasons: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     yara_rules: Vec<String>,
+    /// How long the engine took on this file.
+    #[serde(skip_serializing_if = "is_zero")]
+    ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// Time an engine spent across the run, to find what makes big files slow.
+#[derive(Default, Serialize)]
+struct EngineTime {
+    files: usize,
+    total_ms: u64,
+    max_ms: u64,
+    slowest_file: String,
 }
 
 #[derive(Serialize)]
@@ -431,6 +449,7 @@ fn vote_from(d: &DetectionResult) -> Vote {
         score,
         reasons,
         yara_rules,
+        ms: d.processing_time_ms,
     }
 }
 
@@ -455,6 +474,7 @@ fn advisory_ml_vote(d: &DetectionResult) -> Option<Vote> {
         score: Some(confidence as f64),
         reasons: Vec::new(),
         yara_rules: Vec::new(),
+        ms: 0,
     })
 }
 
@@ -499,6 +519,8 @@ struct Report {
     missed_families: Vec<String>,
     /// Clean files the consensus flagged, with the engines that flagged them.
     consensus_false_positives: Vec<(String, Vec<String>)>,
+    /// engine -> time spent, slowest first in the markdown
+    engine_time: BTreeMap<String, EngineTime>,
     #[serde(skip)]
     engines: Vec<String>,
 }
@@ -522,8 +544,22 @@ impl Report {
         // engine -> reason -> (clean, malicious)
         let mut reason_counts: BTreeMap<String, HashMap<String, (usize, usize)>> = BTreeMap::new();
         let mut consensus_fps = Vec::new();
+        let mut engine_time: BTreeMap<String, EngineTime> = BTreeMap::new();
 
         for r in results {
+            let mut time = |engine: &str, ms: u64| {
+                let t = engine_time.entry(engine.to_string()).or_default();
+                t.files += 1;
+                t.total_ms += ms;
+                if ms > t.max_ms {
+                    t.max_ms = ms;
+                    t.slowest_file = r.file.clone();
+                }
+            };
+            time(WHOLE_FILE, r.ms);
+            for v in r.votes.iter().filter(|v| v.ms > 0) {
+                time(&v.engine, v.ms);
+            }
             let (overall, groups, rules) = match r.label {
                 Label::Malicious => (&mut detection, &mut by_category, &mut rules_mal),
                 Label::Clean => (&mut false_positives, &mut by_source, &mut rules_clean),
@@ -632,6 +668,7 @@ impl Report {
                 .map(|(f, (n, _))| format!("{f} ({n})"))
                 .collect(),
             consensus_false_positives: consensus_fps,
+            engine_time,
             engines,
         }
     }
@@ -702,6 +739,28 @@ impl Report {
             c_fp.flagged,
             c_fp.total
         );
+
+        if !self.engine_time.is_empty() {
+            let _ = writeln!(md, "## Time per engine\n");
+            let _ = writeln!(
+                md,
+                "| Engine | Files | Total | Average | Slowest | Slowest file |\n|---|---|---|---|---|---|"
+            );
+            let mut rows: Vec<_> = self.engine_time.iter().collect();
+            rows.sort_by_key(|(_, t)| std::cmp::Reverse(t.total_ms));
+            for (e, t) in rows {
+                let _ = writeln!(
+                    md,
+                    "| {e} | {} | {:.0} s | {:.2} s | {:.1} s | `{}` |",
+                    t.files,
+                    t.total_ms as f64 / 1000.0,
+                    t.total_ms as f64 / 1000.0 / t.files.max(1) as f64,
+                    t.max_ms as f64 / 1000.0,
+                    t.slowest_file,
+                );
+            }
+            let _ = writeln!(md);
+        }
 
         let _ = writeln!(md, "## Per engine\n");
         let _ = writeln!(
@@ -925,6 +984,7 @@ mod tests {
                     } else {
                         vec![]
                     },
+                    ms: 2,
                 })
                 .collect(),
             ms: 1,
@@ -986,6 +1046,11 @@ mod tests {
         let md = r.markdown();
         assert!(md.contains("| Malware flagged | **66.7%** (2/3) |"));
         assert!(md.contains("| Clean files flagged (false positives) | **50.0%** (1/2) |"));
+
+        // Every vote in the fixture took 2 ms and every file 1 ms.
+        assert_eq!(r.engine_time["YARA"].total_ms, 10);
+        assert_eq!(r.engine_time[WHOLE_FILE].files, 5);
+        assert!(md.contains("## Time per engine"));
     }
 
     #[test]
