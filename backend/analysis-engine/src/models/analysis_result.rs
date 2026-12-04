@@ -603,19 +603,27 @@ impl AnalysisResult {
 
             let malicious_majority =
                 malicious_count > benign_count && malicious_count > suspicious_count;
+            // Strong evidence that no engine contradicts: the others either
+            // found nothing they could judge or flagged it too. A Suspicious
+            // vote agrees it's bad, so it mustn't water a Malicious one down.
+            let uncontested_strong =
+                !strong_by.is_empty() && benign_count == 0 && malicious_count >= suspicious_count;
             let clean_majority = benign_count > malicious_count && benign_count > suspicious_count;
             // A strong rule match is what stops clean votes winning outright.
             let outvoted_strong = clean_majority && !strong_by.is_empty();
-            self.consensus_verdict =
-                if !confirmed_by.is_empty() || !inside_by.is_empty() || malicious_majority {
-                    ThreatVerdict::Malicious
-                } else if clean_majority && !outvoted_strong {
-                    ThreatVerdict::Benign
-                } else if malicious_count + suspicious_count > 0 {
-                    ThreatVerdict::Suspicious
-                } else {
-                    ThreatVerdict::Unknown
-                };
+            self.consensus_verdict = if !confirmed_by.is_empty()
+                || !inside_by.is_empty()
+                || malicious_majority
+                || uncontested_strong
+            {
+                ThreatVerdict::Malicious
+            } else if clean_majority && !outvoted_strong {
+                ThreatVerdict::Benign
+            } else if malicious_count + suspicious_count > 0 {
+                ThreatVerdict::Suspicious
+            } else {
+                ThreatVerdict::Unknown
+            };
 
             let max_votes = malicious_count.max(benign_count).max(suspicious_count);
             self.agreement_score = (max_votes as f32 / total_participating as f32) * 100.0;
@@ -948,6 +956,27 @@ mod consensus_tests {
             det("Static", ThreatVerdict::Benign, &[]),
         ]);
         assert_eq!(r.consensus_verdict, ThreatVerdict::Malicious);
+    }
+
+    #[test]
+    fn uncontested_strong_evidence_is_malicious() {
+        // The benchmark case: the app analyzer found a crypto miner, the
+        // heuristics called it suspicious, and nothing called it clean.
+        let r = result_of(vec![
+            det(
+                "Android App Analyzer",
+                ThreatVerdict::Malicious,
+                &[(STRONG_SIGNAL_KEY, true.into())],
+            ),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Suspicious, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Malicious);
+        // Without strong evidence, the same tie stays Suspicious.
+        let r = result_of(vec![
+            det("Android App Analyzer", ThreatVerdict::Malicious, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Suspicious, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Suspicious);
     }
 
     #[test]
