@@ -52,7 +52,7 @@ const WAYBACK_LIST_MAX: usize = 300;
 /// First-party scripts read for endpoints and keys.
 const MAX_SCRIPTS: usize = 8;
 const MAX_SCRIPT_BYTES: usize = 2 * 1024 * 1024;
-const MAX_PAGE_BYTES: usize = 1536 * 1024;
+pub(crate) const MAX_PAGE_BYTES: usize = 1536 * 1024;
 const MAX_ENDPOINTS: usize = 500;
 
 // ─── Domains ──────────────────────────────────────────────────────────────
@@ -142,7 +142,7 @@ static ARCHIVES: LazyLock<TtlCache<Value>> = LazyLock::new(TtlCache::new);
 // ─── HTTP ─────────────────────────────────────────────────────────────────
 
 /// For public APIs (Cert Spotter, crt.sh, Wayback, DNS-over-HTTPS).
-fn api_client(timeout: Duration) -> reqwest::Client {
+pub(crate) fn api_client(timeout: Duration) -> reqwest::Client {
     public_client_builder(false)
         .redirect(safe_redirects(3))
         .timeout(timeout)
@@ -153,7 +153,7 @@ fn api_client(timeout: Duration) -> reqwest::Client {
 }
 
 /// For the target and its subdomains.
-fn target_client(timeout: Duration) -> reqwest::Client {
+pub(crate) fn target_client(timeout: Duration) -> reqwest::Client {
     public_client_builder(false)
         .redirect(safe_redirects(5))
         .timeout(timeout)
@@ -163,7 +163,7 @@ fn target_client(timeout: Duration) -> reqwest::Client {
         .unwrap_or_default()
 }
 
-fn describe(e: &reqwest::Error) -> String {
+pub(crate) fn describe(e: &reqwest::Error) -> String {
     if e.is_timeout() {
         "timed out".to_string()
     } else if e.is_connect() {
@@ -882,7 +882,7 @@ async fn archived_urls(host: &str) -> Value {
 
 // ─── JavaScript ───────────────────────────────────────────────────────────
 
-static SCRIPT_SRC: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static SCRIPT_SRC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?is)<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)"#).expect("script regex")
 });
 

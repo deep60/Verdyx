@@ -21,7 +21,13 @@ export interface Finding {
   id: string;
   teamId: string | null;
   teamName: string | null;
-  kind: "subdomain_takeover" | "exposed_key" | "email_spoofing" | "exposed_file" | "tls_certificate";
+  kind:
+    | "subdomain_takeover"
+    | "exposed_key"
+    | "email_spoofing"
+    | "exposed_file"
+    | "tls_certificate"
+    | "vulnerable_component";
   rootDomain: string;
   asset: string;
   title: string;
@@ -113,6 +119,17 @@ export function actionsFor(status: FindingStatus, role: string): Action[] {
     return out;
   }
   return [{ to: "reopened", label: "Reopen", needsNote: false }];
+}
+
+/**
+ * A label for findings that are a match on a version, not a tested issue,
+ * or null. They must never read as confirmed vulnerabilities.
+ */
+export function unconfirmedLabel(f: Pick<Finding, "kind" | "confidence">): string | null {
+  if (f.kind !== "vulnerable_component") return null;
+  return f.confidence === "version-match"
+    ? "Unconfirmed: library version match"
+    : "Unconfirmed: server version match";
 }
 
 export function canRetest(role: string): boolean {

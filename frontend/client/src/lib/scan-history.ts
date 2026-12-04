@@ -96,6 +96,12 @@ export function describeFingerprint(fp: string): string {
     const [, host, issue] = fp.split(":");
     return `${TLS_ISSUES[issue] ?? "TLS certificate issue"} on ${host}`;
   }
+  if (fp.startsWith("cve:")) {
+    const [, host, component] = fp.split(":");
+    const at = component?.lastIndexOf("@") ?? -1;
+    const what = at > 0 ? `${component.slice(0, at)} ${component.slice(at + 1)}` : component;
+    return `Possibly vulnerable ${what} on ${host}`;
+  }
   return fp;
 }
 

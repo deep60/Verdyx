@@ -59,6 +59,9 @@ describe("scan history", () => {
       "TLS certificate expiring soon on www.example.com",
     );
     expect(describeFingerprint("tls:www.example.com:cert-new")).toBe("TLS certificate issue on www.example.com");
+    expect(describeFingerprint("cve:www.example.com:jquery@3.4.1")).toBe(
+      "Possibly vulnerable jquery 3.4.1 on www.example.com",
+    );
     expect(formatDuration(850)).toBe("850 ms");
     expect(formatDuration(8400)).toBe("8.4 s");
   });

@@ -28,6 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::handlers::cve;
 use crate::handlers::exposure;
 use crate::handlers::organization::member_role;
 use crate::handlers::scan_runs;
@@ -200,6 +201,47 @@ pub fn findings_from_report(report: &Value) -> Vec<Detected> {
                 }),
             }),
             recheck: json!({ "host": tls_host, "issue": id }),
+        });
+    }
+    // Software versions with published vulnerabilities. Only ever possible:
+    // the version is all Verdyx saw (see `cve.rs`).
+    let cve = &report["cve"];
+    let (cve_host, cve_page) = (
+        cve["host"].as_str().unwrap_or_default(),
+        cve["pageUrl"].as_str().unwrap_or_default(),
+    );
+    for i in cve["issues"].as_array().into_iter().flatten() {
+        let (Some(id), Some(title), Some(key), Some(version)) = (
+            i["id"].as_str(),
+            i["title"].as_str(),
+            i["key"].as_str(),
+            i["version"].as_str(),
+        ) else {
+            continue;
+        };
+        out.push(Detected {
+            kind: "vulnerable_component",
+            fingerprint: format!("cve:{cve_host}:{id}"),
+            asset: i["asset"].as_str().unwrap_or(cve_page).to_string(),
+            title: title.to_string(),
+            severity: severity(i["severity"].as_str()),
+            confidence: if i["confidence"] == "version-match" {
+                "version-match"
+            } else {
+                "banner-match"
+            },
+            evidence: json!({
+                "detail": i["detail"], "component": i["component"], "version": version,
+                "seen": i["seen"], "database": i["database"], "cveList": i["cveList"],
+                "vulnerabilityCount": i["vulnerabilityCount"], "knownExploited": i["knownExploited"],
+                "vulnerabilities": i["vulnerabilities"],
+                "confidence": if i["confidence"] == "version-match" {
+                    "Unconfirmed: the version in the script's URL matches published vulnerabilities"
+                } else {
+                    "Unconfirmed: the version the server reports matches published vulnerabilities"
+                },
+            }),
+            recheck: json!({ "pageUrl": cve_page, "key": key, "version": version }),
         });
     }
     out
@@ -568,7 +610,16 @@ pub async fn run_scan(
     .fetch_one(pool)
     .await
     .map_err(ScanError::Db)?;
-    exposure::add_checks(&mut report, verified).await;
+    // Known-vulnerable versions, alongside the other checks.
+    let (cve_page, cve_host) = (
+        report["targetUrl"].as_str().unwrap_or(url).to_string(),
+        report["host"].as_str().unwrap_or_default().to_string(),
+    );
+    let ((), cve) = tokio::join!(
+        exposure::add_checks(&mut report, verified),
+        cve::cve_section(&cve_page, &cve_host)
+    );
+    report["cve"] = cve;
     let detected = findings_from_report(&report);
 
     // The run first, so its findings can point at it. Its `incomplete` lists
@@ -827,6 +878,9 @@ async fn run_recheck(kind: &str, recheck: &Value) -> Recheck {
         "email_spoofing" => exposure::recheck_email(s("root"), s("issue")).await,
         "exposed_file" => exposure::recheck_file(s("host"), s("path")).await,
         "tls_certificate" => tls::recheck_tls(s("host"), s("issue")).await,
+        "vulnerable_component" => {
+            cve::recheck_component(s("pageUrl"), s("key"), s("version")).await
+        }
         _ => Recheck::Inconclusive("Verdyx can't retest this kind of finding yet.".into()),
     }
 }
@@ -994,6 +1048,45 @@ mod tests {
         );
         // An unknown severity never reaches the database's check.
         assert_eq!(severity(Some("urgent")), "info");
+    }
+
+    #[test]
+    fn cve_issues_become_possible_findings() {
+        let mut r = report();
+        r["cve"] = json!({"available": true, "host": "www.example.com", "pageUrl": "https://www.example.com/",
+        "issues": [
+            {"id": "jquery@3.4.1", "key": "jquery", "version": "3.4.1", "severity": "medium",
+             "title": "Possibly vulnerable: jQuery 3.4.1 (2 published vulnerabilities)",
+             "detail": "d", "component": "jQuery", "seen": "https://www.example.com/jquery-3.4.1.js",
+             "asset": "https://www.example.com/jquery-3.4.1.js", "database": "OSV.dev",
+             "confidence": "version-match", "cveList": "CVE-2020-11022 (medium)",
+             "vulnerabilityCount": 2, "knownExploited": 0, "vulnerabilities": []},
+            {"id": "nginx@1.18.0", "key": "nginx", "version": "1.18.0", "severity": "high",
+             "title": "Possibly vulnerable: nginx 1.18.0", "confidence": "anything-else",
+             "asset": "https://www.example.com/"},
+            {"id": "broken"}
+        ]});
+        let found: Vec<Detected> = findings_from_report(&r)
+            .into_iter()
+            .filter(|d| d.kind == "vulnerable_component")
+            .collect();
+        assert_eq!(found.len(), 2);
+        let jq = &found[0];
+        assert_eq!(jq.fingerprint, "cve:www.example.com:jquery@3.4.1");
+        assert_eq!(jq.asset, "https://www.example.com/jquery-3.4.1.js");
+        assert_eq!(jq.confidence, "version-match");
+        assert_ne!(jq.confidence, "confirmed");
+        assert!(jq.evidence["confidence"]
+            .as_str()
+            .unwrap()
+            .starts_with("Unconfirmed"));
+        assert_eq!(
+            jq.recheck,
+            json!({"pageUrl": "https://www.example.com/", "key": "jquery", "version": "3.4.1"})
+        );
+        // Anything but an exact library version is a banner match.
+        assert_eq!(found[1].confidence, "banner-match");
+        assert_eq!(found[1].severity, "high");
     }
 
     #[test]

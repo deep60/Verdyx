@@ -17,6 +17,7 @@ pub mod billing;
 pub mod bounty;
 pub mod chain;
 pub mod consensus_proxy;
+pub mod cve;
 pub mod data;
 pub mod engines;
 pub mod exposure;

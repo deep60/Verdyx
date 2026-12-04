@@ -8,7 +8,8 @@ A findings scan looked for two things: subdomain takeovers and keys in
 public JavaScript. The blueprint's second quarter asks for DNS, TLS and
 service intelligence. These two checks were picked because they're common
 real issues, Verdyx can show proof of each, a retest can confirm the fix,
-and neither needs anything intrusive.
+and neither needs anything intrusive. Known-vulnerable software versions are
+covered separately, in [cve-enrichment.md](cve-enrichment.md).
 
 ## Email spoofing (every scan)
 
@@ -100,6 +101,6 @@ and `issues`. From there they work like the existing checks:
 
 Old protocol versions (TLS 1.0 and 1.1) and weak ciphers, which need a
 client that still speaks them; certificates on subdomains other than the
-scanned host; DKIM (it needs the selector, which DNS doesn't list); more
-exposed paths; and CVE matching from service banners. The blueprint warns against reporting fingerprints as
-confirmed vulnerabilities, so banner-based CVEs need their own design.
+scanned host; DKIM (it needs the selector, which DNS doesn't list); and more
+exposed paths. CVE matching from service banners and script versions has its
+own design, in [cve-enrichment.md](cve-enrichment.md).
