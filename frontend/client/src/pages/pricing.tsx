@@ -191,7 +191,7 @@ export function PricingView({ billing }: { billing?: BillingConfig }) {
       </div>
 
       <section className="mt-16 border-t border-border pt-12" aria-labelledby="plans-heading">
-        <h2 id="plans-heading" className="text-2xl font-medium tracking-[-0.03em] text-foreground">
+        <h2 id="plans-heading" className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem] text-foreground">
           Compare plans
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed">
@@ -247,7 +247,7 @@ export function PricingView({ billing }: { billing?: BillingConfig }) {
       </section>
 
       <section className="mt-16 border-t border-border pt-12" aria-labelledby="included-heading">
-        <h2 id="included-heading" className="text-2xl font-medium tracking-[-0.03em] text-foreground">
+        <h2 id="included-heading" className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem] text-foreground">
           In every plan
         </h2>
         <Points items={INCLUDED} />

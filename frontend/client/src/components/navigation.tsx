@@ -106,7 +106,7 @@ export function Navigation() {
             >
               <Search className="h-3.5 w-3.5 text-[#F0D83A]" />
               <span className="hidden lg:inline">Search / Scan…</span>
-              <kbd className="ml-1 rounded-[2px] border border-[#32342C] bg-[#141513] px-1.5 py-0.5 font-mono text-[10px] text-[#F3F1EA]/70">
+              <kbd className="ml-1 rounded-[2px] border border-[#32342C] bg-[#141513] px-1.5 py-0.5 font-mono text-[11px] text-[#F3F1EA]/70">
                 ⌘K
               </kbd>
             </button>

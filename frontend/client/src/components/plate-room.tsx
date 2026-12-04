@@ -14,7 +14,7 @@ export function PlateRoom() {
     root.classList.toggle("dark", housing);
     root.style.colorScheme = housing ? "dark" : "light";
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", housing ? "#141513" : "#C8C5BC");
+    if (meta) meta.setAttribute("content", housing ? "#141513" : "#CFCCC4");
   }, [location]);
 
   return null;

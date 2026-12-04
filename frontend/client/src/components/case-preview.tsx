@@ -55,7 +55,7 @@ const NOT_COUNTED_LABEL: Record<string, string> = {
 
 const VOTE_COLOR: Record<Vote, string> = {
   malicious: "#E7A3A8",
-  suspicious: "#E4C27A",
+  suspicious: "#EE9A5E",
   benign: "#9CBFAE",
 };
 
@@ -102,19 +102,19 @@ export function CasePreview() {
         <div className="flex items-start justify-between gap-4 border-b border-[#32342C] px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <div className="text-sm">vd-1044</div>
-            <div className="mt-1 truncate font-mono text-[11px] text-[#F3F1EA]/55 sm:text-xs">
+            <div className="mt-1 truncate font-mono text-[11px] text-[#F3F1EA]/65 sm:text-xs">
               sha256 3b526452516dc82c…253c20e86a
             </div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#F3F1EA]/45">Consensus</div>
+            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#F3F1EA]/65">Consensus</div>
             <div className="mt-0.5 text-sm capitalize" style={{ color: VOTE_COLOR[verdict] }}>
               {verdict}
             </div>
           </div>
         </div>
 
-        <div className="hidden grid-cols-[minmax(0,1.4fr)_6.5rem_4.75rem_4.5rem] gap-3 border-b border-[#32342C] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.08em] text-[#F3F1EA]/40 sm:grid sm:px-5">
+        <div className="hidden grid-cols-[minmax(0,1.4fr)_6.5rem_4.75rem_4.5rem] gap-3 border-b border-[#32342C] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.08em] text-[#F3F1EA]/65 sm:grid sm:px-5">
           <span>Engine</span>
           <span>Vote</span>
           <span className="text-right">Conf.</span>
@@ -129,16 +129,16 @@ export function CasePreview() {
                 key={row.engine}
                 className="grid grid-cols-[minmax(0,1fr)_5.6rem_3.4rem] items-center gap-2 border-b border-[#32342C] px-4 py-2.5 text-sm last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_6.5rem_4.75rem_4.5rem] sm:gap-3 sm:px-5"
               >
-                <span className={`truncate ${counted ? "" : "text-[#F3F1EA]/55"}`}>
+                <span className={`truncate ${counted ? "" : "text-[#F3F1EA]/65"}`}>
                   {row.engine}
                   {"note" in row && row.note && (
-                    <span className="ml-2 font-mono text-[10px] text-[#F3F1EA]/45">{row.note}</span>
+                    <span className="ml-2 font-mono text-[11px] text-[#F3F1EA]/65">{row.note}</span>
                   )}
                 </span>
                 {row.vote === "off" ? (
-                  <span className="text-[#F3F1EA]/45">Off</span>
+                  <span className="text-[#F3F1EA]/65">Off</span>
                 ) : row.vote === "advisory" ? (
-                  <span className="text-[#F3F1EA]/55">Advisory</span>
+                  <span className="text-[#F3F1EA]/65">Advisory</span>
                 ) : (
                   <VoteText vote={row.vote} />
                 )}
@@ -163,11 +163,11 @@ export function CasePreview() {
 
         <div className="grid border-t border-[#32342C] sm:grid-cols-2">
           <div className="border-b border-[#32342C] px-4 py-3 sm:border-b-0 sm:border-r sm:px-5">
-            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#F3F1EA]/45">Votes counted</div>
+            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#F3F1EA]/65">Votes counted</div>
             <div className="mt-1 font-mono text-xs text-[#F3F1EA]/85">{tally}</div>
           </div>
           <div className="px-4 py-3 sm:px-5">
-            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#F3F1EA]/45">Not counted</div>
+            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#F3F1EA]/65">Not counted</div>
             <div className="mt-1 font-mono text-xs text-[#F3F1EA]/70">
               {notCounted || "Nothing. Every engine voted."}
             </div>
