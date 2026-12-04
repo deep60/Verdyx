@@ -5,6 +5,7 @@ use goblin::pe::section_table::{SectionTable, IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_
 use goblin::pe::PE;
 use goblin::Object;
 use lazy_static::lazy_static;
+use regex::bytes::Regex as ByteRegex;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -169,17 +170,49 @@ impl Default for StaticAnalyzerConfig {
     }
 }
 
+/// Most matches the string scan keeps per list. A large JSON or data file
+/// can hold millions of matches ("md5", "des", bare numbers that look like
+/// IP addresses), and keeping them all cost minutes and memory. Scoring only
+/// asks whether a list is empty or holds two different names.
+const MAX_FOUND: usize = 200;
+
+/// A string-scan regex that runs on raw bytes, with ASCII meanings for `\b`,
+/// `\s` and case-insensitivity. Unicode word boundaries stop the regex
+/// crate's fast engine on the first non-ASCII byte, which made the scan of a
+/// large program or app crawl. Every pattern here is ASCII.
+fn ascii_regex(pattern: &str) -> ByteRegex {
+    regex::bytes::RegexBuilder::new(pattern)
+        .unicode(false)
+        .build()
+        .expect("static analyzer pattern compiles")
+}
+
+/// Distinct matches of `re` in `data`, as text, at most `MAX_FOUND`.
+fn distinct_matches(re: &ByteRegex, data: &[u8]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for m in re.find_iter(data) {
+        if seen.insert(m.as_bytes()) {
+            out.push(String::from_utf8_lossy(m.as_bytes()).into_owned());
+            if out.len() == MAX_FOUND {
+                break;
+            }
+        }
+    }
+    out
+}
+
 // Lazy-loaded regex patterns for string analysis
 lazy_static! {
-    static ref URL_REGEX: Regex = Regex::new(r"https?://\S+").unwrap();
-    static ref IP_REGEX: Regex = Regex::new(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b").unwrap();
+    static ref URL_REGEX: ByteRegex = ascii_regex(r"https?://\S+");
+    static ref IP_REGEX: ByteRegex = ascii_regex(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b");
     static ref IP_URL_REGEX: Regex = Regex::new(r"https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}").unwrap();
-    static ref EMAIL_REGEX: Regex = Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b").unwrap();
-    static ref REGISTRY_REGEX: Regex = Regex::new(r"HKEY_[A-Z_]+\\[^\\]+(?:\\[^\\]+)*").unwrap();
-    static ref CRYPTO_REGEX: Regex = Regex::new(r"(?i)(aes|des|rsa|md5|sha\d+|base64|encrypt|decrypt|cipher)").unwrap();
-    static ref BITCOIN_REGEX: Regex = Regex::new(r"\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b").unwrap();
-    static ref ETHEREUM_REGEX: Regex = Regex::new(r"\b0x[a-fA-F0-9]{40}\b").unwrap();
-    static ref FILE_PATH_REGEX: Regex = Regex::new(r#"[A-Za-z]:\\[^<>:"|?*\r\n]+|/(?:usr|home|etc|var|tmp)/[^\s<>:"|?*\r\n]+"#).unwrap();
+    static ref EMAIL_REGEX: ByteRegex = ascii_regex(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b");
+    static ref REGISTRY_REGEX: ByteRegex = ascii_regex(r"HKEY_[A-Z_]+\\[^\\]+(?:\\[^\\]+)*");
+    static ref CRYPTO_REGEX: ByteRegex = ascii_regex(r"(?i)(aes|des|rsa|md5|sha\d+|base64|encrypt|decrypt|cipher)");
+    static ref BITCOIN_REGEX: ByteRegex = ascii_regex(r"\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b");
+    static ref ETHEREUM_REGEX: ByteRegex = ascii_regex(r"\b0x[a-fA-F0-9]{40}\b");
+    static ref FILE_PATH_REGEX: ByteRegex = ascii_regex(r#"[A-Za-z]:\\[^<>:"|?*\r\n]+|/(?:usr|home|etc|var|tmp)/[^\s<>:"|?*\r\n]+"#);
 
     // Strings worth recording. Only the categories in `string_points` count
     // toward the verdict; the rest are evidence shown in the report.
@@ -188,19 +221,19 @@ lazy_static! {
     // as "password", "system", "decode", "payload" and "c2" fired on 15-28% of
     // clean files and were dropped. No pattern uses an unbounded `.*`, which
     // matched across kilobytes of unrelated .NET metadata.
-    static ref MALWARE_PATTERNS: Vec<(Regex, StringCategory, u8)> = vec![
-        (Regex::new(r"\b(CreateRemoteThread|VirtualAllocEx|WriteProcessMemory|NtUnmapViewOfSection|ZwUnmapViewOfSection)\b").unwrap(), StringCategory::ProcessInjection, 10),
-        (Regex::new(r"\b(SetWindowsHookEx[AW]?|GetAsyncKeyState|WH_KEYBOARD_LL)\b").unwrap(), StringCategory::Keylogging, 9),
-        (Regex::new(r"(?i)\b(mimikatz|lsass\.exe)\b").unwrap(), StringCategory::CredentialTheft, 10),
+    static ref MALWARE_PATTERNS: Vec<(ByteRegex, StringCategory, u8)> = vec![
+        (ascii_regex(r"\b(CreateRemoteThread|VirtualAllocEx|WriteProcessMemory|NtUnmapViewOfSection|ZwUnmapViewOfSection)\b"), StringCategory::ProcessInjection, 10),
+        (ascii_regex(r"\b(SetWindowsHookEx[AW]?|GetAsyncKeyState|WH_KEYBOARD_LL)\b"), StringCategory::Keylogging, 9),
+        (ascii_regex(r"(?i)\b(mimikatz|lsass\.exe)\b"), StringCategory::CredentialTheft, 10),
         // File extensions only: ".Crypto" is the start of .NET's
         // System.Security.Cryptography, and jQuery has a `.locked()` method,
         // so the extension must end the name. The name needs two characters:
         // OpenSSL's libcrypto holds the ASN.1 field path "d.encrypted".
-        (Regex::new(r#"[A-Za-z0-9_\-]{2}\.(encrypted|locked|crypto|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#).unwrap(), StringCategory::Ransomware, 10),
-        (Regex::new(r"(?i)\b(backdoor|rootkit|keylogger)\b").unwrap(), StringCategory::Malware, 8),
-        (Regex::new(r"\b(IsDebuggerPresent|CheckRemoteDebuggerPresent)\b").unwrap(), StringCategory::AntiAnalysis, 8),
-        (Regex::new(r"(?i)\b(VBoxService|vmtoolsd|SbieDll\.dll|wine_get_unix_file_name)\b").unwrap(), StringCategory::AntiAnalysis, 7),
-        (Regex::new(r"(?i)\bshellcode\b").unwrap(), StringCategory::Vulnerability, 8),
+        (ascii_regex(r#"[A-Za-z0-9_\-]{2}\.(encrypted|locked|crypto|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#), StringCategory::Ransomware, 10),
+        (ascii_regex(r"(?i)\b(backdoor|rootkit|keylogger)\b"), StringCategory::Malware, 8),
+        (ascii_regex(r"\b(IsDebuggerPresent|CheckRemoteDebuggerPresent)\b"), StringCategory::AntiAnalysis, 8),
+        (ascii_regex(r"(?i)\b(VBoxService|vmtoolsd|SbieDll\.dll|wine_get_unix_file_name)\b"), StringCategory::AntiAnalysis, 7),
+        (ascii_regex(r"(?i)\bshellcode\b"), StringCategory::Vulnerability, 8),
     ];
 
     // Suspicious Windows API imports
@@ -818,64 +851,43 @@ impl StaticAnalyzer {
     }
 
     fn analyze_strings(&self, data: &[u8]) -> StringAnalysis {
-        let str_data = String::from_utf8_lossy(data).to_string();
-
-        let urls: Vec<String> = URL_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
-            .collect();
-
-        let ips: Vec<String> = IP_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
-            .collect();
-
-        let email_addresses: Vec<String> = EMAIL_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
-            .collect();
-
-        let registry_keys: Vec<String> = REGISTRY_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
-            .collect();
-
-        let crypto_indicators: Vec<String> = CRYPTO_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
-            .collect();
-
-        let bitcoin_addresses: Vec<String> = BITCOIN_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str())
+        let urls = distinct_matches(&URL_REGEX, data);
+        let ips = distinct_matches(&IP_REGEX, data);
+        let email_addresses = distinct_matches(&EMAIL_REGEX, data);
+        let registry_keys = distinct_matches(&REGISTRY_REGEX, data);
+        let crypto_indicators = distinct_matches(&CRYPTO_REGEX, data);
+        let bitcoin_addresses: Vec<String> = distinct_matches(&BITCOIN_REGEX, data)
+            .into_iter()
             .filter(|s| is_bitcoin_address(s))
-            .map(str::to_string)
             .collect();
-
-        let ethereum_addresses: Vec<String> = ETHEREUM_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str())
+        let ethereum_addresses: Vec<String> = distinct_matches(&ETHEREUM_REGEX, data)
+            .into_iter()
             .filter(|s| is_ethereum_address(s))
-            .map(str::to_string)
             .collect();
-
-        let file_paths: Vec<String> = FILE_PATH_REGEX
-            .find_iter(&str_data)
-            .map(|m| m.as_str().to_string())
+        let file_paths: Vec<String> = distinct_matches(&FILE_PATH_REGEX, data)
+            .into_iter()
             .take(50)
             .collect();
 
-        // Extract suspicious strings using patterns
+        // Extract suspicious strings using patterns, the first offset of each
+        // distinct string.
         let mut suspicious_strings = Vec::new();
         for (pattern, category, severity) in MALWARE_PATTERNS.iter() {
-            for mat in pattern.find_iter(&str_data) {
+            let mut seen = std::collections::HashSet::new();
+            for mat in pattern.find_iter(data) {
+                if !seen.insert(mat.as_bytes()) {
+                    continue;
+                }
                 suspicious_strings.push(SuspiciousString {
-                    content: mat.as_str().to_string(),
+                    content: String::from_utf8_lossy(mat.as_bytes()).into_owned(),
                     category: category.clone(),
                     confidence: 0.8,
                     offset: mat.start(),
                     severity: *severity,
                 });
+                if seen.len() == MAX_FOUND {
+                    break;
+                }
             }
         }
 
@@ -1803,5 +1815,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(d.verdict, ThreatVerdict::Benign, "{:?}", reasons(&d));
+    }
+
+    #[test]
+    fn string_scan_works_on_binary_and_keeps_few_repeats() {
+        let analyzer = StaticAnalyzer::default();
+        // Names between non-text bytes still count as whole words.
+        let sa =
+            analyzer.analyze_strings(b"\xff\xfeCreateRemoteThread\x80\x81WriteProcessMemory\xc3");
+        assert_eq!(
+            string_points(&sa)[0].0,
+            "injection",
+            "{:?}",
+            sa.suspicious_strings
+        );
+
+        // A data file that says "md5" a million times keeps one entry, and
+        // no list grows past the cap.
+        let analyzer = StaticAnalyzer::default();
+        let sa = analyzer.analyze_strings(&b"md5 ".repeat(1_000_000));
+        assert_eq!(sa.crypto_indicators, vec!["md5".to_string()]);
+        let many: Vec<u8> = (0..1000u32)
+            .flat_map(|i| format!("10.0.{}.{} ", i / 256, i % 256).into_bytes())
+            .collect();
+        assert_eq!(analyzer.analyze_strings(&many).ips.len(), MAX_FOUND);
     }
 }
