@@ -22,6 +22,7 @@ pub mod data;
 pub mod engines;
 pub mod exposure;
 pub mod findings;
+pub mod github;
 pub mod health;
 pub mod identity;
 pub mod livehunt;
