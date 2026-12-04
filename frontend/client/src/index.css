@@ -62,7 +62,7 @@
 
     /* The third colour: survey yellow. Fill with --mark, set text on it in
        --mark-foreground, and use --mark-ink when the yellow itself is text. */
-    --mark: 50 90% 56%;
+    --mark: 56 84% 58%;
     --mark-foreground: 90 5% 8%;
     --mark-ink: 42 85% 22%;
 
@@ -132,9 +132,9 @@
     --warning: 38 40% 68%;
     --warning-foreground: 90 5% 8%;
 
-    --mark: 52 86% 58%;
+    --mark: 58 96% 58%;
     --mark-foreground: 90 5% 8%;
-    --mark-ink: 52 86% 62%;
+    --mark-ink: 58 96% 62%;
 
     --border: 80 8% 22%;
     --input: 80 8% 22%;
@@ -211,6 +211,12 @@
 }
 
 @layer utilities {
+  /* Dark panels on light pages (header, call-to-action band) use the
+     same neon yellow as the console. */
+  .mark-neon {
+    --mark: 58 96% 58%;
+  }
+
   .plate-mark {
     background: hsl(var(--mark));
   }

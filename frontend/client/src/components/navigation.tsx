@@ -70,7 +70,7 @@ export function Navigation() {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-[#32342C] bg-[#141513] text-[#F3F1EA]">
+      <header className="mark-neon sticky top-0 z-50 border-b border-[#32342C] bg-[#141513] text-[#F3F1EA]">
         <nav className="mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link href="/" data-testid="link-home" className="flex items-center gap-2.5">
             <VerdyxLogo size={28} textClassName="text-[15px]" />
@@ -206,7 +206,7 @@ export function Navigation() {
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent className="w-[85vw] border-[#32342C] bg-[#141513] text-[#F3F1EA] sm:w-80">
+              <SheetContent className="mark-neon w-[85vw] border-[#32342C] bg-[#141513] text-[#F3F1EA] sm:w-80">
                 <div className="mt-8 flex flex-col gap-1">
                   <div className="mb-4 flex items-center gap-2 border-b border-[#32342C] pb-4">
                     <VerdyxLogo size={32} textClassName="text-base" showSubtitle />
