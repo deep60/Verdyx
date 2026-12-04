@@ -7,6 +7,7 @@
 #
 #   samples/malicious/<sha256>   one file per manifest entry, hash-verified
 #   samples/clean/<source>/...   every file from each official release archive
+#   samples/clean/<into>/<name>.apk   single files (Android apps), kept whole
 #
 # Already-downloaded files are skipped, so a re-run only fetches what's missing.
 set -euo pipefail
@@ -49,7 +50,7 @@ for sha in $(jq -r '.malicious[].sha256' "$MANIFEST"); do
 done
 echo "malicious: $ok downloaded, $skipped already present, $failed failed"
 
-for row in $(jq -r '.clean_sources[] | "\(.name)|\(.url)"' "$MANIFEST"); do
+for row in $(jq -r '.clean_sources[] | select(.into == null) | "\(.name)|\(.url)"' "$MANIFEST"); do
   name="${row%%|*}"; url="${row#*|}"
   if [[ -d "$CLEAN/$name" ]]; then echo "clean: $name already present"; continue; fi
   curl -fsSL --retry 3 -o "$tmp/c.zip" "$url"
@@ -57,4 +58,21 @@ for row in $(jq -r '.clean_sources[] | "\(.name)|\(.url)"' "$MANIFEST"); do
   mv "$tmp/c" "$CLEAN/$name"
   rm -f "$tmp/c.zip"
   echo "clean: $name ($(find "$CLEAN/$name" -type f | wc -l) files)"
+done
+
+# Single files (Android apps), kept as they are and checked against their
+# published SHA-256 when the manifest has one.
+for row in $(jq -r '.clean_sources[] | select(.into != null) | "\(.name)|\(.url)|\(.into)|\(.sha256 // "")"' "$MANIFEST"); do
+  IFS='|' read -r name url into sha <<<"$row"
+  dest="$CLEAN/$into/$name.apk"
+  if [[ -s "$dest" ]]; then continue; fi
+  mkdir -p "$CLEAN/$into"
+  if ! curl -fsSL --retry 3 --max-time 600 -o "$tmp/f" "$url"; then
+    echo "clean: $name download failed"; continue
+  fi
+  if [[ -n "$sha" ]] && ! echo "$sha  $tmp/f" | sha256sum -c --status -; then
+    echo "clean: $name hash mismatch"; rm -f "$tmp/f"; continue
+  fi
+  mv "$tmp/f" "$dest"; chmod 0444 "$dest"
+  echo "clean: $into/$name"
 done

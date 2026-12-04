@@ -231,6 +231,10 @@ pub enum NonVoteKind {
     NoRecord,
     /// The engine ran, but by design its prediction doesn't vote (ML today).
     Advisory,
+    /// A byte-level engine found nothing in a file type it can't read inside,
+    /// while the engine that does read it flagged the file. See
+    /// [`FORMAT_SPECIALIST_KEY`].
+    CantRead,
 }
 
 /// An engine that ran (or tried to) without casting a vote.
@@ -262,6 +266,14 @@ pub const AUTHORITATIVE_KEY: &str = "authoritative";
 /// [`AUTHORITATIVE_KEY`], it doesn't force Malicious, because a rule can
 /// misfire on a harmless file.
 pub const STRONG_SIGNAL_KEY: &str = "strong_signal";
+
+/// Metadata key marking an engine that parses the file's own format (the
+/// Android app analyzer reads the binary manifest and the DEX code). When it
+/// flags the file, clean votes from byte-level engines (static, YARA,
+/// antivirus) don't count: to them an app is a compressed zip, so finding
+/// nothing is absence of evidence. Clean votes from lookups, sandboxes and
+/// people still count.
+pub const FORMAT_SPECIALIST_KEY: &str = "format_specialist";
 
 /// Metadata key marking a malicious vote about a file inside an archive,
 /// reached by that file's own consensus. It decides the archive's verdict:
@@ -458,7 +470,44 @@ impl AnalysisResult {
         let mut strong_by = Vec::new();
         let mut inside_by = Vec::new();
 
+        let voting = |d: &&DetectionResult| !d.is_aggregate() && d.non_vote().is_none();
+        let specialists_flagging: Vec<&str> = self
+            .detections
+            .iter()
+            .filter(voting)
+            .filter(|d| {
+                meta_flag(d, FORMAT_SPECIALIST_KEY)
+                    && matches!(
+                        d.verdict,
+                        ThreatVerdict::Malicious | ThreatVerdict::Suspicious
+                    )
+            })
+            .map(|d| d.engine_name.as_str())
+            .collect();
+        let cant_read = |d: &DetectionResult| {
+            !specialists_flagging.is_empty()
+                && d.verdict == ThreatVerdict::Benign
+                && !meta_flag(d, FORMAT_SPECIALIST_KEY)
+                && matches!(
+                    d.engine_type,
+                    EngineType::Static | EngineType::Yara | EngineType::Antivirus
+                )
+        };
+
         for detection in self.detections.iter().filter(|d| !d.is_aggregate()) {
+            if cant_read(detection) {
+                unknown_count += 1;
+                unavailable.push(UnavailableEngineInfo {
+                    engine_name: detection.engine_name.clone(),
+                    engine_type: detection.engine_type.clone(),
+                    reason: format!(
+                        "Found nothing, but can't read inside this file type; {} can, and flagged it",
+                        specialists_flagging.join(", ")
+                    ),
+                    kind: NonVoteKind::CantRead,
+                });
+                continue;
+            }
             if let Some((kind, reason)) = detection.non_vote() {
                 unknown_count += 1;
                 unavailable.push(UnavailableEngineInfo {
@@ -526,6 +575,10 @@ impl AnalysisResult {
                 group(NonVoteKind::NoRecord, "no record"),
                 group(NonVoteKind::Advisory, "advisory"),
                 group(NonVoteKind::Unavailable, "unavailable"),
+                group(
+                    NonVoteKind::CantRead,
+                    "can't read inside this file type, so finding nothing doesn't clear it",
+                ),
             ]
             .into_iter()
             .flatten()
@@ -957,6 +1010,84 @@ mod consensus_tests {
         assert!(r.consensus_explanation.ends_with(
             "Not voting: no record (MalwareBazaar); advisory (ML Engine); unavailable (ClamAV)."
         ));
+    }
+
+    fn app(verdict: ThreatVerdict) -> DetectionResult {
+        det(
+            "Android App Analyzer",
+            verdict,
+            &[(FORMAT_SPECIALIST_KEY, true.into())],
+        )
+    }
+
+    fn of_type(mut d: DetectionResult, t: EngineType) -> DetectionResult {
+        d.engine_type = t;
+        d
+    }
+
+    #[test]
+    fn engines_that_cant_read_an_app_dont_clear_it() {
+        let r = result_of(vec![
+            app(ThreatVerdict::Suspicious),
+            det("Verdyx Static Analyzer", ThreatVerdict::Benign, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+            of_type(
+                det("ClamAV", ThreatVerdict::Benign, &[]),
+                EngineType::Antivirus,
+            ),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Suspicious);
+        assert_eq!(r.vote_distribution.total_participating, 1);
+        let cant: Vec<&str> = r
+            .unavailable_engines
+            .iter()
+            .filter(|u| u.kind == NonVoteKind::CantRead)
+            .map(|u| u.engine_name.as_str())
+            .collect();
+        assert_eq!(
+            cant,
+            [
+                "Verdyx Static Analyzer",
+                "Verdyx Heuristic Engine",
+                "ClamAV"
+            ]
+        );
+        assert!(r
+            .consensus_explanation
+            .contains("can't read inside this file type"));
+
+        let r = result_of(vec![
+            app(ThreatVerdict::Malicious),
+            det("Verdyx Static Analyzer", ThreatVerdict::Benign, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Malicious);
+    }
+
+    #[test]
+    fn a_clean_app_or_a_clean_lookup_still_counts() {
+        // The app analyzer found nothing: the other engines vote as usual.
+        let r = result_of(vec![
+            app(ThreatVerdict::Benign),
+            det("Verdyx Static Analyzer", ThreatVerdict::Suspicious, &[]),
+            det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Benign);
+        assert!(r.unavailable_engines.is_empty());
+
+        // Lookups, sandboxes and people aren't byte-level engines.
+        let r = result_of(vec![
+            app(ThreatVerdict::Suspicious),
+            of_type(
+                det("VirusTotal", ThreatVerdict::Benign, &[]),
+                EngineType::Hash,
+            ),
+            of_type(
+                det("Analyst", ThreatVerdict::Benign, &[]),
+                EngineType::Human,
+            ),
+        ]);
+        assert_eq!(r.consensus_verdict, ThreatVerdict::Benign);
     }
 
     #[test]

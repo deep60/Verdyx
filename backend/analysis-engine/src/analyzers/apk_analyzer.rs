@@ -36,15 +36,36 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::models::analysis_result::{
-    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict, STRONG_SIGNAL_KEY,
+    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
+    FORMAT_SPECIALIST_KEY, STRONG_SIGNAL_KEY,
 };
 
 pub const ENGINE_NAME: &str = "Android App Analyzer";
-const ENGINE_VERSION: &str = "1.0.0";
+const ENGINE_VERSION: &str = "1.1.0";
 
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
-/// Largest manifest read.
+/// Largest manifest read. Real ones are well under 1 MB; one that claims
+/// more was padded to break analysis tools.
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+/// Privileged system roles an app can take over (the permission a service
+/// or receiver must be bound with). Ordinary apps take one to four.
+const SYSTEM_ROLES: &[(&str, &str)] = &[
+    ("BIND_ACCESSIBILITY_SERVICE", "accessibility"),
+    ("BIND_NOTIFICATION_LISTENER_SERVICE", "notification access"),
+    ("BIND_INPUT_METHOD", "keyboard"),
+    ("BIND_AUTOFILL_SERVICE", "autofill"),
+    ("BIND_DEVICE_ADMIN", "device admin"),
+    ("BIND_VPN_SERVICE", "VPN"),
+    ("BIND_SCREENING_SERVICE", "call screening"),
+    ("BIND_TRUST_AGENT", "trust agent (keeps the phone unlocked)"),
+    ("BIND_NFC_SERVICE", "NFC card emulation"),
+    ("BIND_COMPANION_DEVICE_SERVICE", "companion device"),
+    ("BIND_CONDITION_PROVIDER_SERVICE", "Do Not Disturb rules"),
+    ("BIND_DREAM_SERVICE", "screen saver"),
+    ("BIND_WALLPAPER", "live wallpaper"),
+];
+/// This many roles at once is a takeover, not a feature.
+const ROLE_TAKEOVER: usize = 6;
 /// Largest DEX file read; bigger ones are scanned up to this size.
 const MAX_DEX_BYTES: u64 = 32 * 1024 * 1024;
 /// DEX files scanned (multidex apps have several).
@@ -123,6 +144,8 @@ pub struct ApkReport {
     pub signing: Signing,
     pub iocs: Vec<String>,
     pub errors: Vec<String>,
+    /// The manifest's declared size, when it is far larger than any real one.
+    pub padded_manifest: Option<u64>,
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────
@@ -144,6 +167,7 @@ pub fn analyze(data: &[u8]) -> Option<DetectionResult> {
         signing: Signing::default(),
         iocs: vec![],
         errors: vec!["app structure could not be parsed".to_string()],
+        padded_manifest: None,
     });
     Some(detection(&report, started.elapsed().as_millis() as u64))
 }
@@ -160,6 +184,7 @@ pub fn inspect(data: &[u8]) -> ApkReport {
         signing: Signing::default(),
         iocs: vec![],
         errors: vec![],
+        padded_manifest: None,
     };
     let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(data)) else {
         report.errors.push("not a readable zip".to_string());
@@ -182,6 +207,9 @@ pub fn inspect(data: &[u8]) -> ApkReport {
         let lower = name.to_ascii_lowercase();
 
         if name == "AndroidManifest.xml" {
+            if entry.size() > MAX_MANIFEST_BYTES {
+                report.padded_manifest = Some(entry.size());
+            }
             let mut buf = Vec::new();
             if (&mut entry)
                 .take(MAX_MANIFEST_BYTES)
@@ -216,6 +244,7 @@ pub fn inspect(data: &[u8]) -> ApkReport {
                 abis.insert(abi.to_string());
             }
             let file = name.rsplit('/').next().unwrap_or(&name).to_string();
+            note_miner(&file, &mut apis);
             if let Some(packer) = packer_for(&file) {
                 packers.insert(packer.to_string());
             }
@@ -236,6 +265,7 @@ pub fn inspect(data: &[u8]) -> ApkReport {
             if let Some(packer) = packer_asset(&lower) {
                 packers.insert(packer.to_string());
             }
+            note_miner(lower.rsplit('/').next().unwrap_or(&lower), &mut apis);
             // What the file really is, from its first bytes.
             let mut head = [0u8; 4];
             let n = read_head(&mut entry, &mut head);
@@ -275,6 +305,18 @@ pub fn inspect(data: &[u8]) -> ApkReport {
     report.native_abis = abis.into_iter().collect();
     report.packers = packers.into_iter().collect();
     report
+}
+
+/// XMRig and its forks ship as `xmrig`, `libxmrig.so`, `xmrutil.so` and the like.
+fn note_miner(file: &str, apis: &mut BTreeSet<Indicator>) {
+    let f = file.to_ascii_lowercase();
+    if f.starts_with("xmr") || f.starts_with("libxmr") {
+        apis.insert(Indicator {
+            kind: "mining",
+            evidence: file.to_string(),
+            description: "ships a Monero (XMR) mining program",
+        });
+    }
 }
 
 fn is_root_dex(name: &str) -> bool {
@@ -415,6 +457,21 @@ const DEX_APIS: &[(&str, &str, &str)] = &[
         "connects to a cryptocurrency mining pool",
     ),
     ("shell", "Ljava/lang/ProcessBuilder;", "runs shell commands"),
+    (
+        "nfc_read",
+        "Landroid/nfc/tech/IsoDep;",
+        "talks to contactless (NFC) bank cards and ID chips",
+    ),
+    (
+        "live_socket",
+        "okhttp3/WebSocket",
+        "keeps a live two-way connection to a server",
+    ),
+    (
+        "live_socket",
+        "org/java_websocket/",
+        "keeps a live two-way connection to a server",
+    ),
 ];
 
 lazy_static::lazy_static! {
@@ -808,6 +865,19 @@ fn capabilities(r: &ApkReport) -> (Capabilities, HashMap<&'static str, bool>) {
                 .iter()
                 .any(|k| k == "android.intent.category.LAUNCHER")
     });
+    let roles: Vec<&'static str> = SYSTEM_ROLES
+        .iter()
+        .filter(|(p, _)| {
+            !service_with(p).is_empty()
+                || (*p == "BIND_DEVICE_ADMIN" && !device_admin.is_empty())
+                || (*p == "BIND_ACCESSIBILITY_SERVICE" && !accessibility.is_empty())
+        })
+        .map(|(_, role)| *role)
+        .collect();
+    let mut card_emulation = service_with("BIND_NFC_SERVICE");
+    card_emulation.extend(with_action(
+        "android.nfc.cardemulation.action.HOST_APDU_SERVICE",
+    ));
     let boot = perm("RECEIVE_BOOT_COMPLETED")
         || !with_action("android.intent.action.BOOT_COMPLETED").is_empty();
 
@@ -836,6 +906,18 @@ fn capabilities(r: &ApkReport) -> (Capabilities, HashMap<&'static str, bool>) {
     flags.insert("mining", api("mining"));
     flags.insert("unsigned", !r.signing.v1 && !r.signing.v2_plus);
     flags.insert("debug_cert", r.signing.debug_certificate);
+    flags.insert("nfc_read", api("nfc_read"));
+    flags.insert("nfc_emulate", !card_emulation.is_empty());
+    flags.insert("live_socket", api("live_socket"));
+    flags.insert("role_takeover", roles.len() >= ROLE_TAKEOVER);
+    flags.insert("padded_manifest", r.padded_manifest.is_some());
+    // The components Android requires before an app can be the default SMS
+    // app. Messaging apps declare them; SMS stealers rarely do.
+    flags.insert(
+        "full_sms_app",
+        !with_action("android.provider.Telephony.SMS_DELIVER").is_empty()
+            && !with_action("android.intent.action.RESPOND_VIA_MESSAGE").is_empty(),
+    );
 
     let mut found = Vec::new();
     let mut score = 0.0_f32;
@@ -877,16 +959,18 @@ fn capabilities(r: &ApkReport) -> (Capabilities, HashMap<&'static str, bool>) {
         "SYSTEM_ALERT_WINDOW".into(),
         "draws over other apps (fake login screens)",
     );
+    // Reading and sending SMS is what a messaging app is for.
+    let sms_weight = if flags["full_sms_app"] { 0.5 } else { 2.0 };
     add(
         flags["sms_read"],
-        2.0,
+        sms_weight,
         "sms_read",
         "RECEIVE_SMS / READ_SMS".into(),
         "reads SMS, including one-time codes",
     );
     add(
         flags["sms_send"],
-        2.0,
+        sms_weight,
         "sms_send",
         "SEND_SMS".into(),
         "sends SMS (premium-rate fraud, spreading)",
@@ -926,12 +1010,14 @@ fn capabilities(r: &ApkReport) -> (Capabilities, HashMap<&'static str, bool>) {
         "su".into(),
         "looks for or uses root",
     );
+    // Listed, but scores nothing: AndroidX WorkManager calls it, so nearly
+    // every app has it. It matters only in the SMS-stealer pattern.
     add(
         flags["hide_icon"],
-        1.0,
+        0.0,
         "hide_icon",
         "setComponentEnabledSetting".into(),
-        "can hide its launcher icon",
+        "can turn its own components on and off, including its launcher icon",
     );
     add(
         flags["no_launcher"],
@@ -951,8 +1037,51 @@ fn capabilities(r: &ApkReport) -> (Capabilities, HashMap<&'static str, bool>) {
         flags["mining"],
         3.0,
         "mining",
-        "stratum+tcp://".into(),
+        r.apis
+            .iter()
+            .filter(|a| a.kind == "mining")
+            .map(|a| a.evidence.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
         "mines cryptocurrency",
+    );
+    add(
+        flags["nfc_read"],
+        1.0,
+        "nfc_read",
+        "IsoDep".into(),
+        "talks to contactless (NFC) bank cards and ID chips",
+    );
+    add(
+        flags["nfc_emulate"],
+        2.0,
+        "nfc_emulate",
+        card_emulation.join(", "),
+        "can pretend to be a contactless card",
+    );
+    // Reading a card and streaming it live is how relay attacks (NGate)
+    // copy a victim's card to the attacker's phone. ID-check apps also read
+    // chips, so on its own this is suspicious, not malicious.
+    add(
+        flags["nfc_read"] && flags["live_socket"],
+        4.0,
+        "nfc_relay",
+        "IsoDep + WebSocket".into(),
+        "reads contactless cards and streams them over a live connection",
+    );
+    add(
+        roles.len() >= 3,
+        (roles.len() as f32 - 2.0).min(4.0),
+        "system_roles",
+        roles.join(", "),
+        "takes over several privileged system roles",
+    );
+    add(
+        flags["padded_manifest"],
+        3.0,
+        "padded_manifest",
+        format!("{} bytes", r.padded_manifest.unwrap_or(0)),
+        "manifest is padded to a size no real app has, to break analysis tools",
     );
     add(
         flags["unsigned"],
@@ -1009,13 +1138,16 @@ fn assess(r: &ApkReport, caps: &Capabilities, f: &HashMap<&'static str, bool>) -
     let on = |k: &str| f.get(k).copied().unwrap_or(false);
     let mut reasons = Vec::new();
 
-    if on("accessibility")
-        && (on("overlay") || on("notification_listener"))
-        && (on("sms_read") || on("sms_send"))
-    {
-        reasons.push("banking-trojan pattern: accessibility control, screen overlays or notification access, and SMS".to_string());
+    // Bankers read SMS to steal one-time codes. Only sending SMS is also what
+    // automation apps (Key Mapper, Tasker) do with accessibility.
+    if on("accessibility") && (on("overlay") || on("notification_listener")) && on("sms_read") {
+        reasons.push("banking-trojan pattern: accessibility control, screen overlays or notification access, and reading SMS".to_string());
     }
-    if on("sms_send") && on("boot") && (on("hide_icon") || on("no_launcher")) {
+    // setComponentEnabledSetting is in AndroidX (WorkManager), so nearly
+    // every app has it: on its own it isn't hiding. With it, an app must also
+    // read SMS and not be a full messaging app.
+    let hides = on("no_launcher") || (on("hide_icon") && on("sms_read") && !on("full_sms_app"));
+    if on("sms_send") && on("boot") && hides {
         reasons.push(
             "SMS-fraud pattern: sends SMS, starts at boot and hides from the app drawer"
                 .to_string(),
@@ -1030,7 +1162,21 @@ fn assess(r: &ApkReport, caps: &Capabilities, f: &HashMap<&'static str, bool>) -
         reasons.push("spyware pattern: collects SMS, notifications or screen content and sends them to a Telegram bot".to_string());
     }
     if on("mining") {
-        reasons.push("connects to a cryptocurrency mining pool".to_string());
+        reasons.push("mines cryptocurrency".to_string());
+    }
+    if on("nfc_read") && on("nfc_emulate") {
+        reasons.push("NFC relay pattern: reads contactless cards and can pretend to be one, so it can clone or relay a bank card".to_string());
+    }
+    if on("role_takeover") {
+        let roles = caps
+            .found
+            .iter()
+            .find(|i| i.kind == "system_roles")
+            .map(|i| i.evidence.as_str())
+            .unwrap_or_default();
+        reasons.push(format!(
+            "takeover pattern: claims {ROLE_TAKEOVER} or more privileged system roles at once ({roles})"
+        ));
     }
     if !reasons.is_empty() {
         return Assessment {
@@ -1039,6 +1185,20 @@ fn assess(r: &ApkReport, caps: &Capabilities, f: &HashMap<&'static str, bool>) -
             confidence: 0.85,
             strong: true,
             reasons,
+        };
+    }
+
+    if r.manifest.is_none() && on("padded_manifest") {
+        let top: Vec<&str> = caps.found.iter().map(|i| i.description).take(4).collect();
+        return Assessment {
+            verdict: ThreatVerdict::Suspicious,
+            severity: SeverityLevel::Medium,
+            confidence: 0.7,
+            strong: false,
+            reasons: vec![format!(
+                "manifest is booby-trapped so analysis tools can't read it: {}",
+                top.join("; ")
+            )],
         };
     }
 
@@ -1145,6 +1305,14 @@ fn detection(r: &ApkReport, processing_time_ms: u64) -> DetectionResult {
         put("parseErrors", serde_json::json!(r.errors));
     }
     put(STRONG_SIGNAL_KEY, serde_json::json!(a.strong));
+    // It reads the manifest and the code, which byte-level engines can't.
+    put(
+        FORMAT_SPECIALIST_KEY,
+        serde_json::json!(a.verdict != ThreatVerdict::Unknown),
+    );
+    if let Some(size) = r.padded_manifest {
+        put("paddedManifestBytes", serde_json::json!(size));
+    }
     if a.verdict == ThreatVerdict::Unknown {
         put("status", serde_json::json!("unavailable"));
         put("reason", serde_json::json!(a.reasons.join("; ")));
@@ -1537,6 +1705,118 @@ pub(crate) mod tests {
         assert_eq!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
     }
 
+    fn with_actions(kind: &'static str, name: &'static str, actions: &[&'static str]) -> Vec<Node> {
+        let mut n = vec![
+            Start(kind, vec![("name", V::S(name))]),
+            Start("intent-filter", vec![]),
+        ];
+        for a in actions {
+            n.push(Start("action", vec![("name", V::S(a))]));
+            n.push(End("action"));
+        }
+        n.push(End("intent-filter"));
+        n.push(End(kind));
+        n
+    }
+
+    const SMS_AND_BOOT: &[&str] = &[
+        "android.permission.SEND_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+    ];
+    const SMS_CODE: &[u8] = b"sendTextMessage\0getMessagesFromIntent\0setComponentEnabledSetting\0";
+
+    #[test]
+    fn sms_stealer_that_can_hide_is_malicious() {
+        let mut app = launcher();
+        app.extend(with_actions(
+            "receiver",
+            ".Sms",
+            &["android.provider.Telephony.SMS_RECEIVED"],
+        ));
+        let m = axml(&manifest(SMS_AND_BOOT, app), false);
+        let det = analyze(&apk(&m, SMS_CODE, &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+    }
+
+    #[test]
+    fn messaging_app_is_not_sms_fraud() {
+        // Like Fossify Messages: everything a default SMS app must declare.
+        let mut app = launcher();
+        app.extend(with_actions(
+            "receiver",
+            ".SmsReceiver",
+            &["android.provider.Telephony.SMS_DELIVER"],
+        ));
+        app.extend(with_actions(
+            "service",
+            ".HeadlessSmsSendService",
+            &["android.intent.action.RESPOND_VIA_MESSAGE"],
+        ));
+        app.extend(with_actions(
+            "receiver",
+            ".Boot",
+            &["android.intent.action.BOOT_COMPLETED"],
+        ));
+        let m = axml(&manifest(SMS_AND_BOOT, app), false);
+        let det = analyze(&apk(&m, SMS_CODE, &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Benign, "{:?}", det.metadata);
+    }
+
+    #[test]
+    fn automation_app_that_only_sends_sms_is_not_a_banker() {
+        // Like Key Mapper: accessibility, notification access and "send SMS"
+        // as an action, but it never reads SMS.
+        let mut app = launcher();
+        app.extend([
+            Start(
+                "service",
+                vec![
+                    ("name", V::S(".Acc")),
+                    (
+                        "permission",
+                        V::S("android.permission.BIND_ACCESSIBILITY_SERVICE"),
+                    ),
+                ],
+            ),
+            End("service"),
+            Start(
+                "service",
+                vec![
+                    ("name", V::S(".Notif")),
+                    (
+                        "permission",
+                        V::S("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"),
+                    ),
+                ],
+            ),
+            End("service"),
+        ]);
+        app.extend(with_actions(
+            "receiver",
+            ".Boot",
+            &["android.intent.action.BOOT_COMPLETED"],
+        ));
+        let m = axml(
+            &manifest(
+                &[
+                    "android.permission.SEND_SMS",
+                    "android.permission.RECEIVE_BOOT_COMPLETED",
+                ],
+                app,
+            ),
+            false,
+        );
+        let det = analyze(&apk(
+            &m,
+            b"sendTextMessage\0performGlobalAction\0setComponentEnabledSetting\0",
+            &[SIGNED],
+        ))
+        .unwrap();
+        assert_ne!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+    }
+
     #[test]
     fn dropper_with_hidden_payload_is_malicious() {
         let m = axml(
@@ -1584,6 +1864,104 @@ pub(crate) mod tests {
         w.write_all(b"Manifest-Version: 1.0").unwrap();
         assert!(analyze(&w.finish().unwrap().into_inner()).is_none());
         assert!(analyze(b"MZ not an app").is_none());
+    }
+
+    fn bound_service(name: &'static str, permission: &'static str) -> Vec<Node> {
+        vec![
+            Start(
+                "service",
+                vec![("name", V::S(name)), ("permission", V::S(permission))],
+            ),
+            End("service"),
+        ]
+    }
+
+    fn app_with(services: &[(&'static str, &'static str)], perms: &[&'static str]) -> Vec<u8> {
+        let mut app = launcher();
+        for (name, permission) in services {
+            app.extend(bound_service(name, permission));
+        }
+        axml(&manifest(perms, app), false)
+    }
+
+    const NFC: &[&str] = &["android.permission.NFC", "android.permission.INTERNET"];
+
+    #[test]
+    fn card_reader_that_can_also_emulate_a_card_is_malicious() {
+        let m = app_with(&[(".Emu", "android.permission.BIND_NFC_SERVICE")], NFC);
+        let det = analyze(&apk(&m, b"Landroid/nfc/tech/IsoDep;\0", &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+        assert!(det.metadata["summary"]
+            .as_str()
+            .unwrap()
+            .contains("NFC relay"));
+    }
+
+    #[test]
+    fn card_reader_that_streams_live_is_suspicious() {
+        let m = app_with(&[], NFC);
+        let code = b"Landroid/nfc/tech/IsoDep;\0Lokhttp3/WebSocket;\0";
+        let det = analyze(&apk(&m, code, &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Suspicious, "{:?}", det.metadata);
+
+        // Reading a chip without a live connection (an ID-check app) is fine.
+        let det = analyze(&apk(&m, b"Landroid/nfc/tech/IsoDep;\0", &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Benign, "{:?}", det.metadata);
+    }
+
+    #[test]
+    fn taking_over_many_system_roles_is_malicious() {
+        let roles = [
+            (".A", "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+            (
+                ".N",
+                "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+            ),
+            (".K", "android.permission.BIND_INPUT_METHOD"),
+            (".D", "android.permission.BIND_DREAM_SERVICE"),
+            (".T", "android.permission.BIND_TRUST_AGENT"),
+            (".R", "android.permission.BIND_DEVICE_ADMIN"),
+        ];
+        let det = analyze(&apk(&app_with(&roles, &[]), b"", &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+        assert!(det.metadata["summary"]
+            .as_str()
+            .unwrap()
+            .contains("takeover"));
+
+        // Four roles is what an automation app like Key Mapper needs.
+        let det = analyze(&apk(&app_with(&roles[..4], &[]), b"", &[SIGNED])).unwrap();
+        assert_ne!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+    }
+
+    #[test]
+    fn mining_library_hidden_in_assets_is_malicious() {
+        let m = app_with(&[], &[]);
+        let det = analyze(&apk(
+            &m,
+            b"",
+            &[SIGNED, ("assets/arm64-v8a/xmrutil.so", b"\x7fELF")],
+        ))
+        .unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Malicious, "{:?}", det.metadata);
+    }
+
+    #[test]
+    fn padded_manifest_is_suspicious_not_unknown() {
+        let mut padded = b"\x03\x00\x08\x00".to_vec();
+        padded.resize(MAX_MANIFEST_BYTES as usize + 1024, 0);
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        w.start_file("AndroidManifest.xml", opts).unwrap();
+        w.write_all(&padded).unwrap();
+        w.start_file("classes.dex", opts).unwrap();
+        w.write_all(b"dex\n035\0").unwrap();
+        w.start_file(SIGNED.0, opts).unwrap();
+        w.write_all(SIGNED.1).unwrap();
+        let det = analyze(&w.finish().unwrap().into_inner()).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Suspicious, "{:?}", det.metadata);
+        assert!(det.non_vote().is_none());
     }
 
     #[test]

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Files above this size are skipped, matching the upload limit.
-const MAX_FILE_SIZE: u64 = 20 * 1024 * 1024;
+const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
 /// Name used for the ML engine's prediction while it's advisory-only.
 const ML_ADVISORY: &str = "ML Engine (advisory)";
 
@@ -400,13 +400,16 @@ fn vote_from(d: &DetectionResult) -> Vote {
     } else {
         Vec::new()
     };
-    let score = ["threat_score", "risk_score"]
+    let score = ["threat_score", "risk_score", "riskScore"]
         .iter()
         .find_map(|k| d.metadata.get(*k).and_then(|v| v.as_f64()));
     let reasons = if let Some(details) = d.metadata.get("threat_details") {
         serde_json::from_value::<Vec<String>>(details.clone()).unwrap_or_default()
     } else if d.engine_type == EngineType::Yara {
         Vec::new()
+    } else if let Some(summary) = d.metadata.get("summary").and_then(|v| v.as_str()) {
+        // The app, Office and PDF analyzers: their one-line findings.
+        summary.split("; ").map(str::to_string).collect()
     } else {
         // Heuristic engine: the names of the rules that matched.
         d.metadata
