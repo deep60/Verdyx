@@ -525,6 +525,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Keyless Cosign signing of the image just published.
+      id-token: write
     if: |
       always() &&
       needs.build-and-push.result == 'success'
@@ -647,6 +649,39 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+
+      - name: Install Cosign
+        if: steps.should.outputs.build == 'true'
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.0'
+
+      # Sign the exact multi-arch digest published above, not a tag: another
+      # run can move `latest` at any moment. Then verify that this workflow,
+      # on this ref, made the signature.
+      - name: Sign and verify the image (Cosign keyless)
+        if: steps.should.outputs.build == 'true'
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/verdyx-${{ matrix.service }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          if [[ "$digest" != sha256:* ]]; then
+            echo "::error::Could not read the digest of $IMAGE:$VERSION"
+            exit 1
+          fi
+          ref="$IMAGE@$digest"
+          echo "Signing $ref"
+          cosign sign --yes "$ref" \
+            -a "github.workflow=$GITHUB_WORKFLOW" \
+            -a "github.run_id=$GITHUB_RUN_ID" \
+            -a "github.sha=$GITHUB_SHA" \
+            -a "github.ref=$GITHUB_REF"
+          cosign verify "$ref" \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            > /dev/null
+          echo "Signed and verified $ref" >> "$GITHUB_STEP_SUMMARY"
 
       # Trivy scan of the published image
       - name: Trivy image scan

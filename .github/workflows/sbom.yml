@@ -174,9 +174,10 @@ jobs:
           path: sbom-merged.json
           retention-days: 365
 
-      - name: Upload to GHCR as attestation
+      # Records that sbom-merged.json was built by this workflow, from this
+      # commit. (v4 rejects `predicate-type` without a predicate; v1 ignored it.)
+      - name: Attest build provenance of the merged SBOM
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: sbom-merged.json
-          predicate-type: https://in-toto.io/attestation/sbom/v1
