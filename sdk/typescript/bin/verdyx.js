@@ -3,7 +3,7 @@
 
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { Verdyx, VerdyxError, ScanTimeoutError, meetsThreshold } from "../src/index.js";
+import { Verdyx, VerdyxError, ScanTimeoutError, SEVERITIES, blockingFindings, meetsThreshold } from "../src/index.js";
 
 const VERSION = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
 
@@ -13,6 +13,7 @@ Usage:
   verdyx scan <file-or-url>...   Submit and wait for the verdicts
   verdyx result <scan-id>...     Show the result of earlier scans
   verdyx similar <scan-id>       Find files similar to a scanned file (needs a key)
+  verdyx exposure <url>...       Run a findings scan of a site (needs a key)
   verdyx engines                 List the engines and whether they're online
   verdyx mcp                     Run as an MCP server (stdio) for AI assistants
 
@@ -30,6 +31,14 @@ Options for scan only:
   --no-wait              Submit and print the scan ids without waiting
   --team <id>            Save the scans to this team
   --description <text>   Attach a note to the scans
+
+Options for exposure:
+  --fail-on <severity>   Exit with code 2 when the scan finds a new or reopened
+                         issue at least this severe: critical, high (default),
+                         medium, low, info or never
+  --all                  Count every unresolved issue, not only new and reopened
+  --team <id>            Save the findings to this team
+  --json, --summary <file>, --output <file>   As for scan
 
 Environment:
   VERDYX_API_KEY         An API key with the scan and read scopes. Create one on
@@ -63,6 +72,8 @@ async function main(argv) {
     await runStdio({ version: VERSION });
     return 0;
   }
+
+  if (command === "exposure") return exposure(rest);
 
   const { values, positionals } = parseArgs({
     args: rest,
@@ -188,6 +199,103 @@ async function main(argv) {
     return 2;
   }
   return errors.length > 0 || failed.length > 0 ? 1 : 0;
+}
+
+const SEVERITY_STYLE = { critical: "1;31", high: "31", medium: "33", low: "36", info: "2" };
+
+/** `verdyx exposure`: findings scans of sites, for CI. */
+async function exposure(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      json: { type: "boolean", default: false },
+      "fail-on": { type: "string", default: "high" },
+      all: { type: "boolean", default: false },
+      team: { type: "string" },
+      summary: { type: "string" },
+      output: { type: "string" },
+    },
+  });
+  const failOn = values["fail-on"];
+  if (failOn !== "never" && !SEVERITIES.includes(failOn)) {
+    throw new VerdyxError(`--fail-on must be ${[...SEVERITIES].reverse().join(", ")} or never, not "${failOn}"`);
+  }
+  if (positionals.length === 0) throw new VerdyxError("give at least one site URL to scan");
+  const client = new Verdyx();
+  const scans = [];
+  const errors = [];
+  // One at a time: each scan already makes many requests to the site.
+  for (const url of positionals) {
+    if (!values.json) console.error(paint("2", `scanning ${url}…`));
+    try {
+      const scan = await client.scanExposure(url, { teamId: values.team });
+      const blocking = blockingFindings(scan, { failOn, all: values.all });
+      scans.push({ url, ...scan, blocking: blocking.map((f) => f.id) });
+    } catch (e) {
+      if (!(e instanceof VerdyxError)) throw e;
+      errors.push({ url, error: e.message });
+    }
+  }
+  const report = JSON.stringify({ failOn, all: values.all, scans, errors }, null, 2);
+  if (values.output) await writeFile(values.output, report + "\n");
+  if (values.json) console.log(report);
+  else printExposure(scans, errors);
+  if (values.summary) await appendFile(values.summary, exposureMarkdown(scans, errors, failOn, values.all));
+
+  const blocking = scans.reduce((n, s) => n + s.blocking.length, 0);
+  if (blocking > 0) {
+    if (!values.json) {
+      const what = values.all ? "unresolved" : "new or reopened";
+      console.error(paint("1;31", `${blocking} ${what} issue(s) reached --fail-on ${failOn}`));
+    }
+    return 2;
+  }
+  return errors.length > 0 ? 1 : 0;
+}
+
+/** "new", "reopened" or the finding's status. */
+function findingState(f) {
+  if (f.firstFoundHere) return "new";
+  return f.status === "reopened" ? "reopened" : f.status.replace(/_/g, " ");
+}
+
+function printExposure(scans, errors) {
+  for (const s of scans) {
+    const head = s.incomplete.length
+      ? paint("33", `INCOMPLETE (couldn't run: ${s.incomplete.join(", ")})`)
+      : paint("32", "COMPLETE");
+    console.log(`${s.rootDomain}  ${head}  ${s.findings.length} issue(s)  ${paint("2", s.findingsUrl)}`);
+    for (const f of s.findings) {
+      const mark = s.blocking.includes(f.id) ? paint("1;31", "✗") : " ";
+      const sev = paint(SEVERITY_STYLE[f.severity] ?? "2", f.severity.toUpperCase().padEnd(8));
+      console.log(`  ${mark} ${sev} ${findingState(f).padEnd(14)} ${f.title}`);
+    }
+  }
+  for (const e of errors) console.error(paint("31", `error  ${e.url}: ${e.error}`));
+}
+
+function exposureMarkdown(scans, errors, failOn, all) {
+  const icon = { critical: "🔴", high: "🟠", medium: "🟡", low: "🔵", info: "⚪" };
+  const lines = ["### Verdyx exposure scan", ""];
+  for (const s of scans) {
+    lines.push(`**${cell(s.rootDomain)}**: ${s.findings.length} issue(s). [Open in Verdyx](${s.findingsUrl})`, "");
+    if (s.incomplete.length) {
+      lines.push(`> ⚠️ These checks couldn't run, so issues there may be missing: ${s.incomplete.map(cell).join(", ")}.`, "");
+    }
+    if (s.findings.length) {
+      lines.push("| | Severity | State | Issue |", "|---|---|---|---|");
+      for (const f of s.findings) {
+        const fails = s.blocking.includes(f.id) ? "❌" : "";
+        lines.push(`| ${fails} | ${icon[f.severity] ?? ""} ${f.severity} | ${findingState(f)} | ${cell(f.title)} |`);
+      }
+      lines.push("");
+    }
+  }
+  for (const e of errors) lines.push(`⚠️ \`${cell(e.url)}\`: ${cell(e.error)}`, "");
+  const what = all ? "any unresolved issue" : "a new or reopened issue";
+  lines.push(failOn === "never" ? "Never fails the job." : `Fails the job on ${what} at **${failOn}** or above.`, "", "");
+  return lines.join("\n");
 }
 
 const CLOSENESS = {

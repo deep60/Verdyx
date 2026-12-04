@@ -49,6 +49,32 @@ export function meetsThreshold(verdict, threshold) {
   return (RANK[verdict] ?? 0) >= t;
 }
 
+/** Finding severities, lowest first. */
+export const SEVERITIES = ["info", "low", "medium", "high", "critical"];
+
+/** Statuses of a finding that still needs work. */
+const UNRESOLVED = new Set(["new", "confirmed", "reopened", "fixed"]);
+
+/**
+ * Which of an exposure scan's findings should fail a CI job: those at or
+ * above `failOn` that this scan found for the first time or reopened, or,
+ * with `all`, every unresolved one. `failOn` "never" blocks nothing.
+ * @param {import("./index").ExposureScan} scan
+ * @param {{ failOn?: string, all?: boolean }} [options]
+ * @returns {import("./index").ExposureFinding[]}
+ */
+export function blockingFindings(scan, options = {}) {
+  const failOn = options.failOn ?? "high";
+  if (failOn === "never" || failOn === "none") return [];
+  const floor = SEVERITIES.indexOf(failOn);
+  if (floor < 0) throw new VerdyxError(`unknown severity "${failOn}"`);
+  return (scan.findings ?? []).filter((f) => {
+    if (SEVERITIES.indexOf(f.severity) < floor) return false;
+    if (options.all) return UNRESOLVED.has(f.status);
+    return f.firstFoundHere || f.status === "reopened";
+  });
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Verdyx {
@@ -244,6 +270,33 @@ export class Verdyx {
       submission,
       consensus,
     };
+  }
+
+  /**
+   * Run a findings scan of a site (subdomain takeovers, exposed keys, email
+   * and TLS checks, and more) and return the run with its findings. Needs
+   * an API key with the scan and read scopes.
+   * @param {string} url
+   * @param {{ teamId?: string }} [options]
+   * @returns {Promise<import("./index").ExposureScan>}
+   */
+  async scanExposure(url, options = {}) {
+    if (!this.apiKey) throw new VerdyxError("an exposure scan needs an API key (VERDYX_API_KEY)");
+    const started = await this.request("POST", "/findings/scan", {
+      json: { url, teamId: options.teamId || undefined },
+      retry: false,
+    });
+    return this.getExposureScan(started.scanId);
+  }
+
+  /**
+   * A findings scan run, with the findings it detected and where they stand.
+   * @param {string} id
+   * @returns {Promise<import("./index").ExposureScan>}
+   */
+  async getExposureScan(id) {
+    const run = await this.request("GET", `/findings/scans/${encodeURIComponent(id)}`);
+    return { ...run, findingsUrl: `${this.webUrl}/dashboard#findings` };
   }
 
   /**
