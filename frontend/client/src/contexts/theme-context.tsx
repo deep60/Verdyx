@@ -38,7 +38,7 @@ function applyTheme(resolved: "light" | "dark") {
   root.style.colorScheme = resolved;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", resolved === "dark" ? "#141513" : "#CFCCC4");
+    meta.setAttribute("content", resolved === "dark" ? "#141513" : "#F6F4EF");
   }
 }
 

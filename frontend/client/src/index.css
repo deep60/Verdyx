@@ -27,25 +27,25 @@
 
 @layer base {
   :root {
-    --background: 45 10% 79%;
+    --background: 46 27% 95%;
     --foreground: 90 5% 8%;
 
-    --card: 46 27% 95%;
+    --card: 45 30% 98%;
     --card-foreground: 90 5% 8%;
 
-    --popover: 46 27% 95%;
+    --popover: 45 30% 98%;
     --popover-foreground: 90 5% 8%;
 
-    --surface: 42 12% 84%;
+    --surface: 42 14% 90%;
     --surface-foreground: 90 5% 8%;
 
     --primary: 90 5% 8%;
     --primary-foreground: 46 27% 95%;
 
-    --secondary: 42 10% 70%;
+    --secondary: 42 12% 86%;
     --secondary-foreground: 90 5% 12%;
 
-    --muted: 42 10% 70%;
+    --muted: 42 12% 86%;
     --muted-foreground: 40 6% 28%;
 
     --accent: 90 5% 16%;
@@ -66,7 +66,7 @@
     --mark-foreground: 90 5% 8%;
     --mark-ink: 42 85% 22%;
 
-    --border: 40 12% 62%;
+    --border: 40 10% 80%;
     --input: 40 12% 62%;
     --ring: 90 5% 8%;
 
@@ -82,13 +82,13 @@
 
     --radius: 2px;
 
-    --sidebar-background: 46 27% 95%;
+    --sidebar-background: 45 30% 98%;
     --sidebar-foreground: 90 5% 8%;
     --sidebar-primary: 90 5% 8%;
     --sidebar-primary-foreground: 46 27% 95%;
-    --sidebar-accent: 42 10% 70%;
+    --sidebar-accent: 42 12% 86%;
     --sidebar-accent-foreground: 90 5% 12%;
-    --sidebar-border: 40 12% 62%;
+    --sidebar-border: 40 10% 80%;
     --sidebar-ring: 90 5% 8%;
 
     --font-sans: "Host Grotesk", system-ui, sans-serif;
