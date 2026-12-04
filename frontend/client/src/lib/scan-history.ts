@@ -72,6 +72,14 @@ const EMAIL_ISSUES: Record<string, string> = {
   "spf-allow-all": "SPF allows any server",
 };
 
+const TLS_ISSUES: Record<string, string> = {
+  "cert-expired": "Expired TLS certificate",
+  "cert-expiring": "TLS certificate expiring soon",
+  "cert-not-yet-valid": "TLS certificate not valid yet",
+  "cert-wrong-name": "TLS certificate for the wrong name",
+  "cert-untrusted": "Untrusted TLS certificate",
+};
+
 /** A finding fingerprint as something readable. */
 export function describeFingerprint(fp: string): string {
   if (fp.startsWith("takeover:")) return `Takeover risk on ${fp.slice("takeover:".length)}`;
@@ -84,6 +92,10 @@ export function describeFingerprint(fp: string): string {
     return `${EMAIL_ISSUES[issue] ?? "Email spoofing risk"} on ${domain}`;
   }
   if (fp.startsWith("file:")) return `Exposed file ${fp.slice("file:".length)}`;
+  if (fp.startsWith("tls:")) {
+    const [, host, issue] = fp.split(":");
+    return `${TLS_ISSUES[issue] ?? "TLS certificate issue"} on ${host}`;
+  }
   return fp;
 }
 

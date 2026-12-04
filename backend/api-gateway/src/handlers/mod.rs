@@ -39,6 +39,7 @@ pub mod status;
 pub mod storage;
 pub mod submission;
 pub mod threat_feed;
+pub mod tls;
 pub mod user;
 pub mod web_intel;
 pub mod web_recon;

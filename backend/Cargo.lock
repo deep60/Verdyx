@@ -798,6 +798,7 @@ dependencies = [
  "ring",
  "rmp-serde",
  "roxmltree",
+ "rustls",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -809,6 +810,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-rustls",
  "tokio-test",
  "tokio-tungstenite 0.24.0",
  "toml 0.8.23",
@@ -820,6 +822,7 @@ dependencies = [
  "urlencoding",
  "uuid",
  "validator",
+ "webpki-roots 1.0.11",
 ]
 
 [[package]]

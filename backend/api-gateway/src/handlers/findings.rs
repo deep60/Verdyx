@@ -31,6 +31,7 @@ use uuid::Uuid;
 use crate::handlers::exposure;
 use crate::handlers::organization::member_role;
 use crate::handlers::scan_runs;
+use crate::handlers::tls;
 use crate::handlers::web_recon::{self, Recheck};
 use crate::middleware::auth::Claims;
 use crate::services::audit;
@@ -175,6 +176,30 @@ pub fn findings_from_report(report: &Value) -> Vec<Detected> {
             confidence: "confirmed",
             evidence: json!({ "detail": i["detail"], "url": format!("https://{host}{path}") }),
             recheck: json!({ "host": host, "path": path }),
+        });
+    }
+    let tls = &report["tls"];
+    let tls_host = tls["host"].as_str().unwrap_or_default();
+    for i in tls["issues"].as_array().into_iter().flatten() {
+        let (Some(id), Some(title)) = (i["id"].as_str(), i["title"].as_str()) else {
+            continue;
+        };
+        out.push(Detected {
+            kind: "tls_certificate",
+            fingerprint: format!("tls:{tls_host}:{id}"),
+            asset: tls_host.to_string(),
+            title: title.to_string(),
+            severity: severity(i["severity"].as_str()),
+            confidence: "confirmed",
+            evidence: json!({
+                "detail": i["detail"],
+                "issuer": tls["certificate"]["issuer"],
+                "notAfter": tls["certificate"]["notAfter"],
+                "names": tls["certificate"]["names"].as_array().map(|n| {
+                    n.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
+                }),
+            }),
+            recheck: json!({ "host": tls_host, "issue": id }),
         });
     }
     out
@@ -801,6 +826,7 @@ async fn run_recheck(kind: &str, recheck: &Value) -> Recheck {
         }
         "email_spoofing" => exposure::recheck_email(s("root"), s("issue")).await,
         "exposed_file" => exposure::recheck_file(s("host"), s("path")).await,
+        "tls_certificate" => tls::recheck_tls(s("host"), s("issue")).await,
         _ => Recheck::Inconclusive("Verdyx can't retest this kind of finding yet.".into()),
     }
 }
@@ -915,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn email_and_file_issues_become_findings() {
+    fn email_file_and_tls_issues_become_findings() {
         let mut r = report();
         r["host"] = json!("www.example.com");
         r["email"] = json!({"available": true, "spf": [], "dmarc": [], "issues": [
@@ -946,6 +972,25 @@ mod tests {
         assert_eq!(
             file.recheck,
             json!({"host": "www.example.com", "path": "/.env"})
+        );
+        r["tls"] = json!({"available": true, "host": "www.example.com",
+            "certificate": {"issuer": "R11", "notAfter": "2026-12-10T00:00:00+00:00",
+                            "names": ["example.com", "www.example.com"]},
+            "issues": [{"id": "cert-expiring", "severity": "medium",
+                        "title": "The TLS certificate for www.example.com expires soon", "detail": "d"}]});
+        let found = findings_from_report(&r);
+        let tls = found
+            .iter()
+            .find(|d| d.kind == "tls_certificate")
+            .expect("tls");
+        assert_eq!(tls.fingerprint, "tls:www.example.com:cert-expiring");
+        assert_eq!(tls.asset, "www.example.com");
+        assert_eq!(tls.severity, "medium");
+        assert_eq!(tls.evidence["issuer"], "R11");
+        assert_eq!(tls.evidence["names"], "example.com, www.example.com");
+        assert_eq!(
+            tls.recheck,
+            json!({"host": "www.example.com", "issue": "cert-expiring"})
         );
         // An unknown severity never reaches the database's check.
         assert_eq!(severity(Some("urgent")), "info");

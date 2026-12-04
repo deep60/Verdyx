@@ -21,7 +21,7 @@ export interface Finding {
   id: string;
   teamId: string | null;
   teamName: string | null;
-  kind: "subdomain_takeover" | "exposed_key" | "email_spoofing" | "exposed_file";
+  kind: "subdomain_takeover" | "exposed_key" | "email_spoofing" | "exposed_file" | "tls_certificate";
   rootDomain: string;
   asset: string;
   title: string;
