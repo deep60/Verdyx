@@ -8,6 +8,7 @@ pub mod chain_indexer;
 pub mod consensus_client;
 pub mod database;
 pub mod event_bus;
+pub mod github_issues;
 pub mod mailer;
 pub mod monitoring;
 pub mod oidc;

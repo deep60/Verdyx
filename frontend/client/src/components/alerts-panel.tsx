@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
+import { GithubIssuesCard } from "@/components/github-issues-card";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { serverMessage, type TeamSummary } from "@/lib/teams";
@@ -393,6 +394,7 @@ export function AlertsPanel() {
       <div className="grid gap-3 lg:grid-cols-2">
         <RulesCard key={scope} scope={scope} />
         <EmailCard />
+        <GithubIssuesCard key={`gh-${scope}`} scope={scope} />
       </div>
 
       {isError ? (

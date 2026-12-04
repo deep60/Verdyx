@@ -355,6 +355,21 @@ The default is a daily digest at 08:00 UTC of the alerts still unread. Email
 only goes to a verified address, and several alerts due at once go out as one
 email.
 
+### GitHub issues
+
+Findings become issues in one GitHub repository per owner, closed when a
+retest confirms the fix and reopened if the problem comes back. See
+[design/github-issues.md](design/github-issues.md) and
+[integrations/github.md](integrations/github.md).
+
+| Endpoint | |
+|---|---|
+| `GET /integrations/github?teamId=` | `connection` (`repo`, `repoUrl`, `minSeverity`, `enabled`, `lastSyncAt`, `lastError`, `openIssues`) or `null`, and `canEdit` |
+| `PUT /integrations/github` | `{ "teamId", "repo": "owner/name", "token", "minSeverity", "enabled" }`. `token` only when connecting or replacing it; the rest keep their values when left out. The token is checked against the repository first. For a team, owners and admins only |
+| `DELETE /integrations/github?teamId=` | Disconnect. Issues already opened stay as they are |
+
+The token is never returned. `minSeverity` defaults to `high`.
+
 ## Reports
 
 One domain's security report for you or a team: a summary, the scans in the
