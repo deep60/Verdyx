@@ -50,7 +50,7 @@ The response holds the key (`vdx_` plus 64 hex characters) once; only its SHA-25
 | Scope | Allows |
 |---|---|
 | `read` | GET requests |
-| `scan` | Submitting files and URLs, starting analyses |
+| `scan` | Submitting files and URLs, starting analyses, and findings scans of sites (`POST /findings/scan`) |
 | `write` | Other changes: webhooks, bounties, votes |
 
 A key acts as its owner, never as an admin. Whatever its scopes, it can't sign in, create, list or revoke keys, change or delete the account, manage teams, or move funds: those need a signed-in session. An unknown, revoked or expired key gets `401`; a request outside its scopes gets `403` with the reason.

@@ -147,6 +147,42 @@ export function startMockServer({ port = 0, apiKey = process.env.MOCK_API_KEY, r
       ]);
     }
 
+    // Findings scans: a URL containing "takeover" finds a new high issue,
+    // "known" an existing high one, "reopen" a reopened critical one, and
+    // "partial" can't run the TLS check. "unreachable" can't be scanned.
+    if (req.method === "POST" && p === "/findings/scan") {
+      const { url: target } = JSON.parse(body.toString() || "{}");
+      if (!target) return send(400, { error: "url is required" });
+      if (target.includes("unreachable")) return send(502, { error: "that URL can't be scanned" });
+      const id = randomUUID();
+      const findings = [];
+      if (target.includes("takeover")) {
+        findings.push({ id: randomUUID(), title: "Possible subdomain takeover of old.example.com (Heroku)", severity: "high", status: "new", firstFoundHere: true });
+      }
+      if (target.includes("known")) {
+        findings.push({ id: randomUUID(), title: "No DMARC record for example.com", severity: "high", status: "confirmed", firstFoundHere: false });
+      }
+      if (target.includes("reopen")) {
+        findings.push({ id: randomUUID(), title: "Stripe key in public JavaScript", severity: "critical", status: "reopened", firstFoundHere: false });
+      }
+      findings.push({ id: randomUUID(), title: "DMARC p=none on example.com", severity: "low", status: "new", firstFoundHere: true });
+      const incomplete = target.includes("partial") ? ["tls"] : [];
+      scans.set(id, {
+        exposure: true,
+        run: {
+          id, rootDomain: "example.com", targetUrl: target,
+          status: incomplete.length ? "incomplete" : "complete", incomplete, findings,
+        },
+      });
+      return send(200, { scanId: id, status: incomplete.length ? "incomplete" : "complete", rootDomain: "example.com" });
+    }
+    const run = p.match(/^\/findings\/scans\/([^/]+)$/);
+    if (req.method === "GET" && run) {
+      const found = scans.get(run[1]);
+      if (!found?.exposure) return send(404, { error: "scan not found" });
+      return send(200, found.run);
+    }
+
     send(404, { message: `no mock for ${req.method} ${url.pathname}` });
   });
 

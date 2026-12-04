@@ -175,9 +175,11 @@ pub fn allows(
     }
     // Deleting a scan is a change, not a scan.
     // A retrohunt is a scan over past uploads.
+    // A findings scan of a site (from CI, for example) is a scan too.
     let is_scan = (p.starts_with("/submissions")
         || p.starts_with("/analysis")
-        || p.starts_with("/retrohunts"))
+        || p.starts_with("/retrohunts")
+        || p == "/findings/scan")
         && *method != Method::DELETE;
     if is_scan && (has("scan") || has("write")) {
         return Ok(());
@@ -331,6 +333,18 @@ mod tests {
             HeaderValue::from_str(&format!("Basic {v}")).unwrap(),
         );
         assert!(from_headers(&h).is_none());
+    }
+
+    #[test]
+    fn a_scan_key_runs_findings_scans_but_changes_nothing_else() {
+        let k = scopes(&["scan", "read"]);
+        assert!(allows(&Method::POST, "/api/v1/findings/scan", &k, false).is_ok());
+        assert!(allows(&Method::GET, "/api/v1/findings/scans/x", &k, false).is_ok());
+        assert!(allows(&Method::PATCH, "/api/v1/findings/x", &k, false).is_err());
+        assert!(allows(&Method::POST, "/api/v1/findings/x/retest", &k, false).is_err());
+        assert!(allows(&Method::PUT, "/api/v1/integrations/github", &k, false).is_err());
+        // Team keys stay limited to uploads.
+        assert!(allows(&Method::POST, "/api/v1/findings/scan", &k, true).is_err());
     }
 
     #[test]

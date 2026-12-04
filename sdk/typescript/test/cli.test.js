@@ -138,3 +138,47 @@ test("engines, --help and --version", async () => {
   assert.match((await run(["--help"])).stdout, /Exit codes: 0 ok/);
   assert.match((await run(["--version"])).stdout, /^\d+\.\d+\.\d+\n$/);
 });
+
+test("an exposure scan fails only on new or reopened issues at the threshold", async () => {
+  const out = join(dir, "exposure.json");
+  const summary = join(dir, "exposure.md");
+  const r = await run(["exposure", "https://takeover.example.com", "https://known.example.com", "--output", out, "--summary", summary]);
+  assert.equal(r.code, 2, r.stderr);
+  assert.match(r.stdout, /^example\.com\s+COMPLETE\s+2 issue\(s\)\s+https:\/\/verdyx\.dev\/dashboard#findings/m);
+  assert.match(r.stdout, /✗ HIGH\s+new\s+Possible subdomain takeover/);
+  assert.match(r.stdout, /^\s{4}HIGH\s+confirmed\s+No DMARC record/m);
+  assert.match(r.stderr, /1 new or reopened issue\(s\) reached --fail-on high/);
+  const data = JSON.parse(await readFile(out, "utf8"));
+  assert.equal(data.scans.length, 2);
+  assert.equal(data.scans[0].blocking.length, 1);
+  assert.equal(data.scans[1].blocking.length, 0);
+  const md = await readFile(summary, "utf8");
+  assert.match(md, /### Verdyx exposure scan/);
+  assert.match(md, /\| ❌ \| 🟠 high \| new \| Possible subdomain takeover/);
+  assert.match(md, /Fails the job on a new or reopened issue at \*\*high\*\* or above\./);
+});
+
+test("an exposure scan passes when nothing new reaches the threshold, and says what didn't run", async () => {
+  const r = await run(["exposure", "https://known-partial.example.com"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /INCOMPLETE \(couldn't run: tls\)/);
+});
+
+test("--all counts existing issues, reopened ones always count, and never never fails", async () => {
+  assert.equal((await run(["exposure", "https://known.example.com", "--all"])).code, 2);
+  assert.equal((await run(["exposure", "https://reopen.example.com", "--fail-on", "critical"])).code, 2);
+  assert.equal((await run(["exposure", "https://takeover.example.com", "--fail-on", "critical"])).code, 0);
+  assert.equal((await run(["exposure", "https://takeover.example.com", "--fail-on", "never"])).code, 0);
+});
+
+test("exposure scans need a key and say why a site couldn't be scanned", async () => {
+  const noKey = await run(["exposure", "https://takeover.example.com"], { VERDYX_API_KEY: "" });
+  assert.equal(noKey.code, 1);
+  assert.match(noKey.stderr, /needs an API key/);
+  const bad = await run(["exposure", "https://unreachable.example.com"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /error {2}https:\/\/unreachable\.example\.com: .*can't be scanned/);
+  const wrong = await run(["exposure", "https://x.example.com", "--fail-on", "malicious"]);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.stderr, /--fail-on must be critical, high, medium, low, info or never/);
+});

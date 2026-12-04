@@ -44,6 +44,7 @@ CLEAN      https://example.com/login  0/3 voting engines flagged it  https://ver
 | `verdyx scan <file-or-url>...` | Submit, wait, print the verdicts |
 | `verdyx result <scan-id>...` | Show the result of earlier scans |
 | `verdyx similar <scan-id>` | Files similar to a scanned file, by fuzzy hash (needs a key) |
+| `verdyx exposure <url>...` | A findings scan of a site, for CI (needs a key) |
 | `verdyx engines` | List the engines and whether each is online |
 
 | Option | |
@@ -62,6 +63,22 @@ Exit codes: `0` everything is fine, `1` an error, a failed scan or a timeout, `2
 ```bash
 verdyx scan --fail-on suspicious dist/*.exe || exit 1
 ```
+
+### Exposure scans of your sites
+
+`verdyx exposure` runs a Verdyx findings scan of a site: subdomain takeovers, keys in public JavaScript, SPF and DMARC gaps, the TLS certificate, published CVEs for the software versions it shows, and exposed `.git` or `.env` files on domains verified in Assets. Findings are kept in Verdyx like any other scan, so the console, alerts and GitHub issues see them too.
+
+```bash
+verdyx exposure https://example.com https://app.example.com
+```
+
+```text
+example.com  COMPLETE  2 issue(s)  https://verdyx.dev/dashboard#findings
+  ✗ HIGH     new            Possible subdomain takeover of old.example.com (Heroku)
+    LOW      confirmed      DMARC p=none on example.com
+```
+
+It exits with `2` only when the scan finds a **new or reopened** issue at or above `--fail-on` (default `high`), so issues you already know about don't fail every build. `--all` counts every unresolved issue instead. A check that couldn't run is shown as `INCOMPLETE` and never read as clean. It needs an API key with the `scan` and `read` scopes; `--team <id>` saves the findings to a team you're a member of. `--json`, `--output` and `--summary` work as for `scan`.
 
 ## MCP server for AI assistants
 
@@ -132,6 +149,16 @@ const result = await client.waitForResult(sub.id, { timeoutSeconds: 120, onStatu
 ```
 
 Files can also be bytes: `client.submitFile(buffer, { filename: "invoice.pdf" })`.
+
+Exposure scans of sites:
+
+```js
+import { Verdyx, blockingFindings } from "verdyx";
+
+const scan = await new Verdyx().scanExposure("https://example.com");
+console.log(scan.status, scan.incomplete); // "complete", []
+const blocking = blockingFindings(scan, { failOn: "high" }); // new or reopened, high or critical
+```
 
 Errors are `VerdyxError`, with `status` (the HTTP status) and `body`. A scan that doesn't finish in time throws `ScanTimeoutError`; the scan keeps running on the server. Reads are retried on network errors, 429 and 502–504, honouring `Retry-After`. Uploads aren't retried, so a lost response can't create a second scan.
 

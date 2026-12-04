@@ -29,11 +29,19 @@ while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$url" ] && targets+=("$url")
 done <<< "$INPUT_URLS"
 
-if [ "${#targets[@]}" -eq 0 ]; then
-  echo "::error title=Verdyx::nothing to scan; set paths or urls"
+sites=()
+while IFS= read -r line || [ -n "$line" ]; do
+  site="$(trim "$line")"
+  [ -n "$site" ] && sites+=("$site")
+done <<< "${INPUT_SITES:-}"
+
+if [ "${#targets[@]}" -eq 0 ] && [ "${#sites[@]}" -eq 0 ]; then
+  echo "::error title=Verdyx::nothing to scan; set paths, urls or sites"
   exit 1
 fi
 
+code=0
+if [ "${#targets[@]}" -gt 0 ]; then
 if [ -z "${VERDYX_API_KEY:-}" ]; then
   echo "::notice title=Verdyx::no api-key set, so these scans are anonymous and more tightly rate limited"
 fi
@@ -77,6 +85,56 @@ if (data.results.length === 0) worst = "unknown";
 // Annotations go to stdout (the runner reads workflow commands there); outputs go to $GITHUB_OUTPUT.
 fs.appendFileSync(process.env.GITHUB_OUTPUT, `verdict=${worst}\nflagged=${flagged}\nresults=${process.argv[2]}\n`);
 EOF
+fi
+fi
+
+# Exposure scans of sites: findings, for CI after a deploy.
+if [ "${#sites[@]}" -gt 0 ]; then
+  if [ -z "${VERDYX_API_KEY:-}" ]; then
+    echo "::error title=Verdyx::sites need an api-key with the scan and read scopes"
+    exit 1
+  fi
+  echo "Running an exposure scan of ${#sites[@]} site(s)"
+  exposure="${RUNNER_TEMP:-/tmp}/verdyx-exposure.json"
+  rm -f "$exposure"
+  eargs=(exposure --fail-on "$INPUT_FINDINGS_FAIL_ON" --output "$exposure")
+  [ "${INPUT_FINDINGS_ALL:-false}" = "true" ] && eargs+=(--all)
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && eargs+=(--summary "$GITHUB_STEP_SUMMARY")
+  [ -n "$INPUT_TEAM" ] && eargs+=(--team "$INPUT_TEAM")
+
+  set +e
+  node "$CLI" "${eargs[@]}" -- "${sites[@]}"
+  ecode=$?
+  set -e
+
+  if [ -f "$exposure" ]; then
+    node - "$exposure" <<'EOF'
+const fs = require("fs");
+const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const esc = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
+const escMsg = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+let blocking = 0;
+let incomplete = 0;
+for (const s of data.scans) {
+  if (s.incomplete.length) {
+    incomplete++;
+    console.log(`::warning title=${esc(`Verdyx: ${s.rootDomain} not fully checked`)}::${escMsg(`These checks couldn't run, so issues there may be missing: ${s.incomplete.join(", ")}. ${s.findingsUrl}`)}`);
+  }
+  for (const f of s.findings) {
+    if (!s.blocking.includes(f.id)) continue;
+    blocking++;
+    const state = f.firstFoundHere ? "new" : f.status;
+    console.log(`::error title=${esc(`Verdyx: ${f.severity} issue on ${s.rootDomain}`)}::${escMsg(`${f.title} (${state}). ${s.findingsUrl}`)}`);
+  }
+}
+for (const e of data.errors) {
+  console.log(`::warning title=${esc("Verdyx: exposure scan failed")}::${escMsg(`${e.url}: ${e.error}`)}`);
+}
+fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings-blocking=${blocking}\nfindings-incomplete=${incomplete}\nexposure-results=${process.argv[2]}\n`);
+EOF
+  fi
+  # The worse of the two: 2 (something reached a threshold) over 1 (an error).
+  if [ "$ecode" -eq 2 ] || { [ "$ecode" -ne 0 ] && [ "$code" -ne 2 ]; }; then code=$ecode; fi
 fi
 
 exit "$code"

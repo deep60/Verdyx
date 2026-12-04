@@ -2,6 +2,8 @@
 
 Scans build artifacts, downloaded files and URLs with [Verdyx](https://verdyx.dev) and fails the job on a malicious verdict. Each flagged file gets an annotation, and the job summary gets a table with links to the full reports.
 
+It can also run an **exposure scan** of your sites after a deploy, and fail the job when the scan finds a new serious issue (see [Exposure scans](#exposure-scans)).
+
 ```yaml
 - uses: deep60/Verdyx/action@main
   with:
@@ -30,7 +32,10 @@ Without a key, scans are anonymous and more tightly rate limited. The runner nee
 | `api-key` | | From a secret |
 | `fail-on` | `malicious` | Fail when a verdict is at least `malicious`, `suspicious`, or `never` to only report |
 | `timeout` | `300` | Seconds to wait for each scan |
-| `team` | | Save the scans to this team (organization id) |
+| `sites` | | Sites for an exposure scan, one URL per line. Needs `api-key` |
+| `findings-fail-on` | `high` | For `sites`: fail on a new or reopened issue at least `critical`, `high`, `medium`, `low` or `info`, or `never` |
+| `findings-all` | `false` | For `sites`: count every unresolved issue, not only new and reopened ones |
+| `team` | | Save the scans and findings to this team (organization id) |
 | `api-url` | `https://api.verdyx.dev` | |
 
 ## Outputs
@@ -40,6 +45,9 @@ Without a key, scans are anonymous and more tightly rate limited. The runner nee
 | `verdict` | The worst verdict across all targets: `malicious`, `suspicious`, `clean` or `unknown` |
 | `flagged` | How many targets reached `fail-on` |
 | `results` | Path to a JSON file with every result |
+| `findings-blocking` | For `sites`: how many issues reached `findings-fail-on` |
+| `findings-incomplete` | For `sites`: how many scans had a check that couldn't run |
+| `exposure-results` | For `sites`: path to a JSON file with every exposure scan |
 
 ## Examples
 
@@ -77,3 +85,31 @@ jobs:
 ```
 
 Secrets aren't available to pull requests from forks, so those scans run anonymously.
+
+## Exposure scans
+
+After a deploy, check the live site for what changed: subdomain takeovers, keys exposed in its JavaScript, SPF and DMARC gaps, the TLS certificate, published CVEs for the software versions it shows, and, on domains verified in Assets, downloadable `.git` or `.env` files.
+
+```yaml
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./deploy.sh
+      - uses: deep60/Verdyx/action@main
+        with:
+          api-key: ${{ secrets.VERDYX_API_KEY }}
+          sites: https://example.com
+          findings-fail-on: high
+```
+
+- **Only new problems fail the job.** The step fails when the scan finds a new or reopened issue at or above `findings-fail-on`. Issues Verdyx already knew about are listed in the summary but don't fail every build; set `findings-all: true` to fail on any unresolved one.
+- **Each blocking issue gets an annotation**, and the job summary lists every issue with a link to Verdyx, where it has its evidence, fix and retest.
+- **Nothing is read as clean by mistake.** If a check couldn't run (a timeout, say), the step adds a warning naming it and the summary says issues there may be missing.
+- The findings are recorded in Verdyx like any other scan, so alerts, reports and [GitHub issues](../docs/integrations/github.md) pick them up.
+- It needs a personal API key with the `read` and `scan` scopes; team keys can't run exposure scans yet. Use `team` to save the findings to a team you're a member of.
+- Scan only sites you're allowed to test.

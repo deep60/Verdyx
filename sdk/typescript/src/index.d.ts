@@ -127,6 +127,46 @@ export interface SimilarFiles {
   compared: number;
 }
 
+export type Severity = "info" | "low" | "medium" | "high" | "critical";
+
+/** Finding severities, lowest first. */
+export declare const SEVERITIES: readonly Severity[];
+
+export interface ExposureFinding {
+  id: string;
+  title: string;
+  severity: Severity;
+  /** new, confirmed, fixed, resolved, false_positive, accepted_risk or reopened. */
+  status: string;
+  /** This scan found it for the first time. */
+  firstFoundHere: boolean;
+}
+
+/** A findings scan run, as `GET /findings/scans/{id}` returns it. */
+export interface ExposureScan {
+  id: string;
+  rootDomain: string;
+  targetUrl: string;
+  /** "complete", or "incomplete" when a check couldn't run. */
+  status: string;
+  /** The checks that couldn't run; their issues may be missing. */
+  incomplete: string[];
+  findings: ExposureFinding[];
+  /** Where the findings are in the Verdyx console. */
+  findingsUrl: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The findings that should fail a CI job: at or above `failOn` (default
+ * "high"; "never" blocks nothing), new or reopened in this scan, or with
+ * `all`, every unresolved one.
+ */
+export declare function blockingFindings(
+  scan: ExposureScan,
+  options?: { failOn?: Severity | "never"; all?: boolean },
+): ExposureFinding[];
+
 export declare class Verdyx {
   readonly apiUrl: string;
   readonly webUrl: string;
@@ -146,6 +186,9 @@ export declare class Verdyx {
   waitForResult(id: string, options?: WaitOptions): Promise<ScanResult>;
   /** The result of a scan as it stands now. */
   result(id: string, submission?: Record<string, unknown>): Promise<ScanResult>;
+  /** Run a findings scan of a site and return the run with its findings. Needs an API key. */
+  scanExposure(url: string, options?: { teamId?: string }): Promise<ExposureScan>;
+  getExposureScan(id: string): Promise<ExposureScan>;
   /** Submit a file path or http(s) URL, then wait for the verdict. */
   scan(target: string, options?: SubmitOptions & WaitOptions): Promise<ScanResult>;
 }
