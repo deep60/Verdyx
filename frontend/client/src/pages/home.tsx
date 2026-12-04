@@ -83,7 +83,7 @@ function scrollToLocationHash() {
 }
 
 export default function Home() {
-  const { data: liveEngines } = useQuery<ApiEngine[]>({
+  const { data: liveEngines, isError: enginesFailed } = useQuery<ApiEngine[]>({
     queryKey: ["/api/engines"],
   });
   const engines = liveEngines && liveEngines.length > 0 ? liveEngines : null;
@@ -117,7 +117,7 @@ export default function Home() {
                 <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
                 File, link and email threat analysis
               </p>
-              <h1 className="mt-4 font-display text-[2.25rem] font-medium leading-[1.02] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[3.4rem]">
+              <h1 className="mt-4 font-display text-[2.25rem] font-medium leading-[1.02] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[4rem]">
                 A malware verdict you can <span className="mark-highlight">audit</span>, engine by engine.
               </h1>
               <p className="mt-5 max-w-md text-[15px] leading-relaxed text-foreground/80 sm:text-base">
@@ -139,7 +139,19 @@ export default function Home() {
               <dl className="mt-10 grid grid-cols-3 gap-3 border-t border-border pt-5">
                 <div>
                   <dt className="text-xs text-muted-foreground">Voting engines</dt>
-                  <dd className="mt-1 font-mono text-lg tabular-nums">{voting ?? "—"}</dd>
+                  <dd className="mt-1 font-mono text-lg tabular-nums" aria-busy={voting === null && !enginesFailed}>
+                    {voting !== null ? (
+                      voting
+                    ) : enginesFailed ? (
+                      <a href="#capabilities" className="text-base underline underline-offset-4">
+                        See list
+                      </a>
+                    ) : (
+                      <span className="inline-block h-[1lh] w-8 bg-foreground/10 motion-safe:animate-pulse">
+                        <span className="sr-only">Loading</span>
+                      </span>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Site checks</dt>
@@ -165,7 +177,7 @@ export default function Home() {
                 className="border-b border-border px-4 py-5 sm:px-6 sm:[&:nth-child(odd)]:border-r lg:border-b-0 lg:border-r lg:px-8 lg:py-6 lg:last:border-r-0"
               >
                 <div className="font-mono text-xs text-mark-ink">0{step.n}</div>
-                <h2 className="mt-2 text-lg font-medium tracking-[-0.03em]">{step.title}</h2>
+                <h3 className="mt-2 text-lg font-medium tracking-[-0.03em]">{step.title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
               </li>
             ))}
@@ -175,7 +187,7 @@ export default function Home() {
         <section id="capabilities" className="scroll-mt-14 border-b border-border">
           <div className="mx-auto grid max-w-7xl gap-12 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:px-8 lg:py-20">
             <div>
-              <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">File engines</h2>
+              <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">File engines</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
                 Live from the analysis engine. A green dot votes on the verdict; advisory engines are shown but
                 don't count.
@@ -196,7 +208,7 @@ export default function Home() {
                         />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{engine.name}</span>
                         {state && state !== "voting" && (
-                          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
                             {ENGINE_STATE_LABEL[state]}
                           </span>
                         )}
@@ -210,7 +222,7 @@ export default function Home() {
               </ul>
             </div>
             <div>
-              <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">Site inspection</h2>
+              <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">Site inspection</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
                 A URL scan returns infrastructure, mail authentication, and a script-stripped look at the page. Favicons stay on the same host.
               </p>
@@ -235,7 +247,7 @@ export default function Home() {
         <section id="developers" className="scroll-mt-14 border-b border-border" aria-labelledby="dev-heading">
           <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:gap-16 lg:px-8 lg:py-20">
             <div className="lg:col-span-5">
-              <h2 id="dev-heading" className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">
+              <h2 id="dev-heading" className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">
                 Scan from wherever you ship.
               </h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
@@ -276,7 +288,7 @@ export default function Home() {
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-xl">
-                <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">Where a submission goes</h2>
+                <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">Where a submission goes</h2>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                   Gateway, queue, every engine in parallel, then consensus. Engine states are live.
                 </p>
@@ -297,7 +309,7 @@ export default function Home() {
 
         <section className="border-b border-border" aria-labelledby="principles-heading">
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
-            <h2 id="principles-heading" className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">
+            <h2 id="principles-heading" className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">
               What a verdict here means
             </h2>
             <ul className="mt-8 grid border-t border-border sm:grid-cols-2 lg:grid-cols-4">
@@ -318,7 +330,7 @@ export default function Home() {
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
             <div className="flex flex-col gap-6 rounded-lg bg-foreground px-5 py-8 text-background sm:px-8 sm:py-10 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-xl">
-                <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">
+                <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">
                   Open a file or a URL.
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-background/70">

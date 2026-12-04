@@ -109,7 +109,7 @@ export default function Architecture() {
                 <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
                 Architecture · live
               </p>
-              <h1 className="mt-4 font-display text-[2.25rem] font-medium leading-[1.02] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[3.6rem]">
+              <h1 className="mt-4 font-display text-[2.25rem] font-medium leading-[1.02] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[4rem]">
                 Follow one scan through <span className="mark-highlight">every engine</span>.
               </h1>
               <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-foreground/80 sm:text-base">
@@ -124,7 +124,7 @@ export default function Architecture() {
                 { k: "Services", v: "7" },
               ].map((s) => (
                 <div key={s.k} className="bg-card px-4 py-3">
-                  <dt className="text-[11px] text-muted-foreground">{s.k}</dt>
+                  <dt className="text-xs text-muted-foreground">{s.k}</dt>
                   <dd className="mt-1 font-mono text-2xl tabular-nums">{s.v}</dd>
                 </div>
               ))}
@@ -163,7 +163,7 @@ export default function Architecture() {
         <section className="border-b border-border">
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
             <div className="max-w-xl">
-              <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">The services</h2>
+              <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">The services</h2>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Each one is a small Rust binary with its own job. They talk over HTTP and Redis, and share Postgres.
               </p>
@@ -175,7 +175,7 @@ export default function Architecture() {
                     <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-foreground text-background transition-colors group-hover:bg-mark group-hover:text-mark-foreground">
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                       {s.role}
                     </span>
                   </div>
@@ -185,7 +185,7 @@ export default function Architecture() {
                     {s.stack.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
                       >
                         {tag}
                       </span>
@@ -202,7 +202,7 @@ export default function Architecture() {
           <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
             <div className="flex flex-col gap-6 rounded-lg bg-foreground px-5 py-8 text-background sm:px-8 sm:py-10 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-xl">
-                <h2 className="text-2xl font-medium tracking-[-0.03em] sm:text-3xl">Send it a real sample.</h2>
+                <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">Send it a real sample.</h2>
                 <p className="mt-2 text-sm leading-relaxed text-background/70">
                   The console shows every engine's vote for your scan as it lands, with the evidence behind it.
                 </p>

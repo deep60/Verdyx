@@ -816,7 +816,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                   x={CONSENSUS.cx}
                   y={CONSENSUS.cy + 20}
                   textAnchor="middle"
-                  className="fill-muted-foreground font-mono text-[9px]"
+                  className="fill-muted-foreground font-mono text-[10px]"
                 >
                   votes
                 </text>
@@ -882,7 +882,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
               <span className="absolute inset-x-0 top-0 h-0.5 bg-muted" aria-hidden>
                 <span className="block h-full bg-mark" style={{ width: `${p * 100}%` }} />
               </span>
-              <span className="block font-mono text-[10px] text-muted-foreground">0{i + 1}</span>
+              <span className="block font-mono text-[11px] text-muted-foreground">0{i + 1}</span>
               <span
                 className={cn(
                   "block truncate text-xs transition-colors sm:text-[13px]",
@@ -900,12 +900,12 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
       <div className={cn("grid border-t border-border", !compact && "lg:grid-cols-5")}>
         <div className={cn("min-w-0 bg-card/40 p-4 sm:p-5", !compact && "lg:col-span-3")}>
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Service log</p>
-            <p className="font-mono text-[10px] text-muted-foreground">{(Math.min(t, tl.out[1]) / 1000).toFixed(2)}s</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Service log</p>
+            <p className="font-mono text-[11px] text-muted-foreground">{(Math.min(t, tl.out[1]) / 1000).toFixed(2)}s</p>
           </div>
           <ul
             className={cn(
-              "space-y-1.5 font-mono text-[11.5px] leading-snug",
+              "space-y-1.5 font-mono text-xs leading-snug",
               compact ? "min-h-[64px]" : "min-h-[168px]",
             )}
           >
@@ -932,7 +932,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
             className="min-w-0 border-t border-border p-4 sm:p-5 lg:col-span-2 lg:border-l lg:border-t-0"
             aria-live="polite"
           >
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
               {picked ? "Selected" : "Happening now"}
             </p>
             <h3 className="mt-2 text-lg font-medium tracking-tight">{info.title}</h3>

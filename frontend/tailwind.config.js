@@ -84,7 +84,6 @@ module.exports = {
   		fontFamily: {
   			sans: ['Host Grotesk', 'system-ui', 'sans-serif'],
   			display: ['Host Grotesk', 'system-ui', 'sans-serif'],
-  			serif: ['Newsreader', 'Georgia', 'serif'],
   			mono: ['Commit Mono', 'ui-monospace', 'monospace']
   		},
   		keyframes: {

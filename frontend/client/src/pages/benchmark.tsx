@@ -34,7 +34,7 @@ function Stat({ label, value, detail }: { label: string; value: string; detail: 
 function Section({ id, title, intro, children }: { id: string; title: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-14" aria-labelledby={id}>
-      <h2 id={id} className="text-xl font-medium tracking-[-0.02em] text-foreground">
+      <h2 id={id} className="text-2xl font-medium leading-[1.1] tracking-[-0.03em] sm:text-3xl text-foreground">
         {title}
       </h2>
       {intro && <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">{intro}</p>}

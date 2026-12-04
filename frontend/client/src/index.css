@@ -27,7 +27,7 @@
 
 @layer base {
   :root {
-    --background: 45 10% 76%;
+    --background: 45 10% 79%;
     --foreground: 90 5% 8%;
 
     --card: 46 27% 95%;
@@ -36,7 +36,7 @@
     --popover: 46 27% 95%;
     --popover-foreground: 90 5% 8%;
 
-    --surface: 42 12% 81%;
+    --surface: 42 12% 84%;
     --surface-foreground: 90 5% 8%;
 
     --primary: 90 5% 8%;
@@ -46,7 +46,7 @@
     --secondary-foreground: 90 5% 12%;
 
     --muted: 42 10% 70%;
-    --muted-foreground: 40 6% 32%;
+    --muted-foreground: 40 6% 28%;
 
     --accent: 90 5% 16%;
     --accent-foreground: 46 27% 95%;
@@ -93,7 +93,6 @@
 
     --font-sans: "Host Grotesk", system-ui, sans-serif;
     --font-display: "Host Grotesk", system-ui, sans-serif;
-    --font-serif: "Newsreader", Georgia, serif;
     --font-mono: "Commit Mono", ui-monospace, monospace;
 
     --ease-plate: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -212,13 +211,6 @@
 }
 
 @layer utilities {
-  .plate-italic {
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: 0;
-  }
-
   .plate-mark {
     background: hsl(var(--mark));
   }
