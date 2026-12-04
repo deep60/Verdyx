@@ -274,7 +274,8 @@ export default function Benchmark() {
                 <p>
                   <span className="text-foreground">Clean files:</span> {set.clean.toLocaleString("en-US")} files
                   from official releases of Python, Git, PuTTY, Notepad++, Pester, PSScriptAnalyzer, jQuery and
-                  Bootstrap, plus the Linux system programs in the engine's own image.
+                  Bootstrap, 11 open-source Android apps (Bitwarden, Thunderbird, Termux, Orbot and others), plus the
+                  Linux system programs in the engine's own image.
                 </p>
                 <p>
                   <span className="text-foreground">Flagged</span> means a Malicious or Suspicious verdict. Each
@@ -282,8 +283,8 @@ export default function Benchmark() {
                 </p>
                 {set.skipped > 0 && (
                   <p>
-                    {set.skipped} {set.skipped === 1 ? "sample" : "samples"} on the list couldn't be fetched or read
-                    in this run and {set.skipped === 1 ? "isn't" : "aren't"} counted.
+                    {set.skipped} {set.skipped === 1 ? "sample" : "samples"} on the list couldn't be fetched, read
+                    or finished in time in this run and {set.skipped === 1 ? "isn't" : "aren't"} counted.
                   </p>
                 )}
               </div>
