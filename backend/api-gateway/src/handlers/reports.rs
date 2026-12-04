@@ -43,8 +43,10 @@ pub const COVERAGE: &str = "Verdyx checks a domain's subdomains for takeover ris
     (DNS records pointing at unclaimed services), its public JavaScript for exposed keys, and \
     its SPF and DMARC records for email spoofing, and the TLS certificate the site serves \
     (expired, expiring, wrong name or untrusted). On domains verified in Assets it also checks \
-    whether a .git folder or .env file can be downloaded. It doesn't test the application \
-    itself, its servers or its code.";
+    whether a .git folder or .env file can be downloaded. It also looks up published \
+    vulnerabilities (CVEs) for software versions the site shows in its headers, generator tag \
+    and script URLs; these are possible matches on the version alone, never confirmed. It \
+    doesn't test the application itself, its servers or its code.";
 
 /// Statuses that still need work. `fixed` counts: someone says it's fixed,
 /// but no retest has confirmed it.
@@ -188,6 +190,7 @@ fn check_label(c: &str) -> &str {
         "email" => "the email check",
         "files" => "the exposed-files check (verified domains only)",
         "tls" => "the TLS certificate check",
+        "cve" => "the known-vulnerabilities (CVE) check",
         other => other,
     }
 }
@@ -221,6 +224,11 @@ pub fn fix_for(kind: &str, key_kind: Option<&str>) -> String {
             the site is served on, is issued by a public certificate authority, and is served \
             with its intermediate certificates. Automate renewal (for example with ACME) so it \
             can't lapse. Then retest."
+            .into(),
+        ("vulnerable_component", _) => "Check which version is really installed: Linux \
+            distributions often backport fixes without changing the version. If it's affected, \
+            update to a fixed release, starting with anything marked known exploited. Hiding the \
+            version from headers doesn't fix anything, so update first. Then retest."
             .into(),
         _ => "Review the evidence, fix the cause, then retest.".into(),
     }
@@ -428,6 +436,12 @@ pub fn evidence_lines(kind: &str, e: &Value) -> Vec<(&'static str, String)> {
             ("issuer", "Issued by"),
             ("notAfter", "Valid until"),
             ("names", "Names"),
+        ],
+        "vulnerable_component" => &[
+            ("confidence", "Confidence"),
+            ("detail", "What Verdyx saw"),
+            ("seen", "Version seen in"),
+            ("cveList", "Published vulnerabilities"),
         ],
         _ => &[],
     };

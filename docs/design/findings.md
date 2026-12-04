@@ -20,6 +20,7 @@ Only the two recon results that are real, specific security issues:
 | `email_spoofing` | Missing or weak SPF and DMARC records | Low to high by issue; see [coverage.md](coverage.md) |
 | `exposed_file` | A downloadable `.git/HEAD` or `.env`, on verified domains only | Critical for `.env`, high for `.git` |
 | `tls_certificate` | The served certificate is expired, expiring, for the wrong name, untrusted or not yet valid | High, or medium for expiring and not yet valid; see [coverage.md](coverage.md) |
+| `vulnerable_component` | A software version the site shows (headers, generator tag, script URLs) with published CVEs. Only ever a possible match (`version-match` or `banner-match`), never confirmed | The worst CVE rating, capped at medium unless a CVE is known exploited; see [cve-enrichment.md](cve-enrichment.md) |
 
 Other recon output (subdomain lists, archived URLs, endpoints) is
 information, not an issue, and doesn't become a finding.

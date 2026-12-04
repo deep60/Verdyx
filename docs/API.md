@@ -264,7 +264,7 @@ How hunts run:
 
 ## Findings
 
-A finding is a security issue recon found, kept with its evidence and history until a retest shows it's gone. The kinds are `subdomain_takeover`, `exposed_key`, `email_spoofing` (SPF and DMARC gaps) and `exposed_file` (a downloadable `.git` or `.env`, checked only on domains verified in Assets) and `tls_certificate` (the certificate the site serves); see [design/coverage.md](design/coverage.md). A finding belongs to you, or to a team (`teamId`). See [the design](design/findings.md).
+A finding is a security issue recon found, kept with its evidence and history until a retest shows it's gone. The kinds are `subdomain_takeover`, `exposed_key`, `email_spoofing` (SPF and DMARC gaps), `exposed_file` (a downloadable `.git` or `.env`, checked only on domains verified in Assets), `tls_certificate` (the certificate the site serves); see [design/coverage.md](design/coverage.md); and `vulnerable_component` (a software version the site shows with published CVEs, from OSV.dev and NVD with CISA KEV and EPSS; always a possible match with confidence `version-match` or `banner-match`, never confirmed; see [design/cve-enrichment.md](design/cve-enrichment.md)). A scan whose CVE lookups failed lists `cve` in `incomplete`. A finding belongs to you, or to a team (`teamId`). See [the design](design/findings.md).
 
 | Request | What |
 |---|---|

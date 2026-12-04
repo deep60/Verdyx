@@ -10,6 +10,7 @@ import {
   eventLabel,
   groupCount,
   scanSummary,
+  unconfirmedLabel,
   type Finding,
   type FindingStatus,
 } from "@/lib/findings";
@@ -52,6 +53,16 @@ describe("findings", () => {
     expect(canRetest("viewer")).toBe(false);
     expect(actionsFor("resolved", "member").map((a) => a.to)).toEqual(["reopened"]);
     expect(actionsFor("confirmed", "member").map((a) => a.to)).not.toContain("confirmed");
+  });
+
+  it("never shows a version match as confirmed", () => {
+    expect(unconfirmedLabel({ kind: "vulnerable_component", confidence: "version-match" })).toBe(
+      "Unconfirmed: library version match",
+    );
+    expect(unconfirmedLabel({ kind: "vulnerable_component", confidence: "banner-match" })).toBe(
+      "Unconfirmed: server version match",
+    );
+    expect(unconfirmedLabel({ kind: "exposed_file", confidence: "confirmed" })).toBeNull();
   });
 
   it("doesn't call an unfinished scan clean", () => {

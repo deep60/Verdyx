@@ -26,6 +26,7 @@ import {
   groupCount,
   scanSummary,
   severityClass,
+  unconfirmedLabel,
   type Action,
   type Finding,
   type FindingDetail,
@@ -198,6 +199,15 @@ function FindingRow({ f, open, onToggle, onChanged }: { f: Finding; open: boolea
             {f.severity}
           </Badge>
           <span className="text-sm font-medium">{f.title}</span>
+          {unconfirmedLabel(f) && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400"
+              title="Matched on the version only. Verdyx didn't test it, and fixes are often backported without changing the version."
+            >
+              {unconfirmedLabel(f)}
+            </Badge>
+          )}
           {f.verified && (
             <Badge
               variant="outline"
@@ -274,7 +284,9 @@ export function FindingsPanel() {
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Scan a site for subdomain takeover risks, keys exposed in its JavaScript, SPF or DMARC gaps that let
-          others send email as it, and problems with the TLS certificate it serves. On domains you&apos;ve verified in Assets, Verdyx also checks whether a .git folder
+          others send email as it, problems with the TLS certificate it serves, and software versions with
+          published vulnerabilities (possible matches, never confirmed). On domains you&apos;ve verified in Assets,
+          Verdyx also checks whether a .git folder
           or .env file can be downloaded. Each issue is kept here with its evidence until a retest shows it&apos;s
           gone. Only scan sites you&apos;re allowed to test.
         </p>

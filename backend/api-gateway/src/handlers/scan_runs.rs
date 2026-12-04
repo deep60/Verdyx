@@ -62,7 +62,7 @@ pub fn observed(report: &Value) -> Observed {
     if report["subdomains"]["available"] != json!(true) {
         incomplete.push("subdomains");
     }
-    for check in ["javascript", "email", "files", "tls"] {
+    for check in ["javascript", "email", "files", "tls", "cve"] {
         if report[check]["available"] != json!(true) {
             incomplete.push(check);
         }
@@ -114,6 +114,7 @@ fn check_for(fingerprint: &str) -> &'static str {
         Some("email") => "email",
         Some("file") => "files",
         Some("tls") => "tls",
+        Some("cve") => "cve",
         _ => "subdomains",
     }
 }
@@ -156,7 +157,7 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Value {
     } else if !gone_trusted {
         not_compared.push("subdomains no longer seen");
     }
-    for check in ["javascript", "email", "files", "tls"] {
+    for check in ["javascript", "email", "files", "tls", "cve"] {
         if !both_saw(check) {
             not_compared.push(check);
         }
@@ -470,6 +471,7 @@ mod tests {
             "email": { "available": true },
             "files": { "available": false, "skipped": true },
             "tls": { "available": true },
+            "cve": { "available": true },
         });
         let o = observed(&report);
         assert_eq!(o.incomplete, vec!["javascript", "files"]);
@@ -478,7 +480,7 @@ mod tests {
         assert!(!o.subdomains_truncated);
         assert_eq!(
             observed(&json!({})).incomplete,
-            vec!["subdomains", "javascript", "email", "files", "tls"]
+            vec!["subdomains", "javascript", "email", "files", "tls", "cve"]
         );
     }
 
@@ -502,6 +504,20 @@ mod tests {
             c["notSeenFindings"],
             json!(["email:x.com:spf-missing", "file:x.com/.git/HEAD"])
         );
+    }
+
+    #[test]
+    fn cve_findings_are_only_compared_when_both_lookups_finished() {
+        let before = snap(&[], false, &[], &["cve:x.com:jquery@3.4.1"]);
+        // A lookup failed this time: the finding isn't called gone.
+        let after = snap(&["cve"], false, &[], &[]);
+        let c = compare(&before, &after);
+        assert_eq!(c["notSeenFindings"], json!([]));
+        assert_eq!(c["notCompared"], json!(["cve"]));
+        let after = snap(&[], false, &[], &["cve:x.com:jquery@3.7.1"]);
+        let c = compare(&before, &after);
+        assert_eq!(c["newFindings"], json!(["cve:x.com:jquery@3.7.1"]));
+        assert_eq!(c["notSeenFindings"], json!(["cve:x.com:jquery@3.4.1"]));
     }
 
     #[test]
