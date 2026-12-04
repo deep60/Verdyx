@@ -353,6 +353,15 @@ export interface ReportInput {
   analyses: ApiAnalysis[];
 }
 
+/**
+ * Text that is safe inside one Markdown table cell. Backslashes are escaped
+ * first, so input that already ends in `\` can't cancel the pipe escape and
+ * split the row. Line breaks would end the row, so they become spaces.
+ */
+export function tableCell(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, " ");
+}
+
 /** A Markdown report with the same facts as the page. */
 export function markdownReport(r: ReportInput, generatedAt = new Date()): string {
   const v = verdictLabel(r.consensus?.finalVerdict);
@@ -375,10 +384,11 @@ export function markdownReport(r: ReportInput, generatedAt = new Date()): string
     const role = engineRole(a);
     const evidence = engineFacts(a)
       .map((f) => (f.value ? `${f.label}: ${f.href ?? f.value}` : f.label))
-      .join("; ")
-      .replace(/\|/g, "\\|");
+      .join("; ");
     const confidence = typeof a.confidence === "number" ? `${a.confidence}%` : "—";
-    lines.push(`| ${a.engine?.name ?? "Engine"} | ${role.label} | ${confidence} | ${evidence || "—"} |`);
+    lines.push(
+      `| ${tableCell(a.engine?.name ?? "Engine")} | ${role.label} | ${confidence} | ${tableCell(evidence) || "—"} |`,
+    );
   }
   lines.push(
     "",

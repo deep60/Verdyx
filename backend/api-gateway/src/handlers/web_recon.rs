@@ -1570,7 +1570,13 @@ mod tests {
 
     #[test]
     fn exposed_keys_are_found_and_masked() {
-        let js = "var k='AKIAABCDEFGHIJKLMNOP'; var g=\"AIzaSyA1234567890abcdefghijklmnopqrstuv\";";
+        // Fake keys, split so secret scanners don't flag this test.
+        let js = concat!(
+            "var k='AKIA",
+            "ABCDEFGHIJKLMNOP'; ",
+            "var g=\"AIza",
+            "SyA1234567890abcdefghijklmnopqrstuv\";",
+        );
         let keys = keys_in(js, "https://example.com/app.js");
         assert_eq!(keys.len(), 2);
         assert_eq!(keys[0]["kind"], "AWS access key ID");
