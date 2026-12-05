@@ -138,4 +138,20 @@ describe("LiveFlow", () => {
       expect(html).toContain(text);
     }
   });
+
+  it("gives narrow screens a vertical list of every step instead of the wide chart", () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <LiveFlow compact />
+      </QueryClientProvider>,
+    );
+    const list = html.match(/<ol class="px-4[^"]*" aria-label="How a file scan moves through Verdyx">([\s\S]*?)<\/ol>/);
+    expect(list).not.toBeNull();
+    const steps = list![1].match(/aria-pressed=/g) ?? [];
+    expect(steps).toHaveLength(7);
+    for (const engine of SCENARIOS.file.engines) expect(list![1]).toContain(engine.name);
+    // The chart and the stage strip are kept for wide screens only.
+    expect(html).toMatch(/class="relative hidden overflow-x-auto lg:block/);
+    expect(html).toContain('class="hidden grid-cols-5 border-t border-border lg:grid"');
+  });
 });
