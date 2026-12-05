@@ -135,6 +135,8 @@ pub enum PhishingIndicatorType {
     SuspiciousTld,
     IpAddress,
     MismatchedDomain,
+    /// A sign-in page for a brand served from cloud storage or free hosting.
+    HostedPhishingPage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,6 +155,9 @@ pub struct ContentAnalysis {
     pub has_password_field: bool,
     pub external_links_count: usize,
     pub suspicious_scripts: Vec<String>,
+    /// What the page presents itself as and where its forms send data.
+    #[serde(default)]
+    pub signals: super::phishing_pages::PageSignals,
 }
 
 /// URL scanner implementation
@@ -283,6 +288,7 @@ impl Scanner for UrlScanner {
             let category = if matches!(
                 indicator.indicator_type,
                 PhishingIndicatorType::BrandImpersonation
+                    | PhishingIndicatorType::HostedPhishingPage
             ) {
                 FindingCategory::Phishing
             } else {
@@ -292,7 +298,12 @@ impl Scanner for UrlScanner {
             base_result.add_finding(Finding {
                 finding_id: Uuid::new_v4(),
                 category,
-                title: format!("Phishing indicator: {:?}", indicator.indicator_type),
+                title: match indicator.indicator_type {
+                    PhishingIndicatorType::HostedPhishingPage => {
+                        "Sign-in page on shared hosting".to_string()
+                    }
+                    ref other => format!("Phishing indicator: {other:?}"),
+                },
                 description: indicator.description.clone(),
                 severity: indicator.severity.clone(),
                 evidence: vec![url_string.to_string()],
@@ -469,6 +480,22 @@ impl Scanner for UrlScanner {
                     evidence: vec!["Login form present".to_string()],
                     recommendation: Some("Verify domain matches expected service".to_string()),
                 });
+            }
+
+            if content.has_password_field {
+                for (severity, title, description) in
+                    password_page_findings(&url_info.parsed_url.domain, &content.signals)
+                {
+                    base_result.add_finding(Finding {
+                        finding_id: Uuid::new_v4(),
+                        category: FindingCategory::Phishing,
+                        title,
+                        description,
+                        severity,
+                        evidence: vec![url_string.to_string()],
+                        recommendation: Some("Do not enter a password on this page".to_string()),
+                    });
+                }
             }
 
             if !content.suspicious_scripts.is_empty() {
@@ -667,6 +694,16 @@ impl UrlScanner {
         // Only the host is checked: a brand in the path ("github.com/paypal")
         // is ordinary.
         if let Some(indicator) = brand_impersonation(&url_info.parsed_url.domain) {
+            indicators.push(indicator);
+        }
+
+        // A brand's sign-in page served as a file from cloud storage, or from
+        // free hosting: the address belongs to a reputable provider, so the
+        // domain checks above can't see it.
+        if let Some(indicator) = super::phishing_pages::hosted_phishing_page(
+            &url_info.parsed_url.domain,
+            &url_info.parsed_url.path,
+        ) {
             indicators.push(indicator);
         }
 
@@ -918,12 +955,15 @@ impl UrlScanner {
             None
         };
 
+        let signals = super::phishing_pages::page_signals(&html, url.host_str().unwrap_or(""));
+
         Ok(ContentAnalysis {
             title,
             has_login_form,
             has_password_field,
             external_links_count,
             suspicious_scripts,
+            signals,
         })
     }
 
@@ -1113,6 +1153,21 @@ const IMPERSONATED_BRANDS: &[&str] = &[
     "binance",
     "metamask",
     "steam",
+    "xfinity",
+    "comcast",
+    "docusign",
+    "sharepoint",
+    "onedrive",
+    "icloud",
+    "yahoo",
+    "wellsfargo",
+    "bankofamerica",
+    "americanexpress",
+    "verizon",
+    "fedex",
+    "usps",
+    "dhl",
+    "chase",
 ];
 
 /// The label that names the site: "paypal" for www.paypal.com, "amazon" for
@@ -1174,6 +1229,10 @@ const BRAND_OWNED_SITES: &[&str] = &[
     "steamstatic",
     "adobelogin",
     "netflixtechblog",
+    "wellsfargoadvisors",
+    "xfinitymobile",
+    "icloud-content",
+    "comcastbusiness",
 ];
 
 static POPULAR_DOMAINS: std::sync::LazyLock<std::collections::HashSet<&'static str>> =
@@ -1203,7 +1262,7 @@ fn is_popular_site(host: &str) -> bool {
 
 /// Brands that are also everyday words: they count only as a separate word
 /// in the address ("apple-id.com"), not inside another ("rappler.com").
-const WORD_BRANDS: &[&str] = &["apple", "steam"];
+const WORD_BRANDS: &[&str] = &["apple", "steam", "chase", "dhl", "usps", "icloud"];
 
 fn names_brand(host: &str, brand: &str) -> bool {
     if WORD_BRANDS.contains(&brand) {
@@ -1241,6 +1300,50 @@ fn brand_impersonation(host: &str) -> Option<PhishingIndicator> {
             severity: ThreatLevel::High,
         })
     })
+}
+
+/// The first impersonated brand named in free text such as a URL path or a
+/// page title ("SignintoXfinity.html", "Sign in to PayPal"). Everyday-word
+/// brands must stand as their own word; look-alike spellings ("paypa1")
+/// count for the longer brand names.
+pub(crate) fn brand_named_in(text: &str) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let plain = unconfuse(&compact);
+    IMPERSONATED_BRANDS.iter().copied().find(|brand| {
+        if WORD_BRANDS.contains(brand) {
+            names_brand(&lower, brand)
+        } else {
+            compact.contains(brand) || (brand.len() >= 5 && plain.contains(brand))
+        }
+    })
+}
+
+/// Whether `host` is `brand`'s own site, or a big site that legitimately
+/// shows other brands' sign-in (Microsoft's live.com). Shared hosting is
+/// never a brand's own, however popular the provider.
+fn is_brands_own_site(host: &str, brand: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if super::phishing_pages::hosting_kind(&host).is_some() {
+        return false;
+    }
+    let label = site_label(&host);
+    label == brand || BRAND_OWNED_SITES.contains(&label) || is_popular_site(&host)
+}
+
+/// Findings for a fetched page that asks for a password.
+fn password_page_findings(
+    host: &str,
+    signals: &super::phishing_pages::PageSignals,
+) -> Vec<super::phishing_pages::PageFinding> {
+    super::phishing_pages::password_page_findings(
+        signals,
+        super::phishing_pages::hosting_kind(host),
+        |brand| is_brands_own_site(host, brand),
+    )
 }
 
 fn domain_matches(domain: &str, listed: &str) -> bool {
@@ -1509,6 +1612,10 @@ mod tests {
 
     /// The "URL checks" vote for an address, from the address alone (what is
     /// left when the page can't be loaded).
+    pub(super) fn address_vote_for(url: &str) -> crate::models::analysis_result::ThreatVerdict {
+        address_vote(url)
+    }
+
     fn address_vote(url: &str) -> crate::models::analysis_result::ThreatVerdict {
         let scanner = UrlScanner::new(UrlScannerConfig::default()).unwrap();
         let parsed = Url::parse(url).unwrap();
@@ -1545,6 +1652,48 @@ mod tests {
             "https://paypal-login.github.io/",
         ] {
             assert_eq!(address_vote(url), Suspicious, "{url}");
+        }
+    }
+
+    #[test]
+    fn sign_in_pages_stored_on_cloud_storage_are_malicious() {
+        use crate::models::analysis_result::ThreatVerdict::*;
+        for url in [
+            // Reported on 2026-12-05; only VirusTotal caught it before.
+            "https://f005.backblazeb2.com/file/limbyss/SignintoXfinity.html",
+            "https://bucket.s3.amazonaws.com/Office365/login.html",
+            "https://storage.googleapis.com/x/DocuSign-Invoice-Verify.html",
+        ] {
+            assert_eq!(address_vote(url), Malicious, "{url}");
+        }
+    }
+
+    #[test]
+    fn new_brands_are_recognised_without_catching_ordinary_words() {
+        use crate::models::analysis_result::ThreatVerdict::*;
+        for url in [
+            "https://xfinity-account-verify.com/",
+            "https://chase-online-secure.net/login",
+            "https://dhl-parcel-tracking.info/",
+        ] {
+            assert_eq!(address_vote(url), Suspicious, "{url}");
+        }
+        for url in [
+            "https://www.xfinity.com/login",
+            "https://login.xfinity.com/",
+            "https://www.chase.com/personal/online-banking",
+            "https://purchase.example.com/",
+            "https://www.dhl.com/in-en/home/tracking.html",
+            "https://www.wellsfargoadvisors.com/",
+            "https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go",
+            "https://onedrive.live.com/login/",
+            "https://docs.github.com/en/pages",
+            "https://www.multicloud-consulting.example/",
+            "https://portal.forticloud.example/login",
+            "https://example.github.io/blog/",
+        ] {
+            assert_ne!(address_vote(url), Suspicious, "{url}");
+            assert_ne!(address_vote(url), Malicious, "{url}");
         }
     }
 
@@ -1784,6 +1933,7 @@ mod unencrypted_tests {
             has_password_field: password,
             external_links_count: 0,
             suspicious_scripts: vec![],
+            signals: Default::default(),
         })
     }
 
@@ -1809,5 +1959,80 @@ mod unencrypted_tests {
         assert!(unencrypted_finding(&u, &chain, &page(true)).is_none());
         let s = Url::parse("https://example.com").unwrap();
         assert!(unencrypted_finding(&s, &["https://example.com".into()], &page(false)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod corpus_tests {
+    /// Address-only verdicts for a list of URLs, one per line:
+    /// `VERDYX_URL_LIST=urls.txt cargo test -p analysis-engine --lib url_corpus -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn url_corpus() {
+        let Ok(path) = std::env::var("VERDYX_URL_LIST") else {
+            return;
+        };
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut counts = std::collections::BTreeMap::new();
+        let mut hosted = 0;
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if url::Url::parse(line).is_err() {
+                continue;
+            }
+            let verdict = format!("{:?}", super::tests::address_vote_for(line));
+            *counts.entry(verdict.clone()).or_insert(0) += 1;
+            let u = url::Url::parse(line).unwrap();
+            if let Some(i) = super::super::phishing_pages::hosted_phishing_page(
+                u.host_str().unwrap_or(""),
+                u.path(),
+            ) {
+                hosted += 1;
+                if std::env::var("VERDYX_URL_VERBOSE").is_ok() {
+                    println!("{:?} {verdict} {line}", i.severity);
+                }
+            }
+        }
+        println!("verdicts: {counts:?}; storage/free-host rule fired on {hosted}");
+    }
+}
+
+#[cfg(test)]
+mod page_corpus_tests {
+    /// Full content findings, with the real own-site rule, over saved pages.
+    /// `VERDYX_LEGIT_DIR` holds HTML files and an `index.txt` of
+    /// "<file> <host>" lines. Prints every page that would be flagged.
+    #[test]
+    #[ignore]
+    fn legit_page_corpus() {
+        let Ok(dir) = std::env::var("VERDYX_LEGIT_DIR") else {
+            return;
+        };
+        let index = std::fs::read_to_string(format!("{dir}/index.txt")).unwrap();
+        let (mut pages, mut flagged) = (0, 0);
+        for line in index.lines() {
+            let Some((file, host)) = line.split_once(' ') else {
+                continue;
+            };
+            let Ok(bytes) = std::fs::read(format!("{dir}/{file}")) else {
+                continue;
+            };
+            let html = String::from_utf8_lossy(&bytes);
+            pages += 1;
+            let signals = super::super::phishing_pages::page_signals(&html, host);
+            let found = super::password_page_findings(host, &signals);
+            if !found.is_empty() {
+                flagged += 1;
+                println!(
+                    "FLAGGED {file} {host}: {:?}",
+                    found.iter().map(|f| &f.1).collect::<Vec<_>>()
+                );
+            } else {
+                println!(
+                    "ok {file} {host} brand={:?} foreign={:?}",
+                    signals.presents_as, signals.foreign_form_hosts
+                );
+            }
+        }
+        println!("{pages} pages, {flagged} flagged");
     }
 }
