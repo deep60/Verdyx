@@ -120,6 +120,17 @@ const LIVE_DOT: Record<EngineState, string> = {
   advisory: "fill-warning",
   off: "fill-muted-foreground",
 };
+const LIVE_BG: Record<EngineState, string> = {
+  voting: "bg-success",
+  advisory: "bg-warning",
+  off: "bg-muted-foreground",
+};
+const VOTE_BG: Record<Vote, string> = {
+  malicious: "bg-destructive",
+  suspicious: "bg-warning",
+  clean: "bg-success",
+  none: "bg-muted-foreground",
+};
 
 const MODE_ICON: Record<FlowMode, typeof Globe> = { file: FileCode2, url: Globe, email: Mail };
 
@@ -247,6 +258,192 @@ function Node({
       )}
       {children}
     </g>
+  );
+}
+
+// ─── Narrow screens: the same replay as a vertical list ─────────
+
+/** The most engines any example runs, so the list keeps one height as the tour moves on. */
+const MAX_ENGINES = Math.max(...FLOW_MODES.map((m) => SCENARIOS[m].engines.length));
+
+type StepId = "sources" | "gateway" | "submission" | "queue" | "engines" | "consensus" | "outputs";
+
+function MobileFlow({
+  scenario,
+  tl,
+  t,
+  live,
+  current,
+  shown,
+  picked,
+  compact,
+  onSelect,
+}: {
+  scenario: ReturnType<typeof withLiveEngines>;
+  tl: ReturnType<typeof buildTimeline>;
+  t: number;
+  live: ApiEngine[] | undefined;
+  current: string;
+  shown: string;
+  picked: string | null;
+  compact: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const source = SOURCES.find((s) => s.id === scenario.sourceId) ?? SOURCES[0];
+  const result = tally(scenario.engines);
+  const steps: { id: StepId; title: string; sub: string; w: [number, number] }[] = [
+    { id: "sources", title: source.label, sub: `${scenario.target} · ${source.sub}`, w: tl.src },
+    { id: "gateway", title: "API gateway", sub: "auth · rate limit · route", w: [tl.gw[0], tl.gwSub[1]] },
+    { id: "submission", title: "Submission", sub: "SHA-256 · Postgres + object store", w: [tl.sub[0], tl.subOut[1]] },
+    { id: "queue", title: "Redis queue", sub: "the upload returns here", w: tl.queue },
+    { id: "engines", title: "Analysis engines", sub: "every engine, in parallel", w: [tl.queue[1], tl.consensus[0]] },
+    { id: "consensus", title: "Consensus", sub: "majority of engines that voted", w: tl.consensus },
+    { id: "outputs", title: "Delivery", sub: "report · WebSocket · webhooks · exit code", w: tl.out },
+  ];
+
+  return (
+    <ol className="px-4 py-5 sm:px-6" aria-label={`How a ${scenario.label.toLowerCase()} scan moves through Verdyx`}>
+      {steps.map((s, i) => {
+        const state = stateAt(t, s.w);
+        const isNow = current === s.id && !picked;
+        const selected = picked === s.id;
+        const last = i === steps.length - 1;
+        return (
+          <li key={s.id} className="relative grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
+            {/* Rail */}
+            <span className="relative flex justify-center" aria-hidden>
+              <span
+                className={cn(
+                  "relative z-10 mt-[0.95rem] h-2.5 w-2.5 rounded-full border transition-colors duration-300",
+                  state === "active"
+                    ? "border-mark bg-mark shadow-[0_0_0_4px_hsl(var(--mark)/0.18)]"
+                    : state === "done"
+                      ? "border-mark/60 bg-mark/60"
+                      : "border-border bg-background",
+                )}
+              />
+              {!last && (
+                <span className="absolute bottom-0 top-[1.6rem] w-px bg-border">
+                  <span
+                    className="block w-full bg-mark/60"
+                    style={{ height: `${progress(t, [s.w[1], steps[i + 1].w[0] + 1]) * 100}%` }}
+                  />
+                </span>
+              )}
+            </span>
+
+            <div className={cn("min-w-0", !last && "pb-3")}>
+              <button
+                type="button"
+                onClick={() => onSelect(s.id)}
+                aria-pressed={selected}
+                aria-current={current === s.id ? "step" : undefined}
+                className={cn(
+                  "flex min-h-11 w-full items-start justify-between gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-300",
+                  selected
+                    ? "border-foreground/60 bg-card"
+                    : state === "active"
+                      ? "border-mark/70 bg-mark/[0.06]"
+                      : "border-border bg-card/60",
+                )}
+              >
+                <span className="min-w-0">
+                  <span className={cn("block text-sm font-medium", state === "idle" && "text-foreground/70")}>
+                    {s.title}
+                  </span>
+                  <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">{s.sub}</span>
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 pt-0.5 font-mono text-[11px] uppercase tracking-[0.08em]",
+                    state === "active" ? "text-mark" : "text-muted-foreground",
+                  )}
+                >
+                  {isNow && state === "active" ? "Now" : state === "done" ? "Done" : ""}
+                </span>
+              </button>
+
+              {s.id === "engines" && (
+                <ul
+                  className="mt-2 divide-y divide-border rounded-md border border-border"
+                  style={{ minHeight: `calc(${MAX_ENGINES} * 2.3125rem + 2px)` }}
+                >
+                  {scenario.engines.map((e, j) => {
+                    const step = tl.engines[j];
+                    const es = stateAt(t, [step.arrive, step.done]);
+                    const work = es === "active" ? (t - step.arrive) / (step.done - step.arrive) : es === "done" ? 1 : 0;
+                    const liveEngine = findLiveEngine(e.id, live);
+                    return (
+                      <li key={e.id} className="relative flex items-center gap-2.5 px-3 py-2 text-[13px]">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 shrink-0 rounded-full",
+                            liveEngine
+                              ? LIVE_BG[engineState(liveEngine)]
+                              : e.advisory
+                                ? "bg-warning"
+                                : "bg-muted-foreground/60",
+                          )}
+                          aria-hidden
+                        />
+                        <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-[11px] font-semibold tracking-wider",
+                            es === "done"
+                              ? e.advisory
+                                ? "text-muted-foreground"
+                                : VOTE_TEXT[e.vote]
+                              : es === "active"
+                                ? "font-normal text-mark"
+                                : "font-normal text-muted-foreground/70",
+                          )}
+                        >
+                          {es === "done"
+                            ? e.advisory
+                              ? "ADVISORY"
+                              : VOTE_SHORT[e.vote]
+                            : es === "active"
+                              ? `${Math.round(work * 100)}%`
+                              : "queued"}
+                        </span>
+                        <span className="absolute inset-x-0 bottom-0 h-0.5" aria-hidden>
+                          <span
+                            className={cn(
+                              "block h-full",
+                              es === "done"
+                                ? e.advisory
+                                  ? "bg-muted-foreground/30"
+                                  : `${VOTE_BG[e.vote]} opacity-50`
+                                : "bg-mark/80",
+                            )}
+                            style={{ width: `${work * 100}%` }}
+                          />
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {s.id === "consensus" && state === "done" && (
+                <p className="mt-2 animate-fade-in px-1 text-[13px]">
+                  <span className={cn("font-medium", VOTE_TEXT[result.verdict])}>{VOTE_LABEL[result.verdict]}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {result.counted} voted: {result.malicious} malicious, {result.suspicious} suspicious,{" "}
+                    {result.clean} clean
+                  </span>
+                </p>
+              )}
+              {compact && s.id === shown && picked && (
+                <p className="mt-2 px-1 text-[13px] leading-relaxed text-muted-foreground">{INFO[s.id]?.text}</p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -484,10 +681,25 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
 
+      {/* Narrow screens: a vertical list instead of a chart that scrolls sideways */}
+      <div className="bg-[radial-gradient(hsl(var(--foreground)/0.07)_1px,transparent_1px)] [background-size:22px_22px] lg:hidden">
+        <MobileFlow
+          scenario={scenario}
+          tl={tl}
+          t={t}
+          live={live}
+          current={current}
+          shown={shown}
+          picked={picked}
+          compact={compact}
+          onSelect={select}
+        />
+      </div>
+
       {/* Chart */}
       <div
         ref={scrollerRef}
-        className="relative overflow-x-auto bg-[radial-gradient(hsl(var(--foreground)/0.07)_1px,transparent_1px)] [background-size:22px_22px]"
+        className="relative hidden overflow-x-auto lg:block bg-[radial-gradient(hsl(var(--foreground)/0.07)_1px,transparent_1px)] [background-size:22px_22px]"
       >
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -873,7 +1085,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
       </div>
 
       {/* Stage strip */}
-      <ol className="grid grid-cols-5 border-t border-border" aria-label="Stages">
+      <ol className="hidden grid-cols-5 border-t border-border lg:grid" aria-label="Stages">
         {stages.map((s, i) => {
           const p = progress(t, s.w);
           const active = within(t, s.w);
@@ -948,7 +1160,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                   Follow the scan again
                 </button>
               ) : (
-                "Click any box to pin it."
+                "Click or tap any step to pin it."
               )}
             </p>
           </div>
