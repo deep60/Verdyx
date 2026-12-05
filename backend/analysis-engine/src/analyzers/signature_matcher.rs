@@ -125,6 +125,9 @@ impl Default for SignatureMatcherConfig {
 pub struct SignatureMatcher {
     config: SignatureMatcherConfig,
     signatures: Arc<HashMap<SignatureType, Vec<Signature>>>,
+    /// Every string and regex pattern, compiled once when the signatures
+    /// load, keyed by the pattern's text.
+    compiled: Arc<HashMap<String, regex::bytes::Regex>>,
     hash_cache: Arc<tokio::sync::RwLock<HashMap<String, Vec<SignatureMatch>>>>,
 }
 
@@ -144,8 +147,10 @@ impl SignatureMatcher {
             signatures.len()
         );
 
+        let compiled = Self::compile_patterns(&signatures);
         Ok(Self {
             config,
+            compiled: Arc::new(compiled),
             signatures: Arc::new(signatures),
             hash_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
         })
@@ -193,6 +198,37 @@ impl SignatureMatcher {
         Ok(signatures)
     }
 
+    /// Compiles every string and regex pattern once. They run on the raw
+    /// bytes, so nothing has to copy the file into text first, and with
+    /// Unicode off `.` and negated classes also cross the non-text bytes of
+    /// a program, as they did over the old lossily decoded text. A regex
+    /// that does not compile is left out, as it never matched before either.
+    fn compile_patterns(
+        signatures: &HashMap<SignatureType, Vec<Signature>>,
+    ) -> HashMap<String, regex::bytes::Regex> {
+        let mut compiled = HashMap::new();
+        for pattern in signatures.values().flatten().flat_map(|s| &s.patterns) {
+            let source = match pattern.pattern_type {
+                PatternType::String => regex::escape(&pattern.value),
+                PatternType::Regex => pattern.value.clone(),
+                _ => continue,
+            };
+            match regex::bytes::RegexBuilder::new(&source)
+                .unicode(false)
+                .build()
+            {
+                Ok(re) => {
+                    compiled.insert(pattern.value.clone(), re);
+                }
+                Err(e) => warn!(
+                    "Signature pattern {:?} does not compile: {e}",
+                    pattern.value
+                ),
+            }
+        }
+        compiled
+    }
+
     /// Load signatures from a single file
     async fn load_signature_file(path: &Path) -> Result<Vec<Signature>> {
         let content = fs::read_to_string(path).await?;
@@ -238,7 +274,7 @@ impl SignatureMatcher {
 
         // Match file hash signatures
         if let Some(hash_sigs) = self.signatures.get(&SignatureType::FileHash) {
-            matches.extend(self.match_hash_signatures(content, hash_sigs));
+            matches.extend(self.match_hash_signatures(content, &file_hash, hash_sigs));
         }
 
         // Match binary pattern signatures
@@ -281,19 +317,28 @@ impl SignatureMatcher {
     fn match_hash_signatures(
         &self,
         content: &[u8],
+        sha256: &str,
         signatures: &[Signature],
     ) -> Vec<SignatureMatch> {
         let mut matches = Vec::new();
 
-        let sha256 = self.calculate_sha256(content);
-        let md5 = self.calculate_md5(content);
-        let sha1 = self.calculate_sha1(content);
+        // MD5 and SHA-1 only when a signature uses one: each is a full pass
+        // over the file.
+        let wants = |len: usize| {
+            signatures
+                .iter()
+                .flat_map(|s| &s.patterns)
+                .any(|p| p.pattern_type == PatternType::Hash && p.value.len() == len)
+        };
+        let md5 = wants(32).then(|| self.calculate_md5(content));
+        let sha1 = wants(40).then(|| self.calculate_sha1(content));
 
         for sig in signatures {
             for pattern in &sig.patterns {
                 if pattern.pattern_type == PatternType::Hash {
-                    let hash_match =
-                        pattern.value == sha256 || pattern.value == md5 || pattern.value == sha1;
+                    let hash_match = pattern.value == sha256
+                        || md5.as_deref() == Some(pattern.value.as_str())
+                        || sha1.as_deref() == Some(pattern.value.as_str());
 
                     if hash_match {
                         matches.push(SignatureMatch {
@@ -362,7 +407,6 @@ impl SignatureMatcher {
         signatures: &[Signature],
     ) -> Result<Vec<SignatureMatch>> {
         let mut matches = Vec::new();
-        let text = String::from_utf8_lossy(content);
         let html = looks_like_html(content);
 
         for sig in signatures {
@@ -370,22 +414,19 @@ impl SignatureMatcher {
                 continue;
             }
             for pattern in &sig.patterns {
-                match pattern.pattern_type {
-                    PatternType::String => {
-                        if text.contains(&pattern.value) {
-                            matches.push(self.create_match(sig, pattern, None));
-                            break;
-                        }
-                    }
-                    PatternType::Regex => {
-                        if let Ok(re) = regex::Regex::new(&pattern.value) {
-                            if re.is_match(&text) {
-                                matches.push(self.create_match(sig, pattern, None));
-                                break;
-                            }
-                        }
-                    }
-                    _ => {}
+                if !matches!(
+                    pattern.pattern_type,
+                    PatternType::String | PatternType::Regex
+                ) {
+                    continue;
+                }
+                if self
+                    .compiled
+                    .get(&pattern.value)
+                    .is_some_and(|re| re.is_match(content))
+                {
+                    matches.push(self.create_match(sig, pattern, None));
+                    break;
                 }
             }
         }
@@ -497,6 +538,7 @@ impl SignatureMatcher {
     pub async fn reload_signatures(&mut self) -> Result<()> {
         info!("Reloading signatures");
         let signatures = Self::load_signatures(&self.config.signatures_dir).await?;
+        self.compiled = Arc::new(Self::compile_patterns(&signatures));
         self.signatures = Arc::new(signatures);
 
         // Clear cache
@@ -725,5 +767,29 @@ mod tests {
 
         let result = SignatureMatcher::find_pattern(content, &pattern, None);
         assert_eq!(result, Some(0));
+    }
+
+    #[tokio::test]
+    async fn patterns_compile_once_and_match_across_binary_bytes() {
+        let m = shipped_matcher().await;
+        let patterns = m
+            .signatures
+            .values()
+            .flatten()
+            .flat_map(|s| &s.patterns)
+            .filter(|p| matches!(p.pattern_type, PatternType::String | PatternType::Regex))
+            .count();
+        assert!(patterns > 0);
+        assert_eq!(
+            m.compiled.len(),
+            patterns,
+            "every pattern is compiled up front"
+        );
+
+        // Inside a program the two names sit between bytes that are not text.
+        let mut program = b"MZ\x90\0".to_vec();
+        program.extend_from_slice(b"AmsiScanBuffer\0\xff\xfe\x80\x81VirtualProtect\0");
+        let hits = m.match_bytes(&program).await.unwrap();
+        assert!(hits.iter().any(|h| h.signature_id == "SIG-016"), "{hits:?}");
     }
 }
