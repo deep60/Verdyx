@@ -35,7 +35,7 @@ const RETRY_HOURS: i64 = 1;
 // ─── Pure rules ───────────────────────────────────────────────────────────
 
 /// What a run's comparison with the run before is worth alerting on: new
-/// live subdomains, new issues and reopened issues. `None` for a first run
+/// live subdomains, new issues, reopened issues and new third parties. `None` for a first run
 /// (the baseline) or when nothing new turned up. Things that went away are
 /// never alerted on, and "not seen" isn't "fixed".
 pub fn alert_for(changes: &Value, reopened: usize) -> Option<Value> {
@@ -45,12 +45,18 @@ pub fn alert_for(changes: &Value, reopened: usize) -> Option<Value> {
     let list = |key: &str| changes[key].as_array().cloned().unwrap_or_default();
     let new_subdomains = list("newSubdomains");
     let new_findings = list("newFindings");
-    if new_subdomains.is_empty() && new_findings.is_empty() && reopened == 0 {
+    let third_parties = list("newThirdParties");
+    if new_subdomains.is_empty()
+        && new_findings.is_empty()
+        && third_parties.is_empty()
+        && reopened == 0
+    {
         return None;
     }
     Some(json!({
         "newSubdomains": new_subdomains,
         "newFindings": new_findings,
+        "newThirdParties": third_parties,
         "reopened": reopened,
         "notCompared": list("notCompared"),
     }))
@@ -241,11 +247,18 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
     let new_fingerprints = strings(&raw["newFindings"]);
     let items = alerts::items_for_run(pool, due.owner_id, out.scan_id, &new_fingerprints).await?;
     let rules = alerts::rules_for(pool, due.owner_id).await?;
-    let Some((subdomains, items)) =
-        alerts::apply_rules(&rules, strings(&raw["newSubdomains"]), items)
-    else {
+    let third_parties = alerts::third_parties_for(
+        &rules,
+        raw["newThirdParties"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+    );
+    let (subdomains, items) =
+        alerts::apply_rules(&rules, strings(&raw["newSubdomains"]), items).unwrap_or_default();
+    if subdomains.is_empty() && items.is_empty() && third_parties.is_empty() {
         return Ok(());
-    };
+    }
     let not_compared = strings(&raw["notCompared"]);
     let alert_id = alerts::record(
         pool,
@@ -258,6 +271,7 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
             subdomains: subdomains.clone(),
             items: items.clone(),
             not_compared: not_compared.clone(),
+            third_parties: third_parties.clone(),
         },
     )
     .await?;
@@ -272,6 +286,7 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
         subdomains: &subdomains,
         items: &items,
         not_compared: &not_compared,
+        third_parties: &third_parties,
     });
     sqlx::query(shared::webhooks::ENQUEUE_SQL)
         .bind(actor)
@@ -284,7 +299,8 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
         .detail("domain", due.domain.clone())
         .detail("scanId", out.scan_id.to_string())
         .detail("newSubdomains", subdomains.len())
-        .detail("issues", items.len()))
+        .detail("issues", items.len())
+        .detail("newThirdParties", third_parties.len()))
     .record(pool)
     .await;
     Ok(())
@@ -310,6 +326,7 @@ pub struct WebhookAlert<'a> {
     pub subdomains: &'a [String],
     pub items: &'a [alerts::Item],
     pub not_compared: &'a [String],
+    pub third_parties: &'a [Value],
 }
 
 /// The `monitor.changed` event: only what passed the rules.
@@ -334,6 +351,7 @@ pub fn webhook_payload(a: WebhookAlert<'_>) -> Value {
         "findings": a.items,
         "topSeverity": alerts::top_severity(a.items),
         "notCompared": a.not_compared,
+        "newThirdParties": a.third_parties,
         "url": format!("{}/dashboard#alerts", webhook_delivery::web_url()),
     })
 }
@@ -391,6 +409,12 @@ mod tests {
         assert_eq!(a["newSubdomains"], json!(["new.example.com"]));
         assert_eq!(a["notCompared"], json!(["javascript"]));
 
+        let third = json!({
+            "newSubdomains": [], "newFindings": [], "notCompared": [],
+            "newThirdParties": [{"name": "cdn.example.net", "type": "loads_script_from"}],
+        });
+        let a = alert_for(&third, 0).expect("a new third party alerts");
+        assert_eq!(a["newThirdParties"][0]["name"], "cdn.example.net");
         let quiet = json!({ "newSubdomains": [], "newFindings": [], "notCompared": [] });
         let a = alert_for(&quiet, 2).expect("reopened issues alert");
         assert_eq!(a["reopened"], 2);
@@ -434,6 +458,7 @@ mod tests {
             subdomains: &["a.example.com".to_string()],
             items: &items,
             not_compared: &[],
+            third_parties: &[],
         });
         assert_eq!(p["newFindings"], json!(["takeover:a.example.com"]));
         assert_eq!(p["reopened"], 1);

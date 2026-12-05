@@ -30,6 +30,7 @@ import {
   rulesSummary,
   rulesUrl,
   severityClass,
+  THIRD_PARTY_USE,
   type Alert,
   type AlertList,
   type AlertRules,
@@ -103,6 +104,22 @@ function AlertRow({ a, onRead }: { a: Alert; onRead: (id: string) => void }) {
               </ul>
             </div>
           )}
+          {(a.newThirdParties?.length ?? 0) > 0 && (
+            <div data-testid="alert-third-parties">
+              <p className="text-xs font-medium">New third parties</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {a.newThirdParties!.map((t) => (
+                  <li key={`${t.kind}:${t.name}`} className="text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground">{t.label}</span> for {THIRD_PARTY_USE[t.type] ?? "use"}, by{" "}
+                    <span className="font-mono">{t.via}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Something this domain never used before. If you didn&apos;t add it, find out who did.
+              </p>
+            </div>
+          )}
           {a.notCompared.length > 0 && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
               Not compared: {a.notCompared.join(", ")}, because a check didn&apos;t finish. There may be more than this.
@@ -141,7 +158,7 @@ function RulesCard({ scope }: { scope: string }) {
   const draft = edits ?? data.rules;
   const edit = data.canEdit;
   const changed = JSON.stringify(draft) !== JSON.stringify(data.rules);
-  const toggle = (k: "newIssues" | "reopened" | "newSubdomains", label: string) => (
+  const toggle = (k: "newIssues" | "reopened" | "newSubdomains" | "newThirdParties", label: string) => (
     <div className="flex items-center gap-2">
       <Checkbox
         id={`rule-${k}`}
@@ -168,6 +185,7 @@ function RulesCard({ scope }: { scope: string }) {
         {toggle("newIssues", "New issues")}
         {toggle("reopened", "Reopened issues")}
         {toggle("newSubdomains", "New live subdomains")}
+        {toggle("newThirdParties", "New third parties")}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs">Issue severity</span>

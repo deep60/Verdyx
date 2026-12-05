@@ -1018,6 +1018,39 @@ fn keys_in(text: &str, source: &str) -> Vec<Value> {
     out
 }
 
+/// At most this many script hosts are listed per page.
+const MAX_SCRIPT_HOSTS: usize = 50;
+
+/// Every host the page loads scripts from, first or third party, in page
+/// order. Asset relationships record these.
+fn script_hosts(html: &str, page_url: &str) -> Vec<String> {
+    let Ok(base) = url::Url::parse(page_url) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for cap in SCRIPT_SRC.captures_iter(html) {
+        let Some(url) = cap.get(1).and_then(|m| base.join(m.as_str()).ok()) else {
+            continue;
+        };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let Some(host) = url
+            .host_str()
+            .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+        else {
+            continue;
+        };
+        if !out.contains(&host) {
+            out.push(host);
+        }
+        if out.len() >= MAX_SCRIPT_HOSTS {
+            break;
+        }
+    }
+    out
+}
+
 fn first_party_scripts(html: &str, page_url: &str, root: &str) -> Vec<String> {
     let Ok(base) = url::Url::parse(page_url) else {
         return Vec::new();
@@ -1055,6 +1088,7 @@ async fn analyze_javascript(page_url: &str, root: &str) -> Value {
         }
     };
     let scripts = first_party_scripts(&html, &final_url, root);
+    let hosts = script_hosts(&html, &final_url);
     let fetched: Vec<(String, Result<String, String>)> = stream::iter(scripts)
         .map(|src| {
             let client = client.clone();
@@ -1096,6 +1130,7 @@ async fn analyze_javascript(page_url: &str, root: &str) -> Value {
         "available": true,
         "pageUrl": final_url,
         "scripts": scanned,
+        "scriptHosts": hosts,
         "endpointCount": total,
         "endpoints": endpoints.into_iter().take(MAX_ENDPOINTS).collect::<Vec<_>>(),
         "exposedKeys": keys,
@@ -1368,6 +1403,23 @@ pub async fn run_recon(raw_url: &str) -> Result<Value, StatusCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_hosts_lists_each_host_once_in_page_order() {
+        let html = r#"<script src="/app.js"></script>
+            <script src="https://cdn.jsdelivr.net/npm/a@1/a.js"></script>
+            <script src="//www.googletagmanager.com/gtm.js?id=1"></script>
+            <script src="https://CDN.jsdelivr.net/npm/b@1/b.js"></script>
+            <script src="data:text/javascript,1"></script>"#;
+        assert_eq!(
+            script_hosts(html, "https://www.example.com/"),
+            [
+                "www.example.com",
+                "cdn.jsdelivr.net",
+                "www.googletagmanager.com"
+            ]
+        );
+    }
 
     #[test]
     fn registrable_domain_uses_the_public_suffix_list() {

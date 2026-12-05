@@ -109,6 +109,7 @@ pub struct Queued {
     pub team_name: Option<String>,
     pub new_subdomains: Value,
     pub findings: Value,
+    pub new_third_parties: Value,
     pub top_severity: Option<String>,
     pub created_at: DateTime<Utc>,
 }
@@ -117,7 +118,17 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-fn headline(subdomains: usize, items: &[Item]) -> String {
+/// How a new third party is used: hosting, scripts or mail.
+fn third_party_use(kind: &str) -> &'static str {
+    match kind {
+        "hosted_on" => "hosting",
+        "loads_script_from" => "scripts",
+        "sends_mail_via" => "mail",
+        _ => "used",
+    }
+}
+
+fn headline(subdomains: usize, third_parties: usize, items: &[Item]) -> String {
     let fresh = items.iter().filter(|i| i.reason == "new").count();
     let back = items.iter().filter(|i| i.reason == "reopened").count();
     let mut parts = Vec::new();
@@ -132,6 +143,13 @@ fn headline(subdomains: usize, items: &[Item]) -> String {
             subdomains,
             "new live subdomain",
             "new live subdomains",
+        ));
+    }
+    if third_parties > 0 {
+        parts.push(plural(
+            third_parties,
+            "new third party",
+            "new third parties",
         ));
     }
     if parts.is_empty() {
@@ -149,12 +167,17 @@ pub fn compose(alerts: &[Queued], digest: bool, web_url: &str) -> (String, Strin
         ([a], false) => {
             let items: Vec<Item> = serde_json::from_value(a.findings.clone()).unwrap_or_default();
             let subs = a.new_subdomains.as_array().map_or(0, Vec::len);
+            let third = a.new_third_parties.as_array().map_or(0, Vec::len);
             let sev = a
                 .top_severity
                 .as_deref()
                 .map(|s| format!(" ({s})"))
                 .unwrap_or_default();
-            format!("[Verdyx] {}: {}{sev}", a.domain, headline(subs, &items))
+            format!(
+                "[Verdyx] {}: {}{sev}",
+                a.domain,
+                headline(subs, third, &items)
+            )
         }
         _ => format!(
             "[Verdyx] {}{} on {}",
@@ -175,6 +198,7 @@ pub fn compose(alerts: &[Queued], digest: bool, web_url: &str) -> (String, Strin
         items.sort_by_key(|i| std::cmp::Reverse(severity_rank(&i.severity)));
         let subs: Vec<String> =
             serde_json::from_value(a.new_subdomains.clone()).unwrap_or_default();
+        let third: Vec<Value> = a.new_third_parties.as_array().cloned().unwrap_or_default();
         let team = a
             .team_name
             .as_deref()
@@ -183,7 +207,7 @@ pub fn compose(alerts: &[Queued], digest: bool, web_url: &str) -> (String, Strin
         body.push_str(&format!(
             "{}{team}: {}\n",
             a.domain,
-            headline(subs.len(), &items)
+            headline(subs.len(), third.len(), &items)
         ));
         for i in items.iter().take(ITEMS_PER_ALERT) {
             let why = if i.reason == "reopened" {
@@ -203,6 +227,20 @@ pub fn compose(alerts: &[Queued], digest: bool, web_url: &str) -> (String, Strin
             body.push_str(&format!(
                 "  - and {} more subdomains\n",
                 subs.len() - ITEMS_PER_ALERT
+            ));
+        }
+        for t in third.iter().take(ITEMS_PER_ALERT) {
+            let label = t["label"].as_str().unwrap_or_default();
+            let via = t["via"].as_str().unwrap_or_default();
+            let used = third_party_use(t["type"].as_str().unwrap_or_default());
+            body.push_str(&format!(
+                "  - new third party: {label} ({used}, by {via})\n"
+            ));
+        }
+        if third.len() > ITEMS_PER_ALERT {
+            body.push_str(&format!(
+                "  - and {} more third parties\n",
+                third.len() - ITEMS_PER_ALERT
             ));
         }
         body.push('\n');
@@ -326,7 +364,7 @@ pub async fn sendable(pool: &PgPool, user: Uuid) -> Result<Vec<Queued>, sqlx::Er
     .await?;
     sqlx::query_as(
         "SELECT a.id, a.domain, o.name AS team_name, a.new_subdomains, a.findings,
-                a.top_severity, a.created_at
+                a.new_third_parties, a.top_severity, a.created_at
          FROM alert_email_queue q JOIN alerts a ON a.id = q.alert_id
          LEFT JOIN organizations o ON o.id = a.organization_id
          WHERE q.user_id = $1
@@ -545,9 +583,25 @@ mod tests {
             team_name: None,
             new_subdomains: subs,
             findings,
+            new_third_parties: json!([]),
             top_severity: top.map(String::from),
             created_at: at(9, 0),
         }
+    }
+
+    #[test]
+    fn new_third_parties_are_listed() {
+        let mut a = queued("example.com", json!([]), json!([]), None);
+        a.new_third_parties = json!([
+            {"kind": "external_host", "name": "evil.example.net", "label": "evil.example.net",
+             "type": "loads_script_from", "via": "www.example.com"},
+            {"kind": "provider", "name": "heroku", "label": "Heroku",
+             "type": "hosted_on", "via": "old.example.com"},
+        ]);
+        let (subject, body) = compose(&[a], false, "https://verdyx.dev");
+        assert_eq!(subject, "[Verdyx] example.com: 2 new third parties");
+        assert!(body.contains("new third party: evil.example.net (scripts, by www.example.com)"));
+        assert!(body.contains("new third party: Heroku (hosting, by old.example.com)"));
     }
 
     #[test]
