@@ -39,7 +39,13 @@ const alert: Alert = {
   createdAt: "2026-12-01T10:00:00Z",
 };
 
-const defaults: AlertRules = { newSubdomains: true, newIssues: true, reopened: true, minSeverity: "info" };
+const defaults: AlertRules = {
+  newSubdomains: true,
+  newIssues: true,
+  reopened: true,
+  minSeverity: "info",
+  newThirdParties: false,
+};
 
 function render(data: [unknown[], unknown][]) {
   const client = new QueryClient();
@@ -66,6 +72,14 @@ describe("alerts", () => {
   it("says what an alert is about", () => {
     expect(alertHeadline(alert)).toBe("1 new issue, 1 reopened issue, 1 new live subdomain");
     expect(alertHeadline({ newSubdomains: ["a", "b"], findings: [] })).toBe("2 new live subdomains");
+    const third = {
+      kind: "external_host" as const,
+      name: "evil.example.net",
+      label: "evil.example.net",
+      type: "loads_script_from" as const,
+      via: "www.example.com",
+    };
+    expect(alertHeadline({ newSubdomains: [], findings: [], newThirdParties: [third] })).toBe("1 new third party");
     expect(itemName(alert.findings[1])).toBe("Stripe key sk_live_…abcd");
   });
 
@@ -77,8 +91,11 @@ describe("alerts", () => {
     expect(rulesSummary({ ...defaults, newIssues: false, reopened: false, minSeverity: "high" })).toBe(
       "Alerts on new live subdomains.",
     );
-    expect(rulesSummary({ newSubdomains: false, newIssues: false, reopened: false, minSeverity: "info" })).toMatch(
+    expect(rulesSummary({ ...defaults, newSubdomains: false, newIssues: false, reopened: false })).toMatch(
       /Nothing alerts/,
+    );
+    expect(rulesSummary({ ...defaults, newThirdParties: true })).toBe(
+      "Alerts on new issues, reopened issues, new live subdomains, new third parties.",
     );
   });
 

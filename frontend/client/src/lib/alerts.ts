@@ -25,6 +25,21 @@ export interface AlertItem {
   reason: "new" | "reopened";
 }
 
+/** A provider or outside host a domain started using (asset relationships). */
+export interface ThirdParty {
+  kind: "provider" | "external_host";
+  name: string;
+  label: string;
+  type: "hosted_on" | "loads_script_from" | "sends_mail_via";
+  via: string;
+}
+
+export const THIRD_PARTY_USE: Record<ThirdParty["type"], string> = {
+  hosted_on: "hosting",
+  loads_script_from: "scripts",
+  sends_mail_via: "mail",
+};
+
 export interface Alert {
   id: string;
   teamId: string | null;
@@ -35,6 +50,8 @@ export interface Alert {
   newSubdomains: string[];
   findings: AlertItem[];
   notCompared: string[];
+  /** Older alerts don't have it. */
+  newThirdParties?: ThirdParty[];
   topSeverity: Severity | null;
   read: boolean;
   readAt: string | null;
@@ -52,6 +69,7 @@ export interface AlertRules {
   newIssues: boolean;
   reopened: boolean;
   minSeverity: Severity;
+  newThirdParties: boolean;
 }
 
 export interface RulesResponse {
@@ -69,7 +87,7 @@ export const MIN_SEVERITY_LABELS: Record<Severity, string> = {
 };
 
 /** One line saying what an alert is about. */
-export function alertHeadline(a: Pick<Alert, "newSubdomains" | "findings">): string {
+export function alertHeadline(a: Pick<Alert, "newSubdomains" | "findings" | "newThirdParties">): string {
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   const fresh = a.findings.filter((f) => f.reason === "new").length;
   const back = a.findings.filter((f) => f.reason === "reopened").length;
@@ -77,6 +95,8 @@ export function alertHeadline(a: Pick<Alert, "newSubdomains" | "findings">): str
   if (fresh) parts.push(n(fresh, "new issue", "new issues"));
   if (back) parts.push(n(back, "reopened issue", "reopened issues"));
   if (a.newSubdomains.length) parts.push(n(a.newSubdomains.length, "new live subdomain", "new live subdomains"));
+  const third = a.newThirdParties?.length ?? 0;
+  if (third) parts.push(n(third, "new third party", "new third parties"));
   return parts.length ? parts.join(", ") : "Changes found";
 }
 
@@ -104,6 +124,7 @@ export function rulesSummary(r: AlertRules): string {
   if (r.newIssues) kinds.push("new issues");
   if (r.reopened) kinds.push("reopened issues");
   if (r.newSubdomains) kinds.push("new live subdomains");
+  if (r.newThirdParties) kinds.push("new third parties");
   if (kinds.length === 0) return "Nothing alerts: every kind of change is turned off.";
   const issues = r.newIssues || r.reopened;
   const floor = issues && r.minSeverity !== "info" ? ` Issues alert only at ${r.minSeverity} severity or above.` : "";

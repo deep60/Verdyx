@@ -31,6 +31,7 @@ use uuid::Uuid;
 use crate::handlers::cve;
 use crate::handlers::exposure;
 use crate::handlers::organization::member_role;
+use crate::handlers::relationships;
 use crate::handlers::scan_runs;
 use crate::handlers::tls;
 use crate::handlers::web_recon::{self, Recheck};
@@ -647,9 +648,18 @@ pub async fn run_scan(
     scan_runs::finish(pool, scan_id, new, seen_again, reopened)
         .await
         .map_err(ScanError::Db)?;
-    let changes = scan_runs::changes(pool, scan_id)
+    // What the domain is made of, kept as asset relationships.
+    let recorded =
+        relationships::record(pool, owner, team, scan_id, &relationships::extract(&report))
+            .await
+            .map_err(ScanError::Db)?;
+    let mut changes = scan_runs::changes(pool, scan_id)
         .await
         .map_err(ScanError::Db)?;
+    // A first scan has nothing to compare with, so nothing is new.
+    if changes.is_object() {
+        changes["newThirdParties"] = json!(recorded.new_third_parties);
+    }
     Ok(ScanOutcome {
         scan_id,
         root,

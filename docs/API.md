@@ -284,6 +284,7 @@ States: `new`, `confirmed`, `fixed`, `resolved`, `false_positive`, `accepted_ris
 - Each finding has `verified`: true when its owner has verified the domain in [Assets](#assets).
 - Each finding has `firstScanId` and `lastScanId`. `POST /findings/scan` also returns `scanId`, `status` and `changes`.
 - `changes` lists `newSubdomains`, `goneSubdomains`, `newFindings` and `notSeenFindings` (fingerprints), and `notCompared`. A change is only listed when both scans could see it: a check that didn't finish, or a cut-short subdomain list, is never reported as "gone". "Not seen" isn't "fixed" and changes no finding. See [the design](design/scan-history.md).
+- `POST /findings/scan`'s `changes` also has `newThirdParties`: providers and outside hosts this domain never used before (see [Asset map](#asset-map)).
 
 ## Assets
 
@@ -306,6 +307,19 @@ States: `pending`, `verified`, `lapsed`.
 - Verified assets are checked again daily, with the method that verified them. If the proof is gone, or can't be confirmed for 30 days, the asset becomes `lapsed`. Verify it again to restore it.
 - Team viewers can read assets but not add, verify, monitor or remove them.
 
+### Asset map
+
+Every findings scan (by hand, from CI or by monitoring) also records what the domain is made of: entities (`domain`, `host`, `ip`, `provider`, `external_host`, `ca`, `software`), and relationships between them (`has_subdomain`, `resolves_to`, `aliases`, `hosted_on`, `loads_script_from`, `sends_mail_via`, `certificate_from`, `runs`), each with its `confidence`, the `check` that saw it, `evidence`, `firstSeen`, `lastSeen` and `endedAt`. Any domain you've scanned has a map; it doesn't need to be verified. See [the design](design/asset-relationships.md).
+
+| Request | What |
+|---|---|
+| `GET /assets/map?domain=&teamId=` | One root domain's `entities` (hosts carry `openFindings`) and `relationships`: current ones and those ended in the last 30 days. Also `lastScanAt` and `truncated` (over 5,000) |
+| `GET /assets/dependents?entity=&teamId=` | What currently depends on an entity, across all your domains: `entity`, `domains` (how many) and `dependents` (each with `rootDomain`, `type`, `check`, `lastSeen` and its `source` entity) |
+
+- **Nothing ends because a check failed.** A relationship ends only when a complete run of the check that saw it no longer does. A cut-short subdomain list, or a name not resolved this time, ends nothing.
+- Providers are recognized from CNAME targets (`*.cloudfront.net` is AWS CloudFront) and SPF includes (`_spf.google.com` is Google Workspace). Anything else is an `external_host`.
+- With an API key, both need the `read` scope.
+
 ### Monitoring
 
 Each asset has a `monitoring` object: `enabled`, `state` (`off`, `active`,
@@ -320,7 +334,8 @@ person's webhooks, and saves it in the owner's alerts inbox (below). The
 event has `alertId`, `assetId`, `domain`, `teamId`, `scanId`, `status`,
 `newSubdomains`, `newFindings`, `reopened`, `findings` (each issue's `id`,
 `fingerprint`, `title`, `severity` and `reason`), `topSeverity`,
-`notCompared` and `url`. Only what passes the owner's alert rules is
+`notCompared`, `newThirdParties` (each with `kind`, `name`, `label`, `type`
+and `via`, the host or domain that uses it) and `url`. Only what passes the owner's alert rules is
 included, and nothing is sent when nothing passes. Nothing is sent for
 subdomains no longer live or issues not seen. A failed run is retried an hour
 later, up to three times. See [design/monitoring.md](design/monitoring.md).
@@ -336,10 +351,11 @@ inbox). The newest 500 are kept. See [design/alerts.md](design/alerts.md).
 | `POST /alerts/{id}/read` | Mark one read, for everyone on the team |
 | `POST /alerts/read-all` | `{ "teamId" }`: mark all read. Returns `marked` |
 | `GET /alerts/rules?teamId=` | The rules (defaults if never saved), and `canEdit` |
-| `PUT /alerts/rules` | `{ "teamId", "newSubdomains", "newIssues", "reopened", "minSeverity" }`. For a team, owners and admins only |
+| `PUT /alerts/rules` | `{ "teamId", "newSubdomains", "newIssues", "reopened", "minSeverity", "newThirdParties" }`. `newThirdParties` defaults to `true` when left out. For a team, owners and admins only |
 
 `minSeverity` (`info`, `low`, `medium`, `high`, `critical`) applies to issues.
-New subdomains have no severity, so it doesn't filter them.
+New subdomains and new third parties have no severity, so it doesn't filter
+them. Each alert has `newThirdParties`.
 
 ### Alert email
 

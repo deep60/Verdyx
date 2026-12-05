@@ -29,8 +29,10 @@ The most recent 500 alerts per owner are kept.
 
 One set per owner. Without one, the defaults apply: everything alerts.
 
-- **Which changes:** new live subdomains, new issues, reopened issues. Each
-  can be turned off.
+- **Which changes:** new live subdomains, new issues, reopened issues, and
+  new third parties (a provider or outside host the domain never used
+  before; see [asset-relationships.md](asset-relationships.md)). Each can be
+  turned off.
 - **Minimum severity** for issues: `info` (everything), `low`, `medium`,
   `high` or `critical`. New subdomains have no severity, so this doesn't
   apply to them.
@@ -53,7 +55,8 @@ can read the inbox and mark alerts read.
   count.
 - `POST /alerts/{id}/read`; `POST /alerts/read-all` with `{ "teamId" }`.
 - `GET /alerts/rules?teamId=`; `PUT /alerts/rules` with `teamId`,
-  `newSubdomains`, `newIssues`, `reopened`, `minSeverity`.
+  `newSubdomains`, `newIssues`, `reopened`, `minSeverity`,
+  `newThirdParties`.
 
 The `monitor.changed` webhook gains `alertId` and `findings` (the issues with
 their severity). `newFindings` and `reopened` only count what passed the

@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Copy, Globe2, Loader2, Plus, Radar, ShieldCheck, Trash2 } from "lucide-react";
+import { BadgeCheck, Copy, Globe2, Loader2, Network, Plus, Radar, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AssetMap } from "@/components/asset-map";
 import { EmptyState } from "@/components/empty-state";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -66,6 +67,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: () => void }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(a.status !== "verified");
+  const [showMap, setShowMap] = useState(false);
   const failed = (title: string) => (err: unknown) =>
     toast({ title, description: serverMessage(err, "Please try again."), variant: "destructive" });
 
@@ -94,7 +96,7 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
       toast({
         title: m.enabled ? "Monitoring on" : "Monitoring off",
         description: m.enabled
-          ? `${a.domain} will be scanned ${m.intervalHours === 24 ? "daily" : "weekly"}. The first scan is the baseline; after that, new live subdomains, new issues and reopened issues are sent to your webhooks as monitor.changed.`
+          ? `${a.domain} will be scanned ${m.intervalHours === 24 ? "daily" : "weekly"}. The first scan is the baseline; after that, new live subdomains, new issues, reopened issues and new third parties are sent to your webhooks as monitor.changed.`
           : `${a.domain} won't be scanned on a schedule.`,
       });
     },
@@ -113,6 +115,17 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
             {ASSET_STATUS_LABELS[a.status]}
           </Badge>
         </button>
+        <Button
+          size="sm"
+          variant={showMap ? "secondary" : "ghost"}
+          className="h-8"
+          onClick={() => setShowMap(!showMap)}
+          aria-expanded={showMap}
+          data-testid="button-asset-map"
+        >
+          <Network className="mr-1 h-3.5 w-3.5" />
+          Map
+        </Button>
         {canEditAssets(role) && (
           <Button
             size="sm"
@@ -189,6 +202,12 @@ function AssetRow({ a, role, onChanged }: { a: Asset; role: string; onChanged: (
         <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{monitorLine}</p>
       )}
 
+      {showMap && (
+        <div className="mt-3 border-t border-border/50 pt-3">
+          <AssetMap domain={a.domain} teamId={a.teamId} />
+        </div>
+      )}
+
       {open && (
         <div className="mt-3 space-y-3 border-t border-border/50 pt-3" data-testid="asset-instructions">
           <p className="text-xs">
@@ -259,7 +278,8 @@ export function AssetsPanel() {
         <p className="mt-1 text-sm text-muted-foreground">
           The domains you own. Verify each one with a DNS record or a file, so Verdyx knows it&apos;s yours: findings on
           a verified domain are marked as yours, and verified domains can be monitored: scanned daily or weekly, with a
-          webhook alert when a new subdomain or issue turns up.
+          webhook alert when a new subdomain, issue or third party turns up. Map shows what each domain is made of,
+          from its findings scans: hosts, hosting, scripts, mail, certificates and software.
         </p>
       </div>
 

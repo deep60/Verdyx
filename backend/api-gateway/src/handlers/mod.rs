@@ -30,6 +30,7 @@ pub mod oauth;
 pub mod organization;
 pub mod plans;
 pub mod privacy;
+pub mod relationships;
 pub mod reports;
 pub mod reputation;
 pub mod retrohunt;

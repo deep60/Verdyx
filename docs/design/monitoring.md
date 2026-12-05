@@ -69,6 +69,10 @@ monitoring on (subscribed to `monitor.changed` or `*`):
   "newFindings": ["takeover:new.example.com"],
   "reopened": 0,
   "notCompared": [],
+  "newThirdParties": [
+    { "kind": "external_host", "name": "cdn.example.net", "label": "cdn.example.net",
+      "type": "loads_script_from", "via": "www.example.com" }
+  ],
   "url": "https://verdyx.dev/dashboard#findings"
 }
 ```

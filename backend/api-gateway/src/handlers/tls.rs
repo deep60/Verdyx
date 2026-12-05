@@ -45,6 +45,9 @@ const MAX_NAMES: usize = 20;
 pub struct CertInfo {
     pub subject: Option<String>,
     pub issuer: Option<String>,
+    /// The issuer's organization ("Google Trust Services"), where the
+    /// issuer's name ("WE1") is an intermediate's.
+    pub issuer_org: Option<String>,
     /// DNS names from the subject alternative name extension. Browsers
     /// ignore the subject's common name, so only these count.
     pub names: Vec<String>,
@@ -193,6 +196,7 @@ pub fn parse_certificate(der: &[u8]) -> Option<CertInfo> {
     Some(CertInfo {
         subject: label(subject),
         issuer: label(issuer),
+        issuer_org: name_attribute(issuer, OID_ORGANIZATION),
         names,
         not_before,
         not_after,
@@ -460,6 +464,7 @@ pub async fn tls_section(host: &str) -> Value {
         "certificate": {
             "subject": cert.subject,
             "issuer": cert.issuer,
+            "issuerOrganization": cert.issuer_org,
             "names": cert.names.iter().take(MAX_NAMES).collect::<Vec<_>>(),
             "notBefore": cert.not_before.to_rfc3339(),
             "notAfter": cert.not_after.to_rfc3339(),

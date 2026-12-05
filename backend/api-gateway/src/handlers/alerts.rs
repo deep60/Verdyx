@@ -55,6 +55,8 @@ pub struct Rules {
     pub new_issues: bool,
     pub reopened: bool,
     pub min_severity: String,
+    /// A provider or outside host the domain never used before.
+    pub new_third_parties: bool,
 }
 
 impl Default for Rules {
@@ -64,6 +66,7 @@ impl Default for Rules {
             new_issues: true,
             reopened: true,
             min_severity: "info".to_string(),
+            new_third_parties: true,
         }
     }
 }
@@ -108,6 +111,15 @@ pub fn apply_rules(
     }
 }
 
+/// A run's new third parties, if the rules want them.
+pub fn third_parties_for(rules: &Rules, third_parties: Vec<Value>) -> Vec<Value> {
+    if rules.new_third_parties {
+        third_parties
+    } else {
+        Vec::new()
+    }
+}
+
 /// The most severe of the issues, if any.
 pub fn top_severity(items: &[Item]) -> Option<&'static str> {
     items
@@ -119,7 +131,7 @@ pub fn top_severity(items: &[Item]) -> Option<&'static str> {
 
 pub async fn rules_for(pool: &sqlx::PgPool, owner: Uuid) -> Result<Rules, sqlx::Error> {
     let r: Option<Rules> = sqlx::query_as(
-        "SELECT new_subdomains, new_issues, reopened, min_severity
+        "SELECT new_subdomains, new_issues, reopened, min_severity, new_third_parties
          FROM alert_rules WHERE owner_id = $1",
     )
     .bind(owner)
@@ -177,6 +189,8 @@ pub struct NewAlert<'a> {
     pub subdomains: Vec<String>,
     pub items: Vec<Item>,
     pub not_compared: Vec<String>,
+    /// `[{kind, name, label, type, via}]` from asset relationships.
+    pub third_parties: Vec<Value>,
 }
 
 /// Saves an alert and keeps only the newest [`KEEP_ALERTS`] for its owner.
@@ -184,8 +198,9 @@ pub async fn record(pool: &sqlx::PgPool, a: &NewAlert<'_>) -> Result<Uuid, sqlx:
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO alerts (id, owner_id, organization_id, asset_id, scan_id, domain,
-                             new_subdomains, findings, not_compared, top_severity)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                             new_subdomains, findings, not_compared, top_severity,
+                             new_third_parties)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(a.owner)
@@ -197,6 +212,7 @@ pub async fn record(pool: &sqlx::PgPool, a: &NewAlert<'_>) -> Result<Uuid, sqlx:
     .bind(json!(a.items))
     .bind(json!(a.not_compared))
     .bind(top_severity(&a.items))
+    .bind(json!(a.third_parties))
     .execute(pool)
     .await?;
     sqlx::query(
@@ -241,6 +257,7 @@ struct Row {
     new_subdomains: Value,
     findings: Value,
     not_compared: Value,
+    new_third_parties: Value,
     top_severity: Option<String>,
     read_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
@@ -251,7 +268,8 @@ fn row_json(r: &Row) -> Value {
         "id": r.id, "teamId": r.organization_id, "teamName": r.team_name,
         "assetId": r.asset_id, "scanId": r.scan_id, "domain": r.domain,
         "newSubdomains": r.new_subdomains, "findings": r.findings,
-        "notCompared": r.not_compared, "topSeverity": r.top_severity,
+        "notCompared": r.not_compared, "newThirdParties": r.new_third_parties,
+        "topSeverity": r.top_severity,
         "read": r.read_at.is_some(), "readAt": r.read_at, "createdAt": r.created_at,
     })
 }
@@ -273,7 +291,8 @@ pub async fn list(
     let pool = state.db.pool();
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT a.id, a.organization_id, o.name AS team_name, a.asset_id, a.scan_id, a.domain,
-                a.new_subdomains, a.findings, a.not_compared, a.top_severity, a.read_at,
+                a.new_subdomains, a.findings, a.not_compared, a.new_third_parties,
+                a.top_severity, a.read_at,
                 a.created_at
          FROM alerts a LEFT JOIN organizations o ON o.id = a.organization_id
          WHERE a.owner_id = $1 AND (NOT $2 OR a.read_at IS NULL)
@@ -391,6 +410,13 @@ pub struct RulesRequest {
     pub new_issues: bool,
     pub reopened: bool,
     pub min_severity: String,
+    /// Older clients don't send it; they leave it on.
+    #[serde(default = "on")]
+    pub new_third_parties: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 /// `PUT /alerts/rules`
@@ -415,11 +441,12 @@ pub async fn put_rules(
     let pool = state.db.pool();
     sqlx::query(
         "INSERT INTO alert_rules (owner_id, organization_id, new_subdomains, new_issues, reopened,
-                                  min_severity, updated_by, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+                                  min_severity, updated_by, updated_at, new_third_parties)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
          ON CONFLICT (owner_id) DO UPDATE SET
            new_subdomains = EXCLUDED.new_subdomains, new_issues = EXCLUDED.new_issues,
            reopened = EXCLUDED.reopened, min_severity = EXCLUDED.min_severity,
+           new_third_parties = EXCLUDED.new_third_parties,
            updated_by = EXCLUDED.updated_by, updated_at = NOW()",
     )
     .bind(owner)
@@ -429,6 +456,7 @@ pub async fn put_rules(
     .bind(req.reopened)
     .bind(&req.min_severity)
     .bind(claims.sub)
+    .bind(req.new_third_parties)
     .execute(pool)
     .await
     .map_err(db_err)?;
@@ -600,6 +628,17 @@ mod tests {
         .expect("an alert");
         assert_eq!(subs, vec!["new.example.com".to_string()]);
         assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn third_parties_follow_their_rule() {
+        let list = vec![json!({"name": "heroku"})];
+        assert_eq!(third_parties_for(&Rules::default(), list.clone()), list);
+        let off = Rules {
+            new_third_parties: false,
+            ..Rules::default()
+        };
+        assert!(third_parties_for(&off, list).is_empty());
     }
 
     #[test]
@@ -793,6 +832,7 @@ mod tests {
             subdomains: vec!["new.example.com".into()],
             items,
             not_compared: vec![],
+            third_parties: vec![],
         };
         let first = record(&pool, &alert).await.expect("record");
         let top: Option<String> =

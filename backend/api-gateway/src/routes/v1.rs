@@ -427,6 +427,11 @@ fn asset_routes() -> Router<AppState> {
     use crate::handlers::assets as a;
     Router::new()
         .route("/", get(a::list).post(a::create))
+        .route("/map", get(crate::handlers::relationships::map))
+        .route(
+            "/dependents",
+            get(crate::handlers::relationships::dependents),
+        )
         .route("/{id}", delete(a::remove))
         .route("/{id}/verify", post(a::verify))
         .route("/{id}/monitor", put(a::set_monitor))
