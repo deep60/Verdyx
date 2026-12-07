@@ -1,26 +1,26 @@
 {
-  "ranAt": "2026-12-04T07:41:56Z",
-  "revision": "25f262b0579fa513f7ee2f569c127046032c8ad6",
-  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:128a00f81a3fba66fa3fcb6f7a8914437e2b8fe61ea9c95879ac339c3262626b",
+  "ranAt": "2026-12-07T10:08:06Z",
+  "revision": "dd3339facb42cac3927d8bb63e374783cec408ad",
+  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:17ef37e52a276b0e25cf37f24ac7fed40a9ceb3f3c6aeaafe5aa93ffa2458d1a",
   "clamav": true,
   "peModel": true,
   "feeds": false,
-  "seconds": 5608,
+  "seconds": 4016,
   "set": {
     "malicious": 197,
-    "clean": 2057,
+    "clean": 2059,
     "families": 87,
-    "skipped": 2
+    "skipped": 0
   },
   "consensus": {
     "malware": {
       "total": 197,
       "flagged": 168,
-      "malicious": 27,
+      "malicious": 30,
       "noVerdict": 0
     },
     "clean": {
-      "total": 2057,
+      "total": 2059,
       "flagged": 2,
       "malicious": 0,
       "noVerdict": 0
@@ -36,7 +36,7 @@
         "noVerdict": 0
       },
       "clean": {
-        "total": 2057,
+        "total": 2059,
         "flagged": 6,
         "malicious": 0,
         "noVerdict": 0
@@ -46,15 +46,15 @@
       "name": "ClamAV",
       "malware": {
         "total": 197,
-        "flagged": 43,
-        "malicious": 43,
-        "noVerdict": 154
+        "flagged": 45,
+        "malicious": 45,
+        "noVerdict": 152
       },
       "clean": {
-        "total": 2057,
+        "total": 2059,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2057
+        "noVerdict": 2059
       }
     },
     {
@@ -66,7 +66,7 @@
         "noVerdict": 0
       },
       "clean": {
-        "total": 2057,
+        "total": 2059,
         "flagged": 10,
         "malicious": 0,
         "noVerdict": 0
@@ -81,10 +81,10 @@
         "noVerdict": 160
       },
       "clean": {
-        "total": 2057,
+        "total": 2059,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2057
+        "noVerdict": 2059
       }
     },
     {
@@ -96,25 +96,25 @@
         "noVerdict": 191
       },
       "clean": {
-        "total": 2057,
+        "total": 2059,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2057
+        "noVerdict": 2059
       }
     },
     {
       "name": "Verdyx PE Model",
       "malware": {
         "total": 94,
-        "flagged": 76,
-        "malicious": 67,
-        "noVerdict": 5
+        "flagged": 80,
+        "malicious": 71,
+        "noVerdict": 0
       },
       "clean": {
         "total": 229,
         "flagged": 1,
         "malicious": 0,
-        "noVerdict": 3
+        "noVerdict": 1
       }
     },
     {
@@ -141,7 +141,7 @@
         "noVerdict": 0
       },
       "clean": {
-        "total": 9,
+        "total": 11,
         "flagged": 1,
         "malicious": 0,
         "noVerdict": 0
@@ -172,7 +172,7 @@
       "consensus": {
         "total": 9,
         "flagged": 9,
-        "malicious": 6,
+        "malicious": 7,
         "noVerdict": 0
       },
       "engines": {
@@ -497,7 +497,7 @@
       "consensus": {
         "total": 94,
         "flagged": 79,
-        "malicious": 19,
+        "malicious": 21,
         "noVerdict": 0
       },
       "engines": {
@@ -509,9 +509,9 @@
         },
         "ClamAV": {
           "total": 94,
-          "flagged": 26,
-          "malicious": 26,
-          "noVerdict": 68
+          "flagged": 28,
+          "malicious": 28,
+          "noVerdict": 66
         },
         "Verdyx Static Analyzer": {
           "total": 94,
@@ -533,9 +533,9 @@
         },
         "Verdyx PE Model": {
           "total": 94,
-          "flagged": 76,
-          "malicious": 67,
-          "noVerdict": 5
+          "flagged": 80,
+          "malicious": 71,
+          "noVerdict": 0
         },
         "Office Document Analyzer": {
           "total": 0,
@@ -667,7 +667,7 @@
           "total": 184,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 2
+          "noVerdict": 1
         },
         "Office Document Analyzer": {
           "total": 0,
@@ -692,41 +692,41 @@
     {
       "name": "android-apps",
       "consensus": {
-        "total": 9,
+        "total": 11,
         "flagged": 1,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
         "Verdyx Heuristic Engine": {
-          "total": 9,
+          "total": 11,
           "flagged": 1,
           "malicious": 0,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 9,
+          "total": 11,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 9
+          "noVerdict": 11
         },
         "Verdyx Static Analyzer": {
-          "total": 9,
+          "total": 11,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
         "YARA": {
-          "total": 9,
+          "total": 11,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 9
+          "noVerdict": 11
         },
         "Verdyx Signature Matcher": {
-          "total": 9,
+          "total": 11,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 9
+          "noVerdict": 11
         },
         "Verdyx PE Model": {
           "total": 0,
@@ -741,7 +741,7 @@
           "noVerdict": 0
         },
         "Android App Analyzer": {
-          "total": 9,
+          "total": 11,
           "flagged": 1,
           "malicious": 0,
           "noVerdict": 0
@@ -927,7 +927,7 @@
           "total": 7,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 1
+          "noVerdict": 0
         },
         "Office Document Analyzer": {
           "total": 0,
@@ -1276,6 +1276,7 @@
     }
   ],
   "missedFamilies": [
+    "ArcaneStealer (1)",
     "DCAgentRMM (1)",
     "GhostPulse (1)",
     "HijackLoader (1)",
