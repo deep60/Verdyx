@@ -7,7 +7,7 @@ use opentelemetry::{global, trace::TracerProvider as _, KeyValue};
 #[cfg(feature = "otel")]
 use opentelemetry_otlp::WithExportConfig;
 #[cfg(feature = "otel")]
-use opentelemetry_sdk::trace::{self, RandomIdGenerator, Runtime, Sampler};
+use opentelemetry_sdk::trace::{RandomIdGenerator, Sampler, SdkTracerProvider};
 #[cfg(feature = "otel")]
 use opentelemetry_sdk::Resource;
 #[cfg(feature = "otel")]
@@ -55,45 +55,35 @@ impl Default for OtelConfig {
 
 /// Global tracer provider storage
 #[cfg(feature = "otel")]
-static GLOBAL_TRACER_PROVIDER: std::sync::OnceLock<opentelemetry_sdk::trace::TracerProvider> =
-    std::sync::OnceLock::new();
+static GLOBAL_TRACER_PROVIDER: std::sync::OnceLock<SdkTracerProvider> = std::sync::OnceLock::new();
 
 /// Initialize OpenTelemetry tracing
 #[cfg(feature = "otel")]
 pub fn init_otel_tracing(config: OtelConfig) -> ObservabilityResult<()> {
     // Build resource with service info
-    let mut resource_attrs = vec![
-        KeyValue::new("service.name", config.service_name.clone()),
-        KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-    ];
-
-    for (k, v) in config.attributes {
-        resource_attrs.push(KeyValue::new(k, v));
+    let mut resource_attrs = vec![KeyValue::new("service.version", env!("CARGO_PKG_VERSION"))];
+    for (k, v) in &config.attributes {
+        resource_attrs.push(KeyValue::new(k.clone(), v.clone()));
     }
+    let resource = Resource::builder()
+        .with_service_name(config.service_name.clone())
+        .with_attributes(resource_attrs)
+        .build();
 
-    let resource = Resource::new(resource_attrs);
-
-    // Configure OTLP exporter
-    let mut exporter_builder = opentelemetry_otlp::new_exporter()
-        .tonic()
-        .with_endpoint(config.otlp_endpoint);
-
-    if config.tls {
-        // For TLS, you'd configure the tonic transport with TLS config
-        // This is a simplified version - in production you'd load certs
-    }
+    // Configure OTLP exporter. For TLS, configure the tonic transport with a
+    // TLS config; this simplified version doesn't load certificates.
+    let exporter = opentelemetry_otlp::SpanExporter::builder()
+        .with_tonic()
+        .with_endpoint(config.otlp_endpoint.clone())
+        .build()
+        .map_err(|e| ObservabilityError::Tracing(e.to_string()))?;
 
     // Create tracer provider with batch exporter
-    let tracer_provider = opentelemetry_sdk::trace::TracerProvider::builder()
+    let tracer_provider = SdkTracerProvider::builder()
         .with_resource(resource)
         .with_sampler(Sampler::TraceIdRatioBased(config.sample_rate))
         .with_id_generator(RandomIdGenerator::default())
-        .with_batch_exporter(
-            exporter_builder
-                .build()
-                .map_err(|e| ObservabilityError::Tracing(e.to_string()))?,
-            Runtime::TokioCurrentThread,
-        )
+        .with_batch_exporter(exporter)
         .build();
 
     // Store the tracer provider globally for later use
@@ -102,10 +92,6 @@ pub fn init_otel_tracing(config: OtelConfig) -> ObservabilityResult<()> {
         .map_err(|_| {
             ObservabilityError::Tracing("Tracer provider already initialized".to_string())
         })?;
-
-    // Create the OpenTelemetry layer for tracing-subscriber
-    let tracer = tracer_provider.tracer(config.service_name.clone());
-    let otel_layer = OpenTelemetryLayer::new(tracer);
 
     // Set global tracer provider
     global::set_tracer_provider(GLOBAL_TRACER_PROVIDER.get().unwrap().clone());
@@ -186,10 +172,10 @@ pub fn init_combined_subscriber(
 #[cfg(feature = "otel")]
 pub fn shutdown_otel() {
     if let Some(provider) = GLOBAL_TRACER_PROVIDER.get() {
-        // Force flush any pending spans
+        // Flush any pending spans, then stop the exporter.
         let _ = provider.force_flush();
+        let _ = provider.shutdown();
     }
-    global::shutdown_tracer_provider();
     tracing::info!("OpenTelemetry tracer provider shut down");
 }
 
@@ -218,7 +204,6 @@ pub fn extract_trace_context(
     headers: &std::collections::HashMap<String, String>,
 ) -> Option<opentelemetry::Context> {
     use opentelemetry::propagation::Extractor;
-    use opentelemetry::trace::TraceContextExt;
 
     struct HeaderExtractor<'a>(&'a std::collections::HashMap<String, String>);
 
@@ -233,6 +218,7 @@ pub fn extract_trace_context(
     }
 
     let extractor = HeaderExtractor(headers);
-    let propagator = opentelemetry::global::text_map_propagator();
-    Some(propagator.extract(&extractor))
+    Some(opentelemetry::global::get_text_map_propagator(|p| {
+        p.extract(&extractor)
+    }))
 }

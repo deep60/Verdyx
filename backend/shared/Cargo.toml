@@ -73,8 +73,9 @@ similarity = ["dep:tlsh2", "dep:fuzzyhash"]
 # `verdyx_http_requests_total` / `verdyx_http_errors_total` on the
 # `MetricsRegistry` per request. Requires axum 0.7.
 axum-mw = ["dep:axum"]
-# OpenTelemetry distributed tracing
+# OpenTelemetry distributed tracing (its combined subscriber uses logging)
 otel = [
+    "logging",
     "dep:opentelemetry",
     "dep:opentelemetry_sdk",
     "dep:opentelemetry-otlp",

@@ -12,7 +12,10 @@
 
 [advisories]
 ignore = [
-    # RSA Marvin timing side-channel — no fixed upgrade exists (transitive).
+    # RSA Marvin timing side-channel. Fixed in rsa 0.10, but rsa is only in
+    # Cargo.lock, through sqlx 0.8's MySQL driver, which no service builds
+    # (Verdyx uses Postgres only; `cargo tree -i rsa --all-features` is empty).
+    # sqlx 0.8 pins rsa 0.9, so it leaves the lockfile with the move to sqlx 0.9.
     "RUSTSEC-2023-0071",
 
     # sqlx binary-protocol cast issue — fix is sqlx 0.8, a breaking bump from the
