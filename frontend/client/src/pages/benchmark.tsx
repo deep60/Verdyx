@@ -100,7 +100,7 @@ export default function Benchmark() {
       <SEO
         title="Detection benchmark"
         description={`How often Verdyx flags known malware and wrongly flags clean software, measured on ${set.malicious} malware samples and ${set.clean.toLocaleString("en-US")} clean files.`}
-        url="https://verdyx.dev/benchmark"
+        path="/benchmark"
       />
       <Navigation />
 

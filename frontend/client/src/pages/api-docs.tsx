@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Copy, Globe, KeyRound, Play, Terminal } from "luci
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import { SEO } from "@/components/seo";
+import { API_META } from "@/lib/page-meta";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -292,10 +293,7 @@ export default function ApiDocs() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <SEO
-        title="API, CLI and SDKs — Verdyx"
-        description="Scan files and links from your terminal, your code, your CI or your AI assistant. A CLI, Python and JavaScript SDKs, a GitHub Action and a REST API."
-      />
+      <SEO title={API_META.title} description={API_META.description} path={API_META.path} />
       <Navigation />
 
       <main id="main-content" tabIndex={-1} className="relative z-10 flex-1 pb-20 pt-10 sm:pt-14">

@@ -5,6 +5,8 @@ Disallow: /api/
 Disallow: /dashboard
 Disallow: /profile
 Disallow: /teams
+Disallow: /admin
+Disallow: /analysis/
 Disallow: /marketplace
 Disallow: /reset-password
 Disallow: /forgot-password

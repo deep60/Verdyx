@@ -4,6 +4,7 @@ import { ArrowRight, Boxes, Database, Gauge, Layers, Network, Radio, ShieldCheck
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import { SEO } from "@/components/seo";
+import { ARCHITECTURE_META } from "@/lib/page-meta";
 import { Button } from "@/components/ui/button";
 import { LiveFlow } from "@/components/diagrams/live-flow";
 import type { ApiEngine } from "@/lib/api-types";
@@ -94,10 +95,7 @@ export default function Architecture() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <SEO
-        title="Architecture — Verdyx"
-        description="Watch a scan move through Verdyx: API gateway, queue, every engine in parallel, then a consensus verdict, with engine states live."
-      />
+      <SEO title={ARCHITECTURE_META.title} description={ARCHITECTURE_META.description} path={ARCHITECTURE_META.path} />
       <Navigation />
 
       <main id="main-content" tabIndex={-1} className="flex-1">

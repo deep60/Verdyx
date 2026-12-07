@@ -57,3 +57,34 @@ describe("static SEO files", () => {
     }
   });
 });
+
+describe("site security files", () => {
+  it("sends HSTS on every page", () => {
+    const headers = read("client/public/_headers");
+    expect(headers).toMatch(/^\/\*$/m);
+    expect(headers).toMatch(/^\s+Strict-Transport-Security: max-age=(\d+); includeSubDomains$/m);
+    const maxAge = Number(headers.match(/max-age=(\d+)/)![1]);
+    expect(maxAge).toBeGreaterThanOrEqual(31536000);
+  });
+
+  it("publishes a security.txt that hasn't expired", () => {
+    const txt = read("client/public/.well-known/security.txt");
+    expect(txt).toMatch(/^Contact: https:\/\//m);
+    expect(txt).toMatch(/^Canonical: https:\/\/verdyx\.dev\/\.well-known\/security\.txt$/m);
+    const expires = new Date(txt.match(/^Expires: (\S+)$/m)![1]);
+    // RFC 9116: Expires must be in the future, and less than a year out is recommended.
+    expect(expires.getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
+describe("prerendered marketing pages", () => {
+  it("every public page with shared metadata is in the sitemap", async () => {
+    const meta = await import("@/lib/page-meta");
+    const sitemap = read("client/public/sitemap.xml");
+    for (const page of Object.values(meta)) {
+      if (typeof page === "object" && page && "path" in page) {
+        expect(sitemap).toContain(`<loc>https://verdyx.dev${page.path}</loc>`);
+      }
+    }
+  });
+});
