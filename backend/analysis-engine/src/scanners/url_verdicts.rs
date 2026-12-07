@@ -248,7 +248,8 @@ fn unavailable(name: &str, error: &str, duration_ms: u64) -> DetectionResult {
 }
 
 /// VirusTotal's vendors vote together. One vendor alone is often a false
-/// positive, so it only makes the URL suspicious; three or more decide it.
+/// positive, so it is shown as advisory evidence and doesn't vote; two make
+/// the URL suspicious (or malicious, if both say so); three or more decide it.
 /// "Harmless" from vendors that actually rated the URL counts as a clean vote;
 /// "undetected" alone is no opinion.
 pub(crate) fn virustotal_detection(vt: &VirusTotalUrl, duration_ms: u64) -> DetectionResult {
@@ -279,10 +280,14 @@ pub(crate) fn virustotal_detection(vt: &VirusTotalUrl, duration_ms: u64) -> Dete
             reference,
         ),
     };
-    let (verdict, confidence, severity, authoritative) = match (malicious, suspicious) {
+    let flagged = malicious + suspicious;
+    let lone_vendor = flagged == 1;
+    let (verdict, confidence, severity, authoritative) = match (malicious, flagged) {
         (3.., _) => (ThreatVerdict::Malicious, 0.9, SeverityLevel::Critical, true),
         (2, _) => (ThreatVerdict::Malicious, 0.7, SeverityLevel::High, false),
-        (1, _) | (0, 2..) => (ThreatVerdict::Suspicious, 0.5, SeverityLevel::Medium, false),
+        (_, 2..) => (ThreatVerdict::Suspicious, 0.5, SeverityLevel::Medium, false),
+        // Shown with the vendor's label below, but not counted.
+        (_, 1) => (ThreatVerdict::Unknown, 0.0, SeverityLevel::Low, false),
         _ if harmless > 0 => (ThreatVerdict::Benign, 0.5, SeverityLevel::Info, false),
         _ => {
             return no_record(
@@ -315,6 +320,26 @@ pub(crate) fn virustotal_detection(vt: &VirusTotalUrl, duration_ms: u64) -> Dete
     }
     if authoritative {
         metadata.insert(AUTHORITATIVE_KEY.to_string(), Value::Bool(true));
+    }
+    if lone_vendor {
+        let who = flagged_by
+            .first()
+            .map(|(vendor, label)| format!("{vendor} ({label})"))
+            .unwrap_or_else(|| "one vendor".to_string());
+        metadata.insert(
+            "advisory_verdict".to_string(),
+            json!(if malicious == 1 {
+                "malicious"
+            } else {
+                "suspicious"
+            }),
+        );
+        metadata.insert(
+            "reason".to_string(),
+            json!(format!(
+                "Only {who} flagged this URL on VirusTotal. One vendor alone is often wrong, so it doesn't vote; two or more would."
+            )),
+        );
     }
     detection(
         VIRUSTOTAL,
@@ -827,7 +852,11 @@ mod tests {
         assert!(!d.metadata.contains_key(AUTHORITATIVE_KEY));
 
         assert_eq!(
-            virustotal_detection(&vt(1, 0, 60), 1).verdict,
+            virustotal_detection(&vt(1, 1, 60), 1).verdict,
+            ThreatVerdict::Suspicious
+        );
+        assert_eq!(
+            virustotal_detection(&vt(0, 2, 60), 1).verdict,
             ThreatVerdict::Suspicious
         );
         assert_eq!(
@@ -844,6 +873,29 @@ mod tests {
             err.error_message.as_deref(),
             Some("VirusTotal lookup failed: rate limit")
         );
+    }
+
+    #[test]
+    fn one_virustotal_vendor_is_shown_but_does_not_vote() {
+        use crate::models::analysis_result::NonVoteKind;
+        let mut lone = vt(1, 0, 60);
+        if let VirusTotalUrl::Analysed { flagged_by, .. } = &mut lone {
+            flagged_by.push(("Gridinsoft".into(), "suspicious".into()));
+        }
+        let d = virustotal_detection(&lone, 1);
+        assert_eq!(d.verdict, ThreatVerdict::Unknown);
+        let (kind, reason) = d.non_vote().expect("advisory, not a vote");
+        assert_eq!(kind, NonVoteKind::Advisory);
+        assert!(reason.contains("Gridinsoft (suspicious)"), "{reason}");
+        // The vendor and counts stay in the evidence.
+        assert_eq!(d.metadata["malicious"], json!(1));
+        assert_eq!(d.metadata["flagged_by"][0]["vendor"], json!("Gridinsoft"));
+        assert_eq!(d.metadata["advisory_verdict"], json!("malicious"));
+
+        // A single "suspicious" is advisory too, not a clean vote.
+        let d = virustotal_detection(&vt(0, 1, 60), 1);
+        assert_eq!(d.non_vote().map(|(k, _)| k), Some(NonVoteKind::Advisory));
+        assert_eq!(d.metadata["advisory_verdict"], json!("suspicious"));
     }
 
     #[test]
