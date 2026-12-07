@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowLeftRight, BarChart3, Bell, Binary, FileText, Globe, Globe2, LayoutGrid, ListChecks } from "lucide-react";
@@ -26,22 +26,35 @@ import type { ApiEngine, ApiStats, ApiSubmission } from "@/lib/api-types";
 import { latestCatch, scanCounts } from "@/lib/profile";
 import { DASHBOARD_REFRESH_MS, type DashboardTab, greeting, toDashboardTab } from "@/lib/dashboard";
 
-const TABS: { value: DashboardTab; label: string; icon: typeof Globe }[] = [
-  { value: "overview", label: "Overview", icon: LayoutGrid },
-  { value: "recon", label: "Website recon", icon: Globe },
-  { value: "findings", label: "Findings", icon: ListChecks },
-  { value: "assets", label: "Assets", icon: Globe2 },
-  { value: "alerts", label: "Alerts", icon: Bell },
-  { value: "reports", label: "Reports", icon: FileText },
-  { value: "yara", label: "YARA studio", icon: Binary },
-  { value: "compare", label: "Compare scans", icon: ArrowLeftRight },
-  { value: "analytics", label: "Analytics", icon: BarChart3 },
+type TabDef = { value: DashboardTab; label: string; icon: typeof Globe };
+
+/**
+ * Nine tabs read as nine equals. Grouped by what you are doing: start here,
+ * watch what you own, dig into a scan, then write it up. A thin rule marks
+ * each group; the tab names and addresses (#findings, #yara…) are unchanged.
+ */
+const TAB_GROUPS: TabDef[][] = [
+  [{ value: "overview", label: "Overview", icon: LayoutGrid }],
+  [
+    { value: "recon", label: "Website recon", icon: Globe },
+    { value: "findings", label: "Findings", icon: ListChecks },
+    { value: "assets", label: "Assets", icon: Globe2 },
+    { value: "alerts", label: "Alerts", icon: Bell },
+  ],
+  [
+    { value: "compare", label: "Compare scans", icon: ArrowLeftRight },
+    { value: "yara", label: "YARA studio", icon: Binary },
+  ],
+  [
+    { value: "reports", label: "Reports", icon: FileText },
+    { value: "analytics", label: "Analytics", icon: BarChart3 },
+  ],
 ];
 
 /** Cards rise in one after another; reduced-motion users get them at once (global CSS). */
-function Rise({ i, children }: { i: number; children: React.ReactNode }) {
+function Rise({ i, className, children }: { i: number; className?: string; children: React.ReactNode }) {
   return (
-    <div className="animate-fade-up" style={{ animationDelay: `${80 + i * 70}ms` }}>
+    <div className={cn("animate-fade-up", className)} style={{ animationDelay: `${80 + i * 70}ms` }}>
       {children}
     </div>
   );
@@ -62,6 +75,12 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
   const [tab, setTabState] = useState<DashboardTab>(initialTab);
+
+  const activeTabRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    activeTabRef.current?.scrollIntoView({ inline: "center", block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [tab]);
 
   const setTab = (next: DashboardTab) => {
     setTabState(next);
@@ -133,7 +152,7 @@ export default function Dashboard() {
           <header className="flex animate-fade-up flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Console</p>
-              <h1 className="mt-2 truncate font-display text-3xl font-medium leading-[1.05] tracking-[-0.04em] sm:text-[2.75rem]">
+              <h1 className="mt-2 truncate font-display text-3xl font-medium leading-[1.05] tracking-[-0.04em] sm:text-[2.25rem]">
                 {greeting()}
                 {name && <span className="text-muted-foreground">, {name}</span>}
               </h1>
@@ -141,39 +160,55 @@ export default function Dashboard() {
             <SystemStatus engines={engines} enginesLoading={enginesQuery.isLoading} live={isConnected} />
           </header>
 
-          {/* Tabs */}
-          <nav
-            className="-mx-4 flex gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
-            role="tablist"
-            aria-label="Console sections"
-          >
-            {TABS.map(({ value, label, icon: Icon }) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                onClick={() => setTab(value)}
-                data-testid={`dashboard-tab-${value}`}
-                className={cn(
-                  "relative inline-flex shrink-0 items-center gap-2 px-3 py-2.5 text-sm transition-colors duration-200",
-                  "after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:origin-center after:rounded-full after:bg-mark after:transition-transform after:duration-300 after:ease-expo-out",
-                  tab === value
-                    ? "text-foreground after:scale-x-100"
-                    : "text-muted-foreground after:scale-x-0 hover:text-foreground",
-                )}
-              >
-                <Icon className="h-4 w-4" aria-hidden />
-                {label}
-              </button>
-            ))}
-          </nav>
+          {/* Tabs. The fade on the right says there is more when the bar scrolls. */}
+          <div className="relative">
+            <nav
+              className="-mx-4 flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
+              role="tablist"
+              aria-label="Console sections"
+            >
+              {TAB_GROUPS.map((group, g) => (
+                <div key={group[0].value} className="contents">
+                  {g > 0 && <span className="mx-1.5 h-4 w-px shrink-0 bg-border" aria-hidden />}
+                  {group.map(({ value, label, icon: Icon }) => (
+                    <button
+                      key={value}
+                      ref={tab === value ? activeTabRef : undefined}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === value}
+                      onClick={() => setTab(value)}
+                      data-testid={`dashboard-tab-${value}`}
+                      className={cn(
+                        "relative inline-flex shrink-0 items-center gap-2 px-3 py-2.5 text-sm transition-colors duration-200",
+                        "after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:origin-center after:rounded-full after:bg-mark after:transition-transform after:duration-300 after:ease-expo-out",
+                        tab === value
+                          ? "text-foreground after:scale-x-100"
+                          : "text-muted-foreground after:scale-x-0 hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+            <span
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent xl:hidden"
+              aria-hidden
+            />
+          </div>
 
           {tab === "overview" && (
             <div className="grid items-start gap-6 lg:grid-cols-12" data-testid="dashboard-overview">
-              {/* Each column stacks on its own, so a tall card never leaves a hole beside it. */}
-              <div className="space-y-6 lg:col-span-7">
-                <Rise i={0}>
+              {/*
+                Wide screens: two columns that stack on their own, so a tall card never leaves a hole beside it.
+                Phones: the columns dissolve into one list, ordered by what you need first
+                (scan, your numbers, latest catch, recent scans), not by which column a card lives in.
+              */}
+              <div className="max-lg:contents lg:col-span-7 lg:space-y-6">
+                <Rise i={0} className="max-lg:order-1">
                   <Card className="p-5 sm:p-6">
                     <div className="mb-5">
                       <h2 className="text-lg font-medium tracking-tight">New scan</h2>
@@ -184,7 +219,7 @@ export default function Dashboard() {
                     <FileSubmissionForm />
                   </Card>
                 </Rise>
-                <Rise i={2}>
+                <Rise i={2} className="max-lg:order-4">
                   {submissionsQuery.isError ? (
                     <Card className="p-5">
                       <ErrorState
@@ -203,17 +238,17 @@ export default function Dashboard() {
                   )}
                 </Rise>
               </div>
-              <div className="space-y-6 lg:col-span-5">
-                <Rise i={1}>
-                  <KpiStrip counts={counts} loading={submissionsQuery.isLoading} stats={statsQuery.data} />
+              <div className="max-lg:contents lg:col-span-5 lg:space-y-6">
+                <Rise i={1} className="max-lg:order-2">
+                  <KpiStrip counts={counts} loading={submissionsQuery.isLoading} />
                 </Rise>
-                <Rise i={2}>
+                <Rise i={2} className="max-lg:order-3">
                   <LatestCatch scan={catchScan} />
                 </Rise>
-                <Rise i={3}>
+                <Rise i={3} className="max-lg:order-5">
                   <EngineHealth engines={engines} loading={enginesQuery.isLoading} error={enginesQuery.isError} />
                 </Rise>
-                <Rise i={4}>
+                <Rise i={4} className="max-lg:order-6">
                   <VerdictMixCard
                     stats={statsQuery.data}
                     loading={statsQuery.isLoading}

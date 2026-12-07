@@ -85,6 +85,7 @@ function Tile({
   sub,
   tone,
   loading,
+  live,
 }: {
   label: string;
   value: string | number;
@@ -92,10 +93,15 @@ function Tile({
   sub: string;
   tone?: "threat";
   loading?: boolean;
+  /** Something is happening right now: show the live dot. */
+  live?: boolean;
 }) {
   return (
     <div className="flex min-w-0 flex-col justify-between gap-3 bg-card p-4 transition-colors duration-300 hover:bg-muted/20 sm:p-5">
-      <Eyebrow>{label}</Eyebrow>
+      <div className="flex items-center gap-2">
+        <Eyebrow>{label}</Eyebrow>
+        {live && <span className="h-1.5 w-1.5 rounded-full bg-mark motion-safe:animate-pulse" aria-hidden />}
+      </div>
       {loading ? (
         <Skeleton className="h-8 w-16" />
       ) : (
@@ -113,15 +119,8 @@ function Tile({
   );
 }
 
-export function KpiStrip({
-  counts,
-  loading,
-  stats,
-}: {
-  counts: ScanCounts;
-  loading: boolean;
-  stats: ApiStats | undefined;
-}) {
+/** The signed-in analyst's own numbers. Platform-wide ones live in "Across Verdyx". */
+export function KpiStrip({ counts, loading }: { counts: ScanCounts; loading: boolean }) {
   const threats = counts.malicious + counts.suspicious;
   const rate = counts.total > 0 ? Math.round((threats / counts.total) * 100) : null;
   return (
@@ -142,10 +141,11 @@ export function KpiStrip({
         loading={loading}
       />
       <Tile
-        label="Time to verdict"
-        value={stats?.avgResponseTime ?? "—"}
-        sub="Average across Verdyx"
-        loading={!stats && loading}
+        label="Running now"
+        value={counts.running}
+        sub={counts.running > 0 ? "Results appear here as they finish" : "Nothing in progress"}
+        loading={loading}
+        live={counts.running > 0}
       />
     </Card>
   );
@@ -248,7 +248,9 @@ export function VerdictMixCard({
           <h2 className="text-sm font-medium">Across Verdyx</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {mix
-              ? `${mix.total.toLocaleString()} verdicts from every analyst`
+              ? `${mix.total.toLocaleString()} verdicts from every analyst${
+                  stats?.avgResponseTime ? ` · ${stats.avgResponseTime} to a verdict, on average` : ""
+                }`
               : loading
                 ? "Loading…"
                 : "No verdicts yet"}

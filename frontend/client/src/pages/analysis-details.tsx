@@ -15,6 +15,7 @@ import { WebsiteIntelligencePanel } from "@/components/website-intelligence-pane
 import { EmailForensicsPanel } from "@/components/email-forensics-panel";
 import { OfficeForensicsPanel, hasOfficeAnalysis } from "@/components/office-forensics-panel";
 import { ApkForensicsPanel, hasApkAnalysis } from "@/components/apk-forensics-panel";
+import { ApkAuditCard } from "@/components/apk-audit-card";
 import { PdfForensicsPanel, hasPdfAnalysis } from "@/components/pdf-forensics-panel";
 import { AttackMatrix } from "@/components/attack-matrix";
 import { IocGraph } from "@/components/ioc-graph";
@@ -426,6 +427,9 @@ export default function AnalysisDetails() {
             </section>
           )
         )}
+
+        {/* Security audit: how an Android app is built. Apart from the verdict, which it never changes. */}
+        {isApkTarget && !inProgress && currentStatus !== "failed" && <ApkAuditCard analyses={analyses} />}
 
         {/* Engines */}
         <section className="mb-10" aria-labelledby="engines-heading">

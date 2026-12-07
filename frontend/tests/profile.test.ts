@@ -44,7 +44,15 @@ describe("analyst profile", () => {
       ],
       NOW,
     );
-    expect(c).toEqual({ total: 3, malicious: 1, suspicious: 1, clean: 1, thisWeek: 2 });
+    expect(c).toEqual({ total: 3, malicious: 1, suspicious: 1, clean: 1, running: 0, thisWeek: 2 });
+  });
+
+  it("counts scans still running, apart from the verdicts", () => {
+    const c = scanCounts(
+      [scan({ verdict: "malicious" }), scan({ analysisStatus: "analyzing" }), scan({ analysisStatus: "pending" }), scan({ analysisStatus: "failed" })],
+      NOW,
+    );
+    expect(c).toMatchObject({ total: 4, malicious: 1, running: 2 });
   });
 
   it("colours each day by the worst thing found and counts the streak", () => {

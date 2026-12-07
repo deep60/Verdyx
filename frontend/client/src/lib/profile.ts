@@ -67,17 +67,20 @@ export interface ScanCounts {
   malicious: number;
   suspicious: number;
   clean: number;
+  /** Scans still being analysed. */
+  running: number;
   thisWeek: number;
 }
 
 export function scanCounts(list: ApiSubmission[], now = new Date()): ScanCounts {
   const weekAgo = now.getTime() - 7 * 86_400_000;
-  const c: ScanCounts = { total: list.length, malicious: 0, suspicious: 0, clean: 0, thisWeek: 0 };
+  const c: ScanCounts = { total: list.length, malicious: 0, suspicious: 0, clean: 0, running: 0, thisWeek: 0 };
   for (const s of list) {
     const o = scanOutcome(s);
     if (o === "malicious") c.malicious++;
     else if (o === "suspicious") c.suspicious++;
     else if (o === "clean") c.clean++;
+    else if (o === "running") c.running++;
     const t = new Date(s.createdAt ?? "").getTime();
     if (Number.isFinite(t) && t >= weekAgo) c.thisWeek++;
   }
