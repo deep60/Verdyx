@@ -81,6 +81,8 @@ const V2_BLOCK_ID: u32 = 0x7109_871a;
 const V3_BLOCK_ID: u32 = 0xf053_68c0;
 /// Most certificates kept from a signing block.
 const MAX_CERTS: usize = 8;
+/// Most of resources.arsc read for the audit.
+const MAX_ARSC_BYTES: u64 = 16 * 1024 * 1024;
 
 /// True when `data` is an APK: a zip with a root `AndroidManifest.xml` and
 /// app code or resources.
@@ -168,6 +170,12 @@ pub struct ApkReport {
     /// The app's network security config, if it ships one.
     #[serde(skip)]
     pub network_config: Option<super::apk_audit::NetworkConfig>,
+    /// Keys and credentials in the code or resources, masked.
+    #[serde(skip)]
+    pub credentials: Vec<super::apk_audit_rules::CredentialHit>,
+    /// Tracker SDKs found in the code.
+    #[serde(skip)]
+    pub trackers: BTreeSet<&'static str>,
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────
@@ -240,6 +248,8 @@ pub fn inspect(data: &[u8]) -> ApkReport {
                 && buf.starts_with(b"dex\n")
             {
                 scan_dex(&buf, &mut apis, &mut iocs);
+                super::apk_audit_rules::find_trackers(&buf, &mut report.trackers);
+                super::apk_audit_rules::find_credentials(&buf, &name, &mut report.credentials);
             }
         } else if lower.starts_with("lib/") && lower.ends_with(".so") {
             let mut parts = name.split('/');
@@ -281,6 +291,16 @@ pub fn inspect(data: &[u8]) -> ApkReport {
                 && buf.starts_with(&[0x03, 0x00, 0x08, 0x00])
             {
                 report.network_config = super::apk_audit::parse_network_config(&buf);
+            }
+        } else if name == "resources.arsc" {
+            // String resources, where keys for Firebase and other SDKs live.
+            let mut buf = Vec::new();
+            if (&mut entry)
+                .take(MAX_ARSC_BYTES)
+                .read_to_end(&mut buf)
+                .is_ok()
+            {
+                super::apk_audit_rules::find_credentials(&buf, &name, &mut report.credentials);
             }
         } else if lower.starts_with("assets/") || lower.starts_with("res/raw/") {
             if let Some(packer) = packer_asset(&lower) {
@@ -1998,6 +2018,35 @@ pub(crate) mod tests {
         assert_eq!(r.certificates, vec![RELEASE_CERT.to_vec()]);
         assert!(r.signing.v1 && !r.signing.v2);
         assert!(r.network_config.is_none());
+    }
+
+    #[test]
+    fn inspect_collects_trackers_and_credentials() {
+        let key = format!("AKIA{}", "7".repeat(16));
+        let dex = format!("Lcom/appsflyer/AppsFlyerLib;\0{key}\0");
+        let arsc = format!("\0AIza{}\0", "d".repeat(35));
+        let m = axml(&manifest(&[], launcher()), false);
+        let r = inspect(&apk(
+            &m,
+            dex.as_bytes(),
+            &[("resources.arsc", arsc.as_bytes())],
+        ));
+        assert_eq!(
+            r.trackers.iter().copied().collect::<Vec<_>>(),
+            vec!["AppsFlyer"]
+        );
+        let found: Vec<_> = r
+            .credentials
+            .iter()
+            .map(|c| (c.kind, c.location.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("aws_access_key", "classes.dex"),
+                ("google_api_key", "resources.arsc")
+            ]
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::apk_analyzer::{walk_axml, ApkReport, Component, Manifest, Signing, XmlEvent};
+use super::apk_audit_rules::{credential_severity, tracker_category, CredentialHit};
 
 /// Shown with every grade, so nobody reads it as more than it is.
 pub const LABEL: &str = "Static check, not a MASVS certification";
@@ -60,6 +61,14 @@ pub struct Audit {
     pub findings: Vec<Finding>,
     pub certificate: Option<CertInfo>,
     pub network: Option<NetworkConfig>,
+    pub trackers: Vec<Tracker>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Tracker {
+    pub name: &'static str,
+    /// analytics, advertising, attribution or crash reporting.
+    pub category: &'static str,
 }
 
 /// The app's signing certificate, as a company vetting it would check it.
@@ -119,6 +128,16 @@ pub fn audit(r: &ApkReport) -> Audit {
     if let Some(c) = &certificate {
         certificate_findings(c, &mut findings);
     }
+    credential_findings(&r.credentials, &mut findings);
+    let trackers: Vec<Tracker> = r
+        .trackers
+        .iter()
+        .map(|&name| Tracker {
+            name,
+            category: tracker_category(name).unwrap_or("analytics"),
+        })
+        .collect();
+    tracker_findings(&trackers, &mut findings);
     findings.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.id.cmp(b.id)));
     let (score, grade) = grade(&findings);
     Audit {
@@ -128,7 +147,64 @@ pub fn audit(r: &ApkReport) -> Audit {
         findings,
         certificate,
         network: r.network_config.clone(),
+        trackers,
     }
+}
+
+fn credential_findings(hits: &[CredentialHit], out: &mut Vec<Finding>) {
+    let Some(worst) = hits.iter().map(|h| credential_severity(h.kind)).min() else {
+        return;
+    };
+    let only_google = worst == Severity::Info;
+    out.push(finding(
+        "hardcoded_credentials",
+        if only_google {
+            "Google API key in the app (normal for Android)".to_string()
+        } else {
+            format!(
+                "{} key{} or credential{} built into the app",
+                hits.len(),
+                if hits.len() == 1 { "" } else { "s" },
+                if hits.len() == 1 { "" } else { "s" }
+            )
+        },
+        worst,
+        "MASVS-STORAGE",
+        if only_google {
+            "Google API keys ship in most Android apps and are limited by Google to this app; worth checking they are restricted."
+        } else {
+            "Anyone can unpack the app and use these keys against the services they unlock, at the developer's expense or with access to its data."
+        },
+        "Move server keys to a backend the app calls; restrict any key that must ship to this app's package and signature.",
+        hits.iter()
+            .map(|h| format!("{} {} ({} chars) in {}", h.kind, h.preview, h.length, h.location))
+            .collect(),
+    ));
+}
+
+fn tracker_findings(trackers: &[Tracker], out: &mut Vec<Finding>) {
+    if trackers.is_empty() {
+        return;
+    }
+    // Crash reporters send stack traces, not behaviour, so alone they are a note.
+    let profiling = trackers.iter().any(|t| t.category != "crash reporting");
+    out.push(finding(
+        "trackers",
+        format!(
+            "{} tracker SDK{} built in",
+            trackers.len(),
+            if trackers.len() == 1 { "" } else { "s" }
+        ),
+        if profiling { Severity::Low } else { Severity::Info },
+        "MASVS-PRIVACY",
+        "These SDKs send usage, device or advertising data to third parties; check them against your privacy policy and data-sharing rules.",
+        "Drop SDKs you don't need, disable collection until the user consents, and list them in the Play data safety form.",
+        trackers
+            .iter()
+            .take(MAX_EVIDENCE)
+            .map(|t| format!("{} ({})", t.name, t.category))
+            .collect(),
+    ));
 }
 
 fn finding(
@@ -902,5 +978,64 @@ mod tests {
         r.signing.v2 = false;
         r.signing.v1 = true;
         assert_eq!(ids(&audit(&r)), vec!["v1_only"]);
+    }
+
+    fn with_credentials(kinds: &[&'static str]) -> ApkReport {
+        let mut r = app(sdk(26, 34));
+        for (i, kind) in kinds.iter().enumerate() {
+            let bytes = match *kind {
+                "google_api_key" => format!("AIza{}", "c".repeat(35)),
+                _ => format!("AKIA{:016}", i),
+            };
+            crate::analyzers::apk_audit_rules::find_credentials(
+                bytes.as_bytes(),
+                "classes.dex",
+                &mut r.credentials,
+            );
+        }
+        r
+    }
+
+    #[test]
+    fn credential_finding_takes_the_worst_severity() {
+        let a = audit(&with_credentials(&["google_api_key", "aws_access_key"]));
+        assert_eq!(ids(&a), vec!["hardcoded_credentials"]);
+        let f = &a.findings[0];
+        assert_eq!((f.severity, f.masvs), (Severity::High, "MASVS-STORAGE"));
+        assert_eq!(
+            f.evidence,
+            vec![
+                "google_api_key AIza… (39 chars) in classes.dex",
+                "aws_access_key AKIA… (20 chars) in classes.dex"
+            ]
+        );
+    }
+
+    #[test]
+    fn google_api_key_is_info_only() {
+        let a = audit(&with_credentials(&["google_api_key"]));
+        assert_eq!(ids(&a), vec!["hardcoded_credentials"]);
+        assert_eq!(a.findings[0].severity, Severity::Info);
+        assert_eq!((a.score, a.grade), (100, 'A'));
+    }
+
+    #[test]
+    fn trackers_are_listed_and_crash_reporters_alone_are_info() {
+        let mut r = app(sdk(26, 34));
+        r.trackers = ["Sentry"].into_iter().collect();
+        let a = audit(&r);
+        assert_eq!(ids(&a), vec!["trackers"]);
+        assert_eq!(a.findings[0].severity, Severity::Info);
+        assert_eq!(a.trackers.len(), 1);
+        assert_eq!(a.trackers[0].category, "crash reporting");
+
+        r.trackers = ["Sentry", "AppsFlyer"].into_iter().collect();
+        let a = audit(&r);
+        assert_eq!(a.findings[0].severity, Severity::Low);
+        assert_eq!(a.findings[0].masvs, "MASVS-PRIVACY");
+        assert_eq!(
+            a.findings[0].evidence,
+            vec!["AppsFlyer (attribution)", "Sentry (crash reporting)"]
+        );
     }
 }
