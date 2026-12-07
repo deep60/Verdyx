@@ -46,16 +46,19 @@ pub struct HealthResponse {
 pub struct ServiceHealth {
     pub database: ServiceStatus,
     pub redis: ServiceStatus,
-    pub blockchain: ServiceStatus,
+    /// Only when the analyst marketplace is on (`ENABLE_BLOCKCHAIN=true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blockchain: Option<ServiceStatus>,
 }
 
-/// Database and Redis are required for the public API. A chain with no
-/// Verdyx contracts is a feature that isn't set up, not an outage; a deployed
-/// chain whose RPC fails degrades the API without taking it down.
-fn overall(db_ready: bool, redis_ready: bool, chain: ChainHealth) -> ServiceStatus {
+/// Database and Redis are required for the public API. The chain is checked
+/// only when the marketplace is on (`chain` is `None` otherwise). A chain with
+/// no Verdyx contracts is a feature that isn't set up, not an outage; a
+/// deployed chain whose RPC fails degrades the API without taking it down.
+fn overall(db_ready: bool, redis_ready: bool, chain: Option<ChainHealth>) -> ServiceStatus {
     if !(db_ready && redis_ready) {
         ServiceStatus::Unhealthy
-    } else if chain == ChainHealth::Unreachable {
+    } else if chain == Some(ChainHealth::Unreachable) {
         ServiceStatus::Degraded
     } else {
         ServiceStatus::Healthy
@@ -69,7 +72,13 @@ pub async fn health_check(State(state): State<AppState>) -> (StatusCode, Json<He
     // Check services
     let db_ready = state.db.health_check().await.is_ok();
     let redis_ready = state.redis.health_check().await.unwrap_or(false);
-    let chain = state.blockchain.health_check().await;
+    // Don't ask an RPC node on every health check while the marketplace is
+    // off: it adds up to 5 seconds, and its state says nothing about scanning.
+    let chain = if state.config.features.enable_blockchain_integration {
+        Some(state.blockchain.health_check().await)
+    } else {
+        None
+    };
 
     let overall_status = overall(db_ready, redis_ready, chain);
     let uptime = uptime_secs();
@@ -90,11 +99,11 @@ pub async fn health_check(State(state): State<AppState>) -> (StatusCode, Json<He
             } else {
                 ServiceStatus::Unhealthy
             },
-            blockchain: match chain {
+            blockchain: chain.map(|c| match c {
                 ChainHealth::Ready => ServiceStatus::Healthy,
                 ChainHealth::NotDeployed => ServiceStatus::NotDeployed,
                 ChainHealth::Unreachable => ServiceStatus::Unhealthy,
-            },
+            }),
         },
     };
 
@@ -163,25 +172,38 @@ mod tests {
     #[test]
     fn an_undeployed_chain_is_not_an_outage() {
         assert_eq!(
-            overall(true, true, ChainHealth::Ready),
+            overall(true, true, Some(ChainHealth::Ready)),
             ServiceStatus::Healthy
         );
         assert_eq!(
-            overall(true, true, ChainHealth::NotDeployed),
+            overall(true, true, Some(ChainHealth::NotDeployed)),
             ServiceStatus::Healthy
         );
         assert_eq!(
-            overall(true, true, ChainHealth::Unreachable),
+            overall(true, true, Some(ChainHealth::Unreachable)),
             ServiceStatus::Degraded
         );
         assert_eq!(
-            overall(false, true, ChainHealth::Ready),
+            overall(false, true, Some(ChainHealth::Ready)),
             ServiceStatus::Unhealthy
         );
         assert_eq!(
             serde_json::to_string(&ServiceStatus::NotDeployed).unwrap(),
             "\"not_deployed\""
         );
+    }
+
+    #[test]
+    fn the_chain_is_left_out_while_the_marketplace_is_off() {
+        assert_eq!(overall(true, true, None), ServiceStatus::Healthy);
+        assert_eq!(overall(false, true, None), ServiceStatus::Unhealthy);
+        let services = ServiceHealth {
+            database: ServiceStatus::Healthy,
+            redis: ServiceStatus::Healthy,
+            blockchain: None,
+        };
+        let json = serde_json::to_value(&services).unwrap();
+        assert!(json.get("blockchain").is_none(), "{json}");
     }
 
     #[test]
