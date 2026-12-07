@@ -100,6 +100,11 @@ pub struct Component {
     pub permission: Option<String>,
     pub actions: Vec<String>,
     pub categories: Vec<String>,
+    /// `android:exported` as declared; `None` when the attribute is absent.
+    pub exported: Option<bool>,
+    /// Declares at least one intent filter, which before Android 12 exported
+    /// a component that didn't say otherwise.
+    pub has_intent_filter: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -632,27 +637,27 @@ fn read_pool_string(chunk: &[u8], mut at: usize, utf8: bool) -> Option<String> {
 }
 
 #[derive(Debug, Clone)]
-enum AttrValue {
+pub(crate) enum AttrValue {
     Str(String),
     Int(u32),
     Bool(bool),
 }
 
 impl AttrValue {
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             AttrValue::Str(s) => Some(s),
             _ => None,
         }
     }
-    fn as_u32(&self) -> Option<u32> {
+    pub(crate) fn as_u32(&self) -> Option<u32> {
         match self {
             AttrValue::Int(i) => Some(*i),
             AttrValue::Str(s) => s.parse().ok(),
             AttrValue::Bool(_) => None,
         }
     }
-    fn as_bool(&self) -> Option<bool> {
+    pub(crate) fn as_bool(&self) -> Option<bool> {
         match self {
             AttrValue::Bool(b) => Some(*b),
             AttrValue::Int(i) => Some(*i != 0),
@@ -661,23 +666,35 @@ impl AttrValue {
     }
 }
 
-/// Parse a binary AndroidManifest.xml into what the scoring needs.
-pub fn parse_axml(data: &[u8]) -> Option<Manifest> {
+/// One step of a binary XML walk.
+pub(crate) enum XmlEvent<'a> {
+    /// An element opens: its tag, its attributes and the open parents.
+    Start(&'a str, &'a HashMap<String, AttrValue>, &'a [String]),
+    /// An element closes.
+    End(&'a str),
+}
+
+/// Walk a binary XML file (AXML), calling `on_event` as each element opens
+/// and closes. Returns whether any element was seen. Shared by the manifest
+/// and the network security config.
+pub(crate) fn walk_axml(data: &[u8], mut on_event: impl FnMut(XmlEvent)) -> bool {
     // Chunk walk. The file header is 8 bytes; tolerate a damaged type field,
     // which some malware uses to break parsers.
     let mut strings: Vec<String> = Vec::new();
     let mut res_map: Vec<u32> = Vec::new();
-    let mut manifest = Manifest::default();
     let mut stack: Vec<String> = Vec::new();
-    let mut current: Option<Component> = None;
     let mut saw_element = false;
     let mut elements = 0;
 
     let mut pos = 8;
     while pos + 8 <= data.len() {
-        let ty = u16_at(data, pos)?;
-        let header_size = u16_at(data, pos + 2)? as usize;
-        let size = u32_at(data, pos + 4)? as usize;
+        let (Some(ty), Some(header_size), Some(size)) = (
+            u16_at(data, pos),
+            u16_at(data, pos + 2).map(usize::from),
+            u32_at(data, pos + 4).map(|v| v as usize),
+        ) else {
+            break;
+        };
         if size < 8 || header_size < 8 || header_size > size {
             break;
         }
@@ -685,7 +702,10 @@ pub fn parse_axml(data: &[u8]) -> Option<Manifest> {
             break;
         };
         match ty {
-            RES_STRING_POOL => strings = parse_string_pool(chunk)?,
+            RES_STRING_POOL => match parse_string_pool(chunk) {
+                Some(pool) => strings = pool,
+                None => return false,
+            },
             RES_XML_RESOURCE_MAP => {
                 res_map = (8..size)
                     .step_by(4)
@@ -697,63 +717,92 @@ pub fn parse_axml(data: &[u8]) -> Option<Manifest> {
                 if elements > MAX_ELEMENTS {
                     break;
                 }
+                let Some(attrs_and_tag) = read_element(chunk, header_size, &strings, &res_map)
+                else {
+                    return saw_element;
+                };
                 saw_element = true;
-                let ext = header_size;
-                let name_idx = u32_at(chunk, ext + 4)?;
-                let attr_start = u16_at(chunk, ext + 8)? as usize;
-                let attr_size = (u16_at(chunk, ext + 10)? as usize).max(20);
-                let attr_count = u16_at(chunk, ext + 12)? as usize;
-                let tag = strings.get(name_idx as usize).cloned().unwrap_or_default();
-
-                let mut attrs: HashMap<String, AttrValue> = HashMap::new();
-                for a in 0..attr_count.min(256) {
-                    let at = ext + attr_start + a * attr_size;
-                    let Some(name_i) = u32_at(chunk, at + 4) else {
-                        break;
-                    };
-                    let raw = u32_at(chunk, at + 8).unwrap_or(NO_INDEX);
-                    let dtype = *chunk.get(at + 15).unwrap_or(&0);
-                    let dval = u32_at(chunk, at + 16).unwrap_or(0);
-                    // Prefer the resource id: it survives name stripping.
-                    let attr_name = res_map
-                        .get(name_i as usize)
-                        .and_then(|id| android_attr(*id))
-                        .map(str::to_string)
-                        .or_else(|| strings.get(name_i as usize).cloned())
-                        .unwrap_or_default();
-                    let value = if raw != NO_INDEX {
-                        AttrValue::Str(strings.get(raw as usize).cloned().unwrap_or_default())
-                    } else {
-                        match dtype {
-                            0x03 => AttrValue::Str(
-                                strings.get(dval as usize).cloned().unwrap_or_default(),
-                            ),
-                            0x12 => AttrValue::Bool(dval != 0),
-                            _ => AttrValue::Int(dval),
-                        }
-                    };
-                    attrs.insert(attr_name, value);
-                }
-                handle_start(&tag, &attrs, &stack, &mut manifest, &mut current);
+                let (tag, attrs) = attrs_and_tag;
+                on_event(XmlEvent::Start(&tag, &attrs, &stack));
                 stack.push(tag);
             }
             RES_XML_END_ELEMENT => {
                 if let Some(tag) = stack.pop() {
-                    if is_component(&tag) {
-                        if let Some(c) = current.take() {
-                            manifest.components.push(c);
-                        }
-                    }
+                    on_event(XmlEvent::End(&tag));
                 }
             }
             _ => {}
         }
         pos += size;
     }
+    saw_element
+}
+
+/// An element's tag and attributes from a start-element chunk.
+fn read_element(
+    chunk: &[u8],
+    ext: usize,
+    strings: &[String],
+    res_map: &[u32],
+) -> Option<(String, HashMap<String, AttrValue>)> {
+    let name_idx = u32_at(chunk, ext + 4)?;
+    let attr_start = u16_at(chunk, ext + 8)? as usize;
+    let attr_size = (u16_at(chunk, ext + 10)? as usize).max(20);
+    let attr_count = u16_at(chunk, ext + 12)? as usize;
+    let tag = strings.get(name_idx as usize).cloned().unwrap_or_default();
+
+    let mut attrs: HashMap<String, AttrValue> = HashMap::new();
+    for a in 0..attr_count.min(256) {
+        let at = ext + attr_start + a * attr_size;
+        let Some(name_i) = u32_at(chunk, at + 4) else {
+            break;
+        };
+        let raw = u32_at(chunk, at + 8).unwrap_or(NO_INDEX);
+        let dtype = *chunk.get(at + 15).unwrap_or(&0);
+        let dval = u32_at(chunk, at + 16).unwrap_or(0);
+        // Prefer the resource id: it survives name stripping.
+        let attr_name = res_map
+            .get(name_i as usize)
+            .and_then(|id| android_attr(*id))
+            .map(str::to_string)
+            .or_else(|| strings.get(name_i as usize).cloned())
+            .unwrap_or_default();
+        let value = if raw != NO_INDEX {
+            AttrValue::Str(strings.get(raw as usize).cloned().unwrap_or_default())
+        } else {
+            match dtype {
+                0x03 => AttrValue::Str(strings.get(dval as usize).cloned().unwrap_or_default()),
+                0x12 => AttrValue::Bool(dval != 0),
+                _ => AttrValue::Int(dval),
+            }
+        };
+        attrs.insert(attr_name, value);
+    }
+    Some((tag, attrs))
+}
+
+/// Parse a binary AndroidManifest.xml into what the scoring needs.
+pub fn parse_axml(data: &[u8]) -> Option<Manifest> {
+    let mut manifest = Manifest::default();
+    let mut current: Option<Component> = None;
+    let mut finished: Vec<Component> = Vec::new();
+    let saw = walk_axml(data, |event| match event {
+        XmlEvent::Start(tag, attrs, stack) => {
+            handle_start(tag, attrs, stack, &mut manifest, &mut current)
+        }
+        XmlEvent::End(tag) => {
+            if is_component(tag) {
+                if let Some(c) = current.take() {
+                    finished.push(c);
+                }
+            }
+        }
+    });
+    manifest.components.extend(finished);
     if let Some(c) = current.take() {
         manifest.components.push(c);
     }
-    saw_element.then_some(manifest)
+    saw.then_some(manifest)
 }
 
 fn is_component(tag: &str) -> bool {
@@ -800,8 +849,14 @@ fn handle_start(
                 kind: t.to_string(),
                 name: s("name").unwrap_or_default(),
                 permission: s("permission"),
+                exported: attrs.get("exported").and_then(|v| v.as_bool()),
                 ..Default::default()
             });
+        }
+        "intent-filter" => {
+            if let Some(c) = current.as_mut() {
+                c.has_intent_filter = true;
+            }
         }
         "action" | "category" if stack.iter().any(|t| t == "intent-filter") => {
             if let (Some(c), Some(v)) = (current.as_mut(), s("name")) {
@@ -1361,6 +1416,9 @@ pub(crate) mod tests {
             "name" => 0x0101_0003,
             "permission" => 0x0101_0006,
             "debuggable" => 0x0101_000f,
+            "exported" => 0x0101_0010,
+            "allowBackup" => 0x0101_0280,
+            "usesCleartextTraffic" => 0x0101_04ec,
             "minSdkVersion" => 0x0101_020c,
             "versionName" => 0x0101_021c,
             "targetSdkVersion" => 0x0101_0270,
@@ -1624,6 +1682,39 @@ pub(crate) mod tests {
             m.components[0].categories,
             vec!["android.intent.category.LAUNCHER"]
         );
+    }
+
+    #[test]
+    fn component_exported_flag_is_read() {
+        let app = vec![
+            Start(
+                "service",
+                vec![("name", V::S(".Closed")), ("exported", V::B(false))],
+            ),
+            End("service"),
+            Start(
+                "receiver",
+                vec![("name", V::S(".Open")), ("exported", V::B(true))],
+            ),
+            End("receiver"),
+            Start("provider", vec![("name", V::S(".Unsaid"))]),
+            End("provider"),
+        ];
+        let m = parse_axml(&axml(&manifest(&[], app), true)).unwrap();
+        let exported: Vec<_> = m.components.iter().map(|c| c.exported).collect();
+        assert_eq!(exported, vec![Some(false), Some(true), None]);
+    }
+
+    #[test]
+    fn intent_filter_is_recorded() {
+        let mut app = launcher();
+        app.extend([
+            Start("service", vec![("name", V::S(".Plain"))]),
+            End("service"),
+        ]);
+        let m = parse_axml(&axml(&manifest(&[], app), false)).unwrap();
+        let filters: Vec<_> = m.components.iter().map(|c| c.has_intent_filter).collect();
+        assert_eq!(filters, vec![true, false]);
     }
 
     #[test]
