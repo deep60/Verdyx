@@ -348,7 +348,9 @@ impl Default for FeaturesConfig {
         Self {
             enable_file_uploads: true,
             enable_url_analysis: true,
-            enable_blockchain_integration: true,
+            // The analyst marketplace is an experiment on a testnet. Off unless
+            // ENABLE_BLOCKCHAIN=true, as in .env.example.
+            enable_blockchain_integration: false,
             enable_webhooks: true,
             enable_api_keys: true,
             enable_mfa: false,
@@ -428,6 +430,9 @@ impl AppConfig {
         }
 
         // Blockchain configuration
+        if let Ok(on) = std::env::var("ENABLE_BLOCKCHAIN") {
+            config.features.enable_blockchain_integration = env_flag(&on);
+        }
         if let Ok(rpc_url) =
             std::env::var("BLOCKCHAIN_RPC_URL").or_else(|_| std::env::var("ETHEREUM_RPC_URL"))
         {
@@ -746,6 +751,14 @@ impl AppConfig {
     }
 }
 
+/// An on/off environment value: `true`, `1`, `yes` or `on`, any case.
+fn env_flag(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "true" | "1" | "yes" | "on"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,8 +794,18 @@ mod tests {
     fn test_feature_flags() {
         let config = AppConfig::default();
         assert!(config.is_feature_enabled("file_uploads"));
-        assert!(config.is_feature_enabled("blockchain"));
+        assert!(!config.is_feature_enabled("blockchain"));
         assert!(!config.is_feature_enabled("mfa"));
+    }
+
+    #[test]
+    fn env_flags_accept_the_usual_spellings() {
+        for on in ["true", "TRUE", " 1 ", "yes", "on"] {
+            assert!(env_flag(on), "{on:?} should be on");
+        }
+        for off in ["false", "0", "no", "off", "", "maybe"] {
+            assert!(!env_flag(off), "{off:?} should be off");
+        }
     }
 
     #[test]
