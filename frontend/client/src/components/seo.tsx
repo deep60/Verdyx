@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { OG_IMAGE, canonicalUrl, pageTitle } from "@/lib/seo";
+import { OG_IMAGE, OG_IMAGE_ALT, canonicalUrl, pageTitle } from "@/lib/seo";
 
 export function SEO({
   title,
@@ -46,6 +46,7 @@ export function SEO({
       <meta property="og:image" content={OG_IMAGE} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content={OG_IMAGE_ALT} />
 
       {/* Twitter */}
       <meta name="twitter:card" content="summary_large_image" />

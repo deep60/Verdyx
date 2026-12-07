@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Wallet, Mail, Lock, AlertCircle, Building2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { SEO } from "@/components/seo";
+import { LOGIN_META } from "@/lib/page-meta";
 import { OAuthButtons } from "@/components/oauth-buttons";
 import { BOUNTIES_ENABLED } from "@/lib/features";
 import { oauthErrorFromUrl } from "@/lib/oauth-errors";
@@ -64,7 +65,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4 aurora-bg">
-      <SEO title="Sign In" description="Sign in to your Verdyx account to start submitting and analyzing threats." />
+      <SEO noindex title={LOGIN_META.title} description={LOGIN_META.description} path={LOGIN_META.path} />
 
       <Card className="w-full max-w-md glassmorphism border-primary/20 relative z-10 animate-fade-up">
         <CardHeader className="space-y-1">

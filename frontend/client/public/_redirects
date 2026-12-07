@@ -1,6 +1,27 @@
-# SPA fallback: the app routes client-side with `wouter`, so deep links such as
-# /dashboard or /analysis/<id> must serve index.html rather than 404.
+# Old marketing URLs. Real redirects, so crawlers follow them too.
+/how-it-works         /architecture    301
+/features             /#capabilities   301
+/features/engines     /#capabilities   301
+/features/consensus   /architecture    301
+/use-cases            /#capabilities   301
+
+# Signed-in and per-user routes: the app shell (app.html, written by
+# scripts/prerender-legal.mjs, served at /app) with no public page's title or canonical.
+# Public pages are static files (index.html, pricing.html, …). Any other path
+# gets 404.html, the same app shell, with status 404, and the app shows its
+# not-found page.
+#
+# Keep this list in step with the routes in client/src/App.tsx. A route left
+# out still works in the browser, but answers with status 404.
 #
 # Requests to /api/* are handled by the Pages Function in functions/api/, which
-# takes precedence over this rule.
-/*    /index.html   200
+# takes precedence over these rules.
+/dashboard            /app            200
+/profile              /app            200
+/teams                /app            200
+/admin                /app            200
+/marketplace          /app            200
+/marketplace/*        /app            200
+/analysis/*           /app            200
+/forgot-password      /app            200
+/reset-password       /app            200

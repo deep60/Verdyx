@@ -1,0 +1,29 @@
+# Verdyx
+
+> Verdyx is a multi-engine malware and URL scanner. Several engines read the same file or link in parallel, and Verdyx returns one consensus verdict together with each engine's vote, confidence and evidence. An engine that can't answer is named rather than counted as clean. It scans files, URLs and emails (.eml), and is free to start, with a REST API, a CLI, Python and JavaScript SDKs, a GitHub Action and an MCP server for AI assistants.
+
+- File engines: static analysis of executables (PE, ELF, Mach-O), hash lookups, heuristics, signatures, YARA (the YARA-Forge core rule pack), ClamAV, and an advisory machine-learning classifier that doesn't vote.
+- URL scans: redirect chain, TLS and headers, DNS and mail authentication (SPF, DKIM, DMARC), page checks, domain age, and threat feeds such as URLhaus, ThreatFox, VirusTotal and Google Safe Browsing. 36 site inspection checks in all.
+- Results are private: scans are tied to the account and the teams the user chooses.
+
+## Product
+
+- [Home](https://verdyx.dev/): what Verdyx does, the engines, site inspection, and what a verdict means
+- [Pricing](https://verdyx.dev/pricing): Free, Team and Enterprise plans, limits, and answers to common questions
+- [API, CLI and SDKs](https://verdyx.dev/api): REST API at https://api.verdyx.dev/api/v1, `npm install -g verdyx`, `pip install verdyx`, the GitHub Action and the MCP server
+- [Detection benchmark](https://verdyx.dev/benchmark): measured detection and false-positive rates, by engine and file type, with hash lookups turned off
+- [Architecture](https://verdyx.dev/architecture): how a scan moves from the gateway through the engines to a consensus verdict
+- [Status](https://verdyx.dev/status): live status and 90 days of uptime
+
+## Code and packages
+
+- [Source code](https://github.com/deep60/Verdyx)
+- [verdyx on npm](https://www.npmjs.com/package/verdyx): CLI, JavaScript and TypeScript SDK, MCP server
+- [verdyx on PyPI](https://pypi.org/project/verdyx/): Python SDK
+
+## Legal
+
+- [Privacy policy](https://verdyx.dev/privacy)
+- [Terms of service](https://verdyx.dev/terms)
+- [Service level agreement](https://verdyx.dev/sla)
+- [Security contact](https://verdyx.dev/.well-known/security.txt)
