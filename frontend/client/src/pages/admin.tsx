@@ -376,7 +376,7 @@ export default function Admin() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <SEO title="Admin — Verdyx" description="Plans and limits for Verdyx teams." />
+      <SEO noindex title="Admin — Verdyx" description="Plans and limits for Verdyx teams." />
       <Navigation />
       <div id="main-content" tabIndex={-1} className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6 lg:px-8">
         <div>

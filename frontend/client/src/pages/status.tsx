@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import { SEO } from "@/components/seo";
+import { STATUS_META } from "@/lib/page-meta";
 import {
   COMPONENT_STATE,
   IMPACT_LABEL,
@@ -202,11 +203,7 @@ export default function Status() {
   });
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans">
-      <SEO
-        title="Status"
-        description="Whether Verdyx's API, scanning, sign-in and alerts are working now, 90 days of uptime, and incidents."
-        url="https://verdyx.dev/status"
-      />
+      <SEO title={STATUS_META.title} description={STATUS_META.description} path={STATUS_META.path} />
       <Navigation />
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl px-4 pb-20 pt-12 sm:px-6 sm:pt-16">
         <h1 className="text-3xl font-medium tracking-[-0.03em] text-foreground sm:text-4xl">Status</h1>

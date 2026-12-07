@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import { SEO } from "@/components/seo";
+import { PRICING_META } from "@/lib/page-meta";
 import { COMPARISON, PLANS } from "@/lib/plans";
 import {
   SALES_MAILTO,
@@ -269,10 +270,7 @@ export default function Pricing() {
   const { data } = useQuery<BillingConfig>({ queryKey: ["/api/billing/config"], retry: 1, staleTime: 5 * 60_000 });
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
-      <SEO
-        title="Pricing"
-        description="Verdyx is free to start. Team is $99 a month per team with a 14-day free trial; Enterprise adds an uptime SLA and invoicing."
-      />
+      <SEO title={PRICING_META.title} description={PRICING_META.description} path={PRICING_META.path} />
       <Navigation />
       <main id="main-content" tabIndex={-1} className="pb-20 pt-12 sm:pt-16">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">

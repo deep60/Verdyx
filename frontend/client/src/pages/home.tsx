@@ -7,6 +7,7 @@ import { Link } from "wouter";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SEO } from "@/components/seo";
+import { HOME_META } from "@/lib/page-meta";
 import type { ApiEngine } from "@/lib/api-types";
 import { ENGINE_STATE_LABEL, engineState, votingEngines } from "@/lib/engines";
 
@@ -103,10 +104,7 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <SEO
-        title="Verdyx — Malware verdicts you can audit"
-        description="Verdyx runs several engines on one file and shows every vote, its confidence, and the evidence. URL scans cover DNS, TLS, mail auth, and the page."
-      />
+      <SEO title={HOME_META.title} description={HOME_META.description} path={HOME_META.path} />
       <Navigation />
 
       <main id="main-content" tabIndex={-1}>
