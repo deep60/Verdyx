@@ -436,7 +436,13 @@ fn network_findings(n: &NetworkConfig, target: u32, out: &mut Vec<Finding>) {
         }
         _ => {}
     }
-    cleartext.extend(n.cleartext_domains.iter().take(MAX_EVIDENCE).cloned());
+    cleartext.extend(
+        n.cleartext_domains
+            .iter()
+            .filter(|d| !is_revocation_host(d))
+            .take(MAX_EVIDENCE)
+            .cloned(),
+    );
     if !cleartext.is_empty() {
         out.push(finding(
             "cleartext_config",
@@ -452,9 +458,9 @@ fn network_findings(n: &NetworkConfig, target: u32, out: &mut Vec<Finding>) {
         out.push(finding(
             "user_cas_trusted",
             "Trusts certificates the user installed",
-            Severity::Medium,
+            Severity::Low,
             "MASVS-NETWORK",
-            "Anyone who gets a certificate onto the phone (a profile, a work proxy, malware) can read the app's HTTPS traffic.",
+            "Anyone who gets a certificate onto the phone (a profile, a work proxy, malware) can read the app's HTTPS traffic. Apps for self-hosted or company servers often allow this on purpose.",
             "Trust only system CAs; put user CAs in <debug-overrides> for testing.",
             vec!["<certificates src=\"user\"> outside debug-overrides".into()],
         ));
@@ -570,13 +576,13 @@ fn manifest_findings(m: &Manifest, has_network_config: bool, out: &mut Vec<Findi
         );
     }
 
-    let open: Vec<String> = m
-        .components
-        .iter()
-        .filter(|c| is_open(c, target))
-        .take(MAX_EVIDENCE)
-        .map(|c| format!("{} ({})", short_name(&c.name), c.kind))
-        .collect();
+    let mut open: Vec<String> = Vec::new();
+    for c in m.components.iter().filter(|c| is_open(c, target)) {
+        let label = format!("{} ({})", short_name(&c.name), c.kind);
+        if !open.contains(&label) && open.len() < MAX_EVIDENCE {
+            open.push(label);
+        }
+    }
     if !open.is_empty() {
         add(
             "exported_components",
@@ -594,26 +600,39 @@ fn manifest_findings(m: &Manifest, has_network_config: bool, out: &mut Vec<Findi
     }
 }
 
-/// Whether other apps can start `c` with no permission. The launcher
-/// activity has to be reachable, so it never counts.
+/// Whether `c` is open to every other app with no permission, when nothing
+/// about it needs that. Public by design, so never counted: activities with
+/// an intent filter (the launcher, share targets, deep links) and services
+/// or receivers that only answer Android's own actions (boot, media buttons,
+/// system bindings).
 fn is_open(c: &Component, target: u32) -> bool {
-    if c.permission.is_some() || is_launcher(c) {
+    if c.permission.is_some() {
         return false;
     }
-    match c.exported {
+    let exported = match c.exported {
         Some(e) => e,
         // Before Android 12 an intent filter exported a component, and
         // before API 17 a provider was exported by default.
         None => (c.has_intent_filter && target < 31) || (c.kind == "provider" && target < 17),
+    };
+    if !exported {
+        return false;
+    }
+    match c.kind.as_str() {
+        "provider" => true,
+        k if k.starts_with("activity") => !c.has_intent_filter,
+        _ => !(c.has_intent_filter && c.actions.iter().all(|a| a.starts_with("android."))),
     }
 }
 
-fn is_launcher(c: &Component) -> bool {
-    c.kind.starts_with("activity")
-        && c.actions.iter().any(|a| a == "android.intent.action.MAIN")
-        && c.categories
-            .iter()
-            .any(|a| a == "android.intent.category.LAUNCHER")
+/// Certificate revocation (OCSP, CRL) servers, which answer over HTTP by
+/// design: their replies are signed.
+fn is_revocation_host(host: &str) -> bool {
+    host.starts_with("ocsp")
+        || host.starts_with("crl")
+        || host.ends_with(".pki.goog")
+        || host == "c.lencr.org"
+        || host.ends_with(".lencr.org")
 }
 
 /// `com.example.app.SyncService` → `SyncService`.
@@ -729,6 +748,49 @@ mod tests {
         assert_eq!(ids(&a), vec!["exported_components"]);
         assert_eq!(a.findings[0].evidence, vec!["Hook (receiver)"]);
         assert_eq!(a.findings[0].masvs, "MASVS-PLATFORM");
+    }
+
+    #[test]
+    fn only_components_meant_to_be_private_count_as_exported() {
+        let exported = |kind: &str, name: &str, actions: &[&str]| {
+            let mut c = component(kind, name);
+            c.exported = Some(true);
+            c.has_intent_filter = !actions.is_empty();
+            c.actions = actions.iter().map(|a| a.to_string()).collect();
+            c
+        };
+        let mut m = sdk(26, 34);
+        m.components = vec![
+            // Share targets and deep links are public by design.
+            exported("activity", "a.Share", &["android.intent.action.SEND"]),
+            // System broadcasts and system bindings have to reach it.
+            exported(
+                "receiver",
+                "a.Boot",
+                &["android.intent.action.BOOT_COMPLETED"],
+            ),
+            exported(
+                "service",
+                "a.Media",
+                &["android.media.browse.MediaBrowserService"],
+            ),
+            // These are open to any app with nothing asking for them to be.
+            exported("activity", "a.Internal", &[]),
+            exported("receiver", "a.Trigger", &["com.example.TRIGGER"]),
+            exported("provider", "a.Data", &[]),
+            // The same name twice (as in an alias) is listed once.
+            exported("provider", "a.Data", &[]),
+        ];
+        let a = audit(&app(m));
+        assert_eq!(ids(&a), vec!["exported_components"]);
+        assert_eq!(
+            a.findings[0].evidence,
+            vec![
+                "Internal (activity)",
+                "Trigger (receiver)",
+                "Data (provider)"
+            ]
+        );
     }
 
     #[test]
@@ -876,6 +938,34 @@ mod tests {
     }
 
     #[test]
+    fn revocation_servers_are_not_cleartext_findings() {
+        let mut nodes = vec![Start(
+            "domain-config",
+            vec![("cleartextTrafficPermitted", V::B(true))],
+        )];
+        for host in [
+            "c.lencr.org",
+            "o.pki.goog",
+            "ocsp.sectigo.com",
+            "crls.certainly.com",
+            "crl3.digicert.com",
+        ] {
+            nodes.extend([Start("domain", vec![]), Text(host), End("domain")]);
+        }
+        nodes.extend([
+            Start("domain", vec![]),
+            Text("plain.example.com"),
+            End("domain"),
+        ]);
+        nodes.push(End("domain-config"));
+        let mut r = app(sdk(26, 34));
+        r.network_config = Some(nsc(&nodes));
+        let a = audit(&r);
+        assert_eq!(ids(&a), vec!["cleartext_config"]);
+        assert_eq!(a.findings[0].evidence, vec!["plain.example.com"]);
+    }
+
+    #[test]
     fn user_cas_in_debug_overrides_are_fine() {
         let user_anchor = || {
             vec![
@@ -897,7 +987,10 @@ mod tests {
         assert!(c.user_cas_outside_debug);
         let mut r = signed(report(sdk(26, 34)), RELEASE_CERT);
         r.network_config = Some(c);
-        assert_eq!(ids(&audit(&r)), vec!["user_cas_trusted"]);
+        let a = audit(&r);
+        assert_eq!(ids(&a), vec!["user_cas_trusted"]);
+        // Apps for self-hosted and company servers do this on purpose.
+        assert_eq!(a.findings[0].severity, Severity::Low);
     }
 
     #[test]
@@ -1037,5 +1130,32 @@ mod tests {
             a.findings[0].evidence,
             vec!["AppsFlyer (attribution)", "Sentry (crash reporting)"]
         );
+    }
+
+    /// Prints the grade and findings of every app in `AUDIT_APPS_DIR`, for
+    /// tuning the audit on real apps:
+    /// `AUDIT_APPS_DIR=dir cargo test -p analysis-engine --lib grade_real_apps -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn grade_real_apps() {
+        let dir = std::env::var("AUDIT_APPS_DIR").expect("set AUDIT_APPS_DIR");
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        paths.sort();
+        for path in paths {
+            let r = crate::analyzers::apk_analyzer::inspect(&std::fs::read(&path).unwrap());
+            let a = audit(&r);
+            println!(
+                "{} {} {}",
+                a.grade,
+                a.score,
+                path.file_name().unwrap().to_string_lossy()
+            );
+            for f in &a.findings {
+                println!("    {:?} {}: {}", f.severity, f.id, f.evidence.join(" | "));
+            }
+        }
     }
 }

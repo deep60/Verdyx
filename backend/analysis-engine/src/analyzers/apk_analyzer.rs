@@ -1521,6 +1521,8 @@ fn detection(r: &ApkReport, processing_time_ms: u64) -> DetectionResult {
     put("packers", serde_json::json!(r.packers));
     put("embeddedPayloads", serde_json::json!(r.embedded_payloads));
     put("signing", serde_json::json!(r.signing));
+    // Quality, not malice: shown beside the verdict, never part of it.
+    put("audit", serde_json::json!(super::apk_audit::audit(r)));
     put("iocs", serde_json::json!(r.iocs));
     if !r.errors.is_empty() {
         put("parseErrors", serde_json::json!(r.errors));
@@ -2047,6 +2049,34 @@ pub(crate) mod tests {
                 ("google_api_key", "resources.arsc")
             ]
         );
+    }
+
+    #[test]
+    fn audit_is_in_metadata() {
+        let d = analyze(&banker()).unwrap();
+        let audit = &d.metadata["audit"];
+        assert!(audit["grade"].is_string(), "{audit}");
+        assert_eq!(audit["label"], "Static check, not a MASVS certification");
+        assert!(audit["findings"].is_array());
+    }
+
+    #[test]
+    fn audit_does_not_change_verdict() {
+        let plain = inspect(&banker());
+        let mut noisy = plain.clone();
+        noisy.trackers.insert("AppsFlyer");
+        noisy.network_config = Some(crate::analyzers::apk_audit::NetworkConfig {
+            cleartext_base: Some(true),
+            user_cas_outside_debug: true,
+            ..Default::default()
+        });
+        if let Some(m) = noisy.manifest.as_mut() {
+            m.debuggable = true;
+        }
+        let (a, b) = (detection(&plain, 1), detection(&noisy, 1));
+        assert_ne!(a.metadata["audit"]["grade"], b.metadata["audit"]["grade"]);
+        assert_eq!((a.verdict, a.confidence), (b.verdict, b.confidence));
+        assert_eq!(a.metadata[STRONG_SIGNAL_KEY], b.metadata[STRONG_SIGNAL_KEY]);
     }
 
     #[test]

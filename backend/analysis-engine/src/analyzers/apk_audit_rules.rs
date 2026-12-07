@@ -20,7 +20,9 @@ const CREDENTIALS: &[(&str, &str, Severity)] = &[
     ("stripe_live", r"\bsk_live_[0-9a-zA-Z]{24,}", Severity::High),
     (
         "private_key",
-        r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
+        // The header must be followed by key material: code that parses PEM
+        // holds the header alone.
+        r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\s*[A-Za-z0-9+/]{64}",
         Severity::High,
     ),
     ("slack", r"\bxox[baprs]-[0-9A-Za-z-]{10,}", Severity::High),
@@ -239,7 +241,11 @@ mod tests {
         let public = ["-----BEGIN ", "PUBLIC KEY-----\nMIIB"].concat();
         find_credentials(public.as_bytes(), "assets/k.pem", &mut hits);
         assert!(hits.is_empty());
-        let private = ["-----BEGIN RSA ", "PRIVATE KEY-----\nMIIE"].concat();
+        // The header alone is what PEM-parsing code holds, not a key.
+        let header = ["-----BEGIN ", "PRIVATE KEY-----"].concat();
+        find_credentials(header.as_bytes(), "classes.dex", &mut hits);
+        assert!(hits.is_empty());
+        let private = ["-----BEGIN RSA ", "PRIVATE KEY-----\nMIIE", &"Q".repeat(70)].concat();
         find_credentials(private.as_bytes(), "assets/k.pem", &mut hits);
         assert_eq!(hits.len(), 1);
         assert_eq!(
