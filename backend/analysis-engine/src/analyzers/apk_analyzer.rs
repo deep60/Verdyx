@@ -74,6 +74,13 @@ const MAX_DEX_FILES: usize = 12;
 const MAX_ENTRIES: usize = 20_000;
 /// Elements read from the manifest.
 const MAX_ELEMENTS: usize = 20_000;
+/// `res/` XML files read while looking for the network security config.
+const MAX_XML_PROBES: usize = 200;
+/// Pair ids in the APK Signing Block.
+const V2_BLOCK_ID: u32 = 0x7109_871a;
+const V3_BLOCK_ID: u32 = 0xf053_68c0;
+/// Most certificates kept from a signing block.
+const MAX_CERTS: usize = 8;
 
 /// True when `data` is an APK: a zip with a root `AndroidManifest.xml` and
 /// app code or resources.
@@ -131,8 +138,12 @@ pub struct Indicator {
 pub struct Signing {
     /// JAR signature (META-INF/*.RSA, *.DSA, *.EC).
     pub v1: bool,
-    /// APK Signature Scheme v2/v3 block.
+    /// APK Signing Block present (v2 or later).
     pub v2_plus: bool,
+    /// APK Signature Scheme v2 signature in the block.
+    pub v2: bool,
+    /// APK Signature Scheme v3 signature in the block.
+    pub v3: bool,
     /// Signed with Android's debug certificate.
     pub debug_certificate: bool,
 }
@@ -151,6 +162,12 @@ pub struct ApkReport {
     pub errors: Vec<String>,
     /// The manifest's declared size, when it is far larger than any real one.
     pub padded_manifest: Option<u64>,
+    /// Signing certificates (DER): from the v2/v3 block, else the v1 file.
+    #[serde(skip)]
+    pub certificates: Vec<Vec<u8>>,
+    /// The app's network security config, if it ships one.
+    #[serde(skip)]
+    pub network_config: Option<super::apk_audit::NetworkConfig>,
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────
@@ -162,35 +179,17 @@ pub fn analyze(data: &[u8]) -> Option<DetectionResult> {
     }
     let started = std::time::Instant::now();
     let report = std::panic::catch_unwind(|| inspect(data)).unwrap_or_else(|_| ApkReport {
-        manifest: None,
-        dex_files: 0,
-        apis: vec![],
-        native_abis: vec![],
-        native_libraries: vec![],
-        packers: vec![],
-        embedded_payloads: vec![],
-        signing: Signing::default(),
-        iocs: vec![],
         errors: vec!["app structure could not be parsed".to_string()],
-        padded_manifest: None,
+        ..Default::default()
     });
     Some(detection(&report, started.elapsed().as_millis() as u64))
 }
 
 pub fn inspect(data: &[u8]) -> ApkReport {
-    let mut report = ApkReport {
-        manifest: None,
-        dex_files: 0,
-        apis: vec![],
-        native_abis: vec![],
-        native_libraries: vec![],
-        packers: vec![],
-        embedded_payloads: vec![],
-        signing: Signing::default(),
-        iocs: vec![],
-        errors: vec![],
-        padded_manifest: None,
-    };
+    let mut report = ApkReport::default();
+    // Certificate from a v1 signature file, used when there is no v2/v3 block.
+    let mut v1_cert: Option<Vec<u8>> = None;
+    let mut xml_probed = 0;
     let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(data)) else {
         report.errors.push("not a readable zip".to_string());
         return report;
@@ -261,10 +260,27 @@ pub fn inspect(data: &[u8]) -> ApkReport {
         {
             report.signing.v1 = true;
             let mut buf = Vec::new();
-            if (&mut entry).take(256 * 1024).read_to_end(&mut buf).is_ok()
-                && contains(&buf, b"Android Debug")
+            if (&mut entry).take(256 * 1024).read_to_end(&mut buf).is_ok() {
+                if contains(&buf, b"Android Debug") {
+                    report.signing.debug_certificate = true;
+                }
+                if v1_cert.is_none() {
+                    v1_cert = pkcs7_cert(&buf);
+                }
+            }
+        } else if lower.starts_with("res/")
+            && lower.ends_with(".xml")
+            && report.network_config.is_none()
+            && xml_probed < MAX_XML_PROBES
+        {
+            // R8 renames resources, so the config is found by its root
+            // element, not its file name.
+            xml_probed += 1;
+            let mut buf = Vec::new();
+            if (&mut entry).take(1024 * 1024).read_to_end(&mut buf).is_ok()
+                && buf.starts_with(&[0x03, 0x00, 0x08, 0x00])
             {
-                report.signing.debug_certificate = true;
+                report.network_config = super::apk_audit::parse_network_config(&buf);
             }
         } else if lower.starts_with("assets/") || lower.starts_with("res/raw/") {
             if let Some(packer) = packer_asset(&lower) {
@@ -298,6 +314,14 @@ pub fn inspect(data: &[u8]) -> ApkReport {
     }
 
     // v2/v3 signatures live in a block before the central directory.
+    let (v2, v3, certs) = signing_block_certs(data);
+    report.signing.v2 = v2;
+    report.signing.v3 = v3;
+    report.certificates = if certs.is_empty() {
+        v1_cert.into_iter().collect()
+    } else {
+        certs
+    };
     if contains(data, b"APK Sig Block 42") {
         report.signing.v2_plus = true;
         if !report.signing.debug_certificate && contains(data, b"Android Debug") {
@@ -551,12 +575,125 @@ fn scan_dex(dex: &[u8], apis: &mut BTreeSet<Indicator>, iocs: &mut BTreeSet<Stri
     }
 }
 
+// ── Signing certificates ─────────────────────────────────────────────────
+
+fn u64_at(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// The length-prefixed (u32 LE) item at `at`, and the offset after it.
+fn lp_at(b: &[u8], at: usize) -> Option<(&[u8], usize)> {
+    let len = u32_at(b, at)? as usize;
+    let end = at.checked_add(4)?.checked_add(len)?;
+    Some((b.get(at + 4..end)?, end))
+}
+
+/// Which of v2 and v3 the APK Signing Block holds, and the certificates of
+/// their signers (DER), without duplicates. The block sits right before the
+/// central directory; see source.android.com/docs/security/features/apksigning/v2.
+pub fn signing_block_certs(data: &[u8]) -> (bool, bool, Vec<Vec<u8>>) {
+    let none = (false, false, vec![]);
+    let Some(block) = signing_block(data) else {
+        return none;
+    };
+    let (mut v2, mut v3) = (false, false);
+    let mut certs: Vec<Vec<u8>> = Vec::new();
+    let mut at = 8;
+    // Pairs end where the trailing size and magic begin.
+    let end = block.len().saturating_sub(24);
+    while at + 12 <= end {
+        let Some(len) = u64_at(block, at).and_then(|l| usize::try_from(l).ok()) else {
+            break;
+        };
+        let Some(value) = at
+            .checked_add(12)
+            .zip(at.checked_add(8).and_then(|a| a.checked_add(len)))
+            .and_then(|(s, e)| block.get(s..e))
+        else {
+            break;
+        };
+        let id = u32_at(block, at + 8).unwrap_or(0);
+        if id == V2_BLOCK_ID || id == V3_BLOCK_ID {
+            if id == V2_BLOCK_ID {
+                v2 = true;
+            } else {
+                v3 = true;
+            }
+            for cert in signer_certs(value) {
+                if certs.len() < MAX_CERTS && !certs.contains(&cert) {
+                    certs.push(cert);
+                }
+            }
+        }
+        at += 8 + len;
+    }
+    (v2, v3, certs)
+}
+
+/// The APK Signing Block, from its leading size field to its magic.
+fn signing_block(data: &[u8]) -> Option<&[u8]> {
+    // End of central directory record: 22 bytes plus a comment of up to 64 KB.
+    let floor = data.len().saturating_sub(22 + 65_535);
+    let eocd = (floor..data.len().saturating_sub(21))
+        .rev()
+        .find(|&i| data[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])?;
+    let cd = u32_at(data, eocd + 16)? as usize;
+    if cd < 32 || cd > data.len() || data.get(cd - 16..cd)? != b"APK Sig Block 42" {
+        return None;
+    }
+    let size = usize::try_from(u64_at(data, cd - 24)?).ok()?;
+    let start = cd.checked_sub(size)?.checked_sub(8)?;
+    data.get(start..cd)
+}
+
+/// Certificates of every signer in a v2 or v3 signature value. Both start
+/// each signer with its signed data, whose first two fields are the digests
+/// and the certificates.
+fn signer_certs(value: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let Some((signers, _)) = lp_at(value, 0) else {
+        return out;
+    };
+    let mut at = 0;
+    while let Some((signer, next)) = lp_at(signers, at) {
+        at = next;
+        let Some((signed, _)) = lp_at(signer, 0) else {
+            continue;
+        };
+        let Some((_, after_digests)) = lp_at(signed, 0) else {
+            continue;
+        };
+        let Some((cert_seq, _)) = lp_at(signed, after_digests) else {
+            continue;
+        };
+        let mut c = 0;
+        while let Some((cert, next)) = lp_at(cert_seq, c) {
+            out.push(cert.to_vec());
+            c = next;
+        }
+    }
+    out
+}
+
+/// The signing certificate inside a v1 signature file (PKCS#7 SignedData):
+/// the first DER sequence that parses as an X.509 certificate.
+pub fn pkcs7_cert(der: &[u8]) -> Option<Vec<u8>> {
+    (0..der.len().saturating_sub(4))
+        .filter(|&i| der[i] == 0x30 && der[i + 1] == 0x82)
+        .find_map(|i| {
+            let tail = &der[i..];
+            let (rest, _) = x509_parser::parse_x509_certificate(tail).ok()?;
+            Some(tail[..tail.len() - rest.len()].to_vec())
+        })
+}
+
 // ── Binary XML (AXML) ────────────────────────────────────────────────────
 
 const RES_STRING_POOL: u16 = 0x0001;
 const RES_XML_RESOURCE_MAP: u16 = 0x0180;
 const RES_XML_START_ELEMENT: u16 = 0x0102;
 const RES_XML_END_ELEMENT: u16 = 0x0103;
+const RES_XML_CDATA: u16 = 0x0104;
 const NO_INDEX: u32 = 0xFFFF_FFFF;
 
 /// android:* attribute resource ids, so stripped attribute names resolve.
@@ -672,6 +809,8 @@ pub(crate) enum XmlEvent<'a> {
     Start(&'a str, &'a HashMap<String, AttrValue>, &'a [String]),
     /// An element closes.
     End(&'a str),
+    /// Text inside the open element.
+    Text(&'a str),
 }
 
 /// Walk a binary XML file (AXML), calling `on_event` as each element opens
@@ -729,6 +868,12 @@ pub(crate) fn walk_axml(data: &[u8], mut on_event: impl FnMut(XmlEvent)) -> bool
             RES_XML_END_ELEMENT => {
                 if let Some(tag) = stack.pop() {
                     on_event(XmlEvent::End(&tag));
+                }
+            }
+            RES_XML_CDATA => {
+                if let Some(text) = u32_at(chunk, header_size).and_then(|i| strings.get(i as usize))
+                {
+                    on_event(XmlEvent::Text(text));
                 }
             }
             _ => {}
@@ -797,6 +942,7 @@ pub fn parse_axml(data: &[u8]) -> Option<Manifest> {
                 }
             }
         }
+        XmlEvent::Text(_) => {}
     });
     manifest.components.extend(finished);
     if let Some(c) = current.take() {
@@ -1408,8 +1554,10 @@ pub(crate) mod tests {
     pub(crate) enum Node {
         Start(&'static str, Vec<(&'static str, V)>),
         End(&'static str),
+        /// Text inside an element, as in `<domain>example.com</domain>`.
+        Text(&'static str),
     }
-    use Node::{End, Start};
+    use Node::{End, Start, Text};
 
     fn android_id(name: &str) -> Option<u32> {
         Some(match name {
@@ -1498,6 +1646,19 @@ pub(crate) mod tests {
                     body.extend(16u16.to_le_bytes());
                     body.extend(((chunk.len() + 8) as u32).to_le_bytes());
                     body.extend(chunk);
+                }
+                Text(text) => {
+                    let i = intern(text, &mut pool);
+                    body.extend(RES_XML_CDATA.to_le_bytes());
+                    body.extend(16u16.to_le_bytes());
+                    body.extend(28u32.to_le_bytes());
+                    body.extend(0u32.to_le_bytes()); // line
+                    body.extend(NO_INDEX.to_le_bytes()); // comment
+                    body.extend(i.to_le_bytes());
+                    body.extend(8u16.to_le_bytes());
+                    body.push(0);
+                    body.push(0x03);
+                    body.extend(i.to_le_bytes());
                 }
                 End(tag) => {
                     let tag_i = intern(tag, &mut pool);
@@ -1715,6 +1876,128 @@ pub(crate) mod tests {
         let m = parse_axml(&axml(&manifest(&[], app), false)).unwrap();
         let filters: Vec<_> = m.components.iter().map(|c| c.has_intent_filter).collect();
         assert_eq!(filters, vec![true, false]);
+    }
+
+    pub(crate) const RELEASE_CERT: &[u8] = include_bytes!("testdata/release.der");
+    pub(crate) const DEBUG_CERT: &[u8] = include_bytes!("testdata/debug.der");
+
+    fn lp(v: &[u8]) -> Vec<u8> {
+        let mut out = (v.len() as u32).to_le_bytes().to_vec();
+        out.extend_from_slice(v);
+        out
+    }
+
+    /// The value of a v2 or v3 signature block pair holding one signer
+    /// with `cert`, laid out as apksigner writes it.
+    fn signer_value(cert: &[u8], v3: bool) -> Vec<u8> {
+        let mut signed = lp(&[]); // digests
+        signed.extend(lp(&lp(cert))); // certificates
+        if v3 {
+            signed.extend(24u32.to_le_bytes());
+            signed.extend(i32::MAX.to_le_bytes());
+        }
+        signed.extend(lp(&[])); // additional attributes
+        let mut signer = lp(&signed);
+        if v3 {
+            signer.extend(24u32.to_le_bytes());
+            signer.extend(i32::MAX.to_le_bytes());
+        }
+        signer.extend(lp(&[])); // signatures
+        signer.extend(lp(b"public key"));
+        lp(&lp(&signer))
+    }
+
+    /// `zip` with an APK Signing Block holding `pairs` inserted before its
+    /// central directory, and the end record pointed past it.
+    pub(crate) fn with_signing_block(zip: &[u8], pairs: &[(u32, Vec<u8>)]) -> Vec<u8> {
+        let eocd = (0..zip.len() - 21)
+            .rev()
+            .find(|&i| zip[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
+            .unwrap();
+        let cd = u32_at(zip, eocd + 16).unwrap() as usize;
+        let mut body = Vec::new();
+        for (id, value) in pairs {
+            body.extend(((value.len() + 4) as u64).to_le_bytes());
+            body.extend(id.to_le_bytes());
+            body.extend(value);
+        }
+        let size = (body.len() + 8 + 16) as u64;
+        let mut block = size.to_le_bytes().to_vec();
+        block.extend(body);
+        block.extend(size.to_le_bytes());
+        block.extend(b"APK Sig Block 42");
+        let mut out = zip[..cd].to_vec();
+        out.extend(&block);
+        out.extend(&zip[cd..]);
+        let new_eocd = eocd + block.len();
+        out[new_eocd + 16..new_eocd + 20]
+            .copy_from_slice(&((cd + block.len()) as u32).to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn signing_block_certificates_are_read() {
+        let zip = apk(&[], b"", &[]);
+        let v2 = with_signing_block(&zip, &[(V2_BLOCK_ID, signer_value(RELEASE_CERT, false))]);
+        assert_eq!(
+            signing_block_certs(&v2),
+            (true, false, vec![RELEASE_CERT.to_vec()])
+        );
+        let v3 = with_signing_block(
+            &zip,
+            &[
+                (V2_BLOCK_ID, signer_value(RELEASE_CERT, false)),
+                (V3_BLOCK_ID, signer_value(RELEASE_CERT, true)),
+            ],
+        );
+        let (has_v2, has_v3, certs) = signing_block_certs(&v3);
+        assert!(has_v2 && has_v3);
+        assert_eq!(certs, vec![RELEASE_CERT.to_vec()]);
+        assert_eq!(signing_block_certs(&zip), (false, false, vec![]));
+    }
+
+    #[test]
+    fn pkcs7_cert_found_after_header() {
+        let mut pkcs7 = b"\x30\x82\x07\x00\x06\x09junk\x30\x82\x00".to_vec();
+        pkcs7.extend_from_slice(RELEASE_CERT);
+        pkcs7.extend_from_slice(b"\x31\x00trailing signer info");
+        assert_eq!(pkcs7_cert(&pkcs7), Some(RELEASE_CERT.to_vec()));
+        assert_eq!(pkcs7_cert(b"\x30\x82 release certificate"), None);
+    }
+
+    #[test]
+    fn inspect_reads_certificates_and_network_config() {
+        let nsc = axml(
+            &[
+                Start("network-security-config", vec![]),
+                Start(
+                    "base-config",
+                    vec![("cleartextTrafficPermitted", V::B(false))],
+                ),
+                End("base-config"),
+                End("network-security-config"),
+            ],
+            false,
+        );
+        let m = axml(&manifest(&[], launcher()), false);
+        let zip = apk(
+            &m,
+            b"",
+            &[("res/xml/a1.xml", &nsc), ("res/layout/main.xml", &m)],
+        );
+        let data = with_signing_block(&zip, &[(V2_BLOCK_ID, signer_value(RELEASE_CERT, false))]);
+        let r = inspect(&data);
+        assert_eq!(r.certificates, vec![RELEASE_CERT.to_vec()]);
+        assert!(r.signing.v2 && !r.signing.v3);
+        assert_eq!(r.network_config.unwrap().cleartext_base, Some(false));
+
+        // v1 only: the certificate comes from the PKCS#7 file.
+        let mut pkcs7 = b"\x30\x82\x07\x00".to_vec();
+        pkcs7.extend_from_slice(RELEASE_CERT);
+        let r = inspect(&apk(&m, b"", &[("META-INF/CERT.RSA", &pkcs7)]));
+        assert_eq!(r.certificates, vec![RELEASE_CERT.to_vec()]);
+        assert!(r.signing.v1 && !r.signing.v2);
+        assert!(r.network_config.is_none());
     }
 
     #[test]
