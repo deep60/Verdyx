@@ -137,7 +137,7 @@ pub struct Signing {
     pub debug_certificate: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ApkReport {
     pub manifest: Option<Manifest>,
     pub dex_files: usize,

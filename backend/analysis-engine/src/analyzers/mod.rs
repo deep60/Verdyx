@@ -34,6 +34,7 @@ pub struct DetailedEngineReport {
 
 // Re-export all analyzer modules
 pub mod apk_analyzer;
+pub mod apk_audit;
 pub mod dynamic_analyzer;
 pub mod hash_analyzer;
 pub mod heuristic_engine;
