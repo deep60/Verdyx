@@ -55,9 +55,12 @@ pub struct Finding {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Audit {
-    pub grade: char,
-    pub score: u8,
+    /// A to F; `None` when the app couldn't be read well enough to grade.
+    pub grade: Option<char>,
+    pub score: Option<u8>,
     pub label: &'static str,
+    /// Why there is no grade, when there isn't one.
+    pub note: Option<&'static str>,
     pub findings: Vec<Finding>,
     pub certificate: Option<CertInfo>,
     pub network: Option<NetworkConfig>,
@@ -114,7 +117,7 @@ pub fn audit(r: &ApkReport) -> Audit {
     let mut findings = Vec::new();
     let target = r.manifest.as_ref().map(target_sdk).unwrap_or(1);
     if let Some(m) = &r.manifest {
-        manifest_findings(m, r.network_config.is_some(), &mut findings);
+        manifest_findings(m, m.network_security_config, &mut findings);
     }
     if let Some(n) = &r.network_config {
         network_findings(n, target, &mut findings);
@@ -139,10 +142,22 @@ pub fn audit(r: &ApkReport) -> Audit {
         .collect();
     tracker_findings(&trackers, &mut findings);
     findings.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.id.cmp(b.id)));
-    let (score, grade) = grade(&findings);
+    // Without the manifest most checks can't run, and a letter would read
+    // as "checked and fine".
+    let (score, grade, note) = if r.manifest.is_some() {
+        let (score, grade) = grade(&findings);
+        (Some(score), Some(grade), None)
+    } else {
+        (
+            None,
+            None,
+            Some("The app's manifest couldn't be read, so it wasn't graded."),
+        )
+    };
     Audit {
         grade,
         score,
+        note,
         label: LABEL,
         findings,
         certificate,
@@ -235,7 +250,10 @@ fn schemes(s: &Signing) -> Vec<&'static str> {
 }
 
 fn signing_findings(s: &Signing, cert: Option<&CertInfo>, out: &mut Vec<Finding>) {
-    if !s.v1 && !s.v2_plus {
+    // From the parsed signing block: the block's magic text can also sit
+    // inside a signed app the APK merely carries.
+    let block = s.v2 || s.v3;
+    if !s.v1 && !block {
         out.push(finding(
             "unsigned",
             "The app is not signed",
@@ -247,7 +265,7 @@ fn signing_findings(s: &Signing, cert: Option<&CertInfo>, out: &mut Vec<Finding>
         ));
         return;
     }
-    if s.v1 && !s.v2_plus {
+    if s.v1 && !block {
         out.push(finding(
             "v1_only",
             "Signed only with the old v1 scheme",
@@ -693,6 +711,13 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_app_is_not_graded() {
+        let a = audit(&ApkReport::default());
+        assert_eq!((a.grade, a.score), (None, None));
+        assert!(a.note.is_some());
+    }
+
+    #[test]
     fn grade_bands() {
         assert_eq!(grade(&[]), (100, 'A'));
         assert_eq!(grade(&[finding(Severity::High)]), (80, 'B'));
@@ -716,7 +741,7 @@ mod tests {
     fn well_set_up_app_has_no_findings() {
         let a = audit(&app(sdk(26, 34)));
         assert!(a.findings.is_empty(), "{:?}", ids(&a));
-        assert_eq!((a.score, a.grade), (100, 'A'));
+        assert_eq!((a.score, a.grade), (Some(100), Some('A')));
         assert_eq!(a.label, "Static check, not a MASVS certification");
     }
 
@@ -998,6 +1023,7 @@ mod tests {
         // Target 27 allows cleartext by default, but the config forbids it.
         let mut m = sdk(26, 27);
         m.cleartext_traffic = None;
+        m.network_security_config = true;
         let mut r = signed(report(m), RELEASE_CERT);
         r.network_config = Some(nsc(&[
             Start(
@@ -1109,7 +1135,7 @@ mod tests {
         let a = audit(&with_credentials(&["google_api_key"]));
         assert_eq!(ids(&a), vec!["hardcoded_credentials"]);
         assert_eq!(a.findings[0].severity, Severity::Info);
-        assert_eq!((a.score, a.grade), (100, 'A'));
+        assert_eq!((a.score, a.grade), (Some(100), Some('A')));
     }
 
     #[test]
@@ -1148,7 +1174,7 @@ mod tests {
             let r = crate::analyzers::apk_analyzer::inspect(&std::fs::read(&path).unwrap());
             let a = audit(&r);
             println!(
-                "{} {} {}",
+                "{:?} {:?} {}",
                 a.grade,
                 a.score,
                 path.file_name().unwrap().to_string_lossy()
