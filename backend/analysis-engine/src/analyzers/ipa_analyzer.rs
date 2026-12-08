@@ -18,6 +18,8 @@ const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 const MAX_ENTRIES: usize = 50_000;
 /// Largest Info.plist or provisioning profile read.
 const MAX_PLIST_BYTES: u64 = 4 * 1024 * 1024;
+/// Largest main executable read.
+const MAX_EXECUTABLE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// What the security audit needs from an iOS app.
 #[derive(Debug, Clone, Default)]
@@ -91,7 +93,121 @@ pub struct Entitlements {
 
 /// The main executable.
 #[derive(Debug, Clone, Default)]
-pub struct BinaryInfo {}
+pub struct BinaryInfo {
+    /// App Store encryption (`cryptid` ≠ 0) on any architecture.
+    pub encrypted: bool,
+    /// Any architecture carries a code signature.
+    pub code_signature: bool,
+    pub slices: Vec<Slice>,
+}
+
+/// One architecture of the executable.
+#[derive(Debug, Clone, Default)]
+pub struct Slice {
+    pub arch: String,
+    pub pie: bool,
+    pub stack_protector: bool,
+}
+
+/// Most architectures read from a universal binary; real apps have one to
+/// three.
+const MAX_SLICES: usize = 8;
+const MH_PIE: u32 = 0x0020_0000;
+const CSMAGIC_EMBEDDED_SIGNATURE: u32 = 0xfade_0cc0;
+const CSMAGIC_EMBEDDED_ENTITLEMENTS: u32 = 0xfade_7171;
+
+fn arch_name(cputype: u32, cpusubtype: u32) -> String {
+    match (cputype, cpusubtype & 0xff) {
+        (0x0100_000c, 2) => "arm64e".to_string(),
+        (0x0100_000c, _) => "arm64".to_string(),
+        (12, 11) => "armv7s".to_string(),
+        (12, _) => "armv7".to_string(),
+        (0x0100_0007, _) => "x86_64".to_string(),
+        (n, _) => format!("cpu {n}"),
+    }
+}
+
+/// Hardening, encryption and signed entitlements of an executable, or why
+/// it couldn't be read. Every architecture of a universal binary is checked.
+pub fn read_executable(bytes: &[u8]) -> Result<(BinaryInfo, Option<Entitlements>), String> {
+    use goblin::mach::Mach;
+    let mut info = BinaryInfo::default();
+    let mut ents = None;
+    match Mach::parse(bytes).map_err(|e| e.to_string())? {
+        Mach::Binary(m) => read_slice(&m, bytes, &mut info, &mut ents)?,
+        Mach::Fat(multi) => {
+            if multi.narches > MAX_SLICES {
+                return Err(format!("{} architectures", multi.narches));
+            }
+            for arch in multi.iter_arches() {
+                let arch = arch.map_err(|e| e.to_string())?;
+                let data = bytes
+                    .get(arch.offset as usize..)
+                    .and_then(|d| d.get(..arch.size as usize))
+                    .ok_or("architecture out of range")?;
+                let m = goblin::mach::MachO::parse(data, 0).map_err(|e| e.to_string())?;
+                read_slice(&m, data, &mut info, &mut ents)?;
+            }
+        }
+    }
+    if info.slices.is_empty() {
+        return Err("no architectures".to_string());
+    }
+    Ok((info, ents))
+}
+
+fn read_slice(
+    m: &goblin::mach::MachO,
+    data: &[u8],
+    info: &mut BinaryInfo,
+    ents: &mut Option<Entitlements>,
+) -> Result<(), String> {
+    use goblin::mach::load_command::CommandVariant;
+    for lc in &m.load_commands {
+        match &lc.command {
+            CommandVariant::EncryptionInfo32(c) => info.encrypted |= c.cryptid != 0,
+            CommandVariant::EncryptionInfo64(c) => info.encrypted |= c.cryptid != 0,
+            CommandVariant::CodeSignature(c) => {
+                info.code_signature = true;
+                let sig = data
+                    .get(c.dataoff as usize..)
+                    .and_then(|d| d.get(..c.datasize as usize))
+                    .ok_or("code signature out of range")?;
+                if ents.is_none() {
+                    *ents = signed_entitlements(sig);
+                }
+            }
+            _ => {}
+        }
+    }
+    info.slices.push(Slice {
+        arch: arch_name(m.header.cputype, m.header.cpusubtype),
+        pie: m.header.flags & MH_PIE != 0,
+        stack_protector: find(data, b"___stack_chk_guard", 0).is_some()
+            || find(data, b"___stack_chk_fail", 0).is_some(),
+    });
+    Ok(())
+}
+
+/// The XML entitlements in a code signature's SuperBlob (big-endian).
+fn signed_entitlements(sig: &[u8]) -> Option<Entitlements> {
+    let be = |at: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(sig.get(at..at + 4)?.try_into().ok()?))
+    };
+    if be(0)? != CSMAGIC_EMBEDDED_SIGNATURE {
+        return None;
+    }
+    for i in 0..be(8)?.min(32) as usize {
+        let offset = be(12 + i * 8 + 4)? as usize;
+        if be(offset)? != CSMAGIC_EMBEDDED_ENTITLEMENTS {
+            continue;
+        }
+        let len = be(offset + 4)? as usize;
+        let xml = sig.get(offset + 8..offset.checked_add(len)?)?;
+        return parse_dict(xml).ok().map(|d| entitlements_from(&d));
+    }
+    None
+}
 
 /// `Payload/<Name>.app/` when `name` is that app's own Info.plist. Plists
 /// of extensions and Watch apps sit deeper and don't count.
@@ -156,7 +272,22 @@ pub fn inspect(data: &[u8]) -> IpaReport {
         .map(str::to_string)
         .collect();
     report.frameworks = frameworks.into_iter().collect();
-    report.entitlements = report.profile.as_ref().and_then(|p| p.entitlements.clone());
+    let mut signed_ents = None;
+    if let Some(exe) = report.info.as_ref().map(|i| i.executable.clone()) {
+        match read_entry(&mut archive, &format!("{root}{exe}"), MAX_EXECUTABLE_BYTES)
+            .and_then(|b| read_executable(&b))
+        {
+            Ok((binary, ents)) => {
+                report.signed |= binary.code_signature;
+                report.binary = Some(binary);
+                signed_ents = ents;
+            }
+            Err(e) => report.errors.push(format!("executable: {e}")),
+        }
+    }
+    // What the app was signed with wins; the profile only says what it may have.
+    report.entitlements =
+        signed_ents.or_else(|| report.profile.as_ref().and_then(|p| p.entitlements.clone()));
     report
 }
 
@@ -565,5 +696,197 @@ pub(crate) mod tests {
         let r = inspect(&ipa(&[("Payload/Notes.app/Info.plist", b"not a plist")]));
         assert!(r.info.is_none());
         assert!(!r.errors.is_empty());
+    }
+
+    const ARM64: (u32, u32) = (0x0100_000c, 0);
+    const ARMV7: (u32, u32) = (12, 9);
+
+    /// A minimal arm64 executable.
+    pub(crate) fn macho(pie: bool, canary: bool, cryptid: u32, ents: Option<&str>) -> Vec<u8> {
+        macho_for(ARM64, pie, canary, cryptid, ents)
+    }
+
+    /// A minimal 64-bit Mach-O executable: a __TEXT segment, an encryption
+    /// command, an optional code signature holding `ents` as entitlements,
+    /// and the stack-protection symbol in its body when `canary`.
+    fn macho_for(
+        cpu: (u32, u32),
+        pie: bool,
+        canary: bool,
+        cryptid: u32,
+        ents: Option<&str>,
+    ) -> Vec<u8> {
+        let le = |v: u32| v.to_le_bytes();
+        let mut cmds = Vec::new();
+        // LC_SEGMENT_64 __TEXT
+        cmds.extend(le(0x19));
+        cmds.extend(le(72));
+        cmds.extend(b"__TEXT\0\0\0\0\0\0\0\0\0\0");
+        cmds.extend([0u8; 32]);
+        cmds.extend([0u8; 16]);
+        // LC_ENCRYPTION_INFO_64
+        cmds.extend(le(0x2c));
+        cmds.extend(le(24));
+        cmds.extend(le(0x4000));
+        cmds.extend(le(0x1000));
+        cmds.extend(le(cryptid));
+        cmds.extend(le(0));
+        let ncmds = if ents.is_some() { 3 } else { 2 };
+        let sizeofcmds = cmds.len() as u32 + if ents.is_some() { 16 } else { 0 };
+        let mut body: Vec<u8> = Vec::new();
+        body.extend(b"\0padding\0");
+        if canary {
+            body.extend(b"___stack_chk_guard\0");
+        }
+        let header_len = 32 + sizeofcmds as usize;
+        let mut sig = Vec::new();
+        if let Some(xml) = ents {
+            let be = |v: u32| v.to_be_bytes();
+            let blob_len = 8 + xml.len() as u32;
+            sig.extend(be(0xfade_0cc0));
+            sig.extend(be(20 + blob_len));
+            sig.extend(be(1));
+            sig.extend(be(5));
+            sig.extend(be(20));
+            sig.extend(be(0xfade_7171));
+            sig.extend(be(blob_len));
+            sig.extend(xml.as_bytes());
+            // LC_CODE_SIGNATURE
+            cmds.extend(le(0x1d));
+            cmds.extend(le(16));
+            cmds.extend(le((header_len + body.len()) as u32));
+            cmds.extend(le(sig.len() as u32));
+        }
+        let mut out = Vec::new();
+        out.extend(le(0xfeed_facf));
+        out.extend(le(cpu.0));
+        out.extend(le(cpu.1));
+        out.extend(le(2)); // MH_EXECUTE
+        out.extend(le(ncmds));
+        out.extend(le(sizeofcmds));
+        out.extend(le(if pie { 0x0020_0000 } else { 0 }));
+        out.extend(le(0));
+        out.extend(cmds);
+        out.extend(body);
+        out.extend(sig);
+        out
+    }
+
+    /// A universal binary holding `slices` (each arm64 or armv7 by its header).
+    fn fat(slices: &[Vec<u8>]) -> Vec<u8> {
+        let be = |v: u32| v.to_be_bytes();
+        let align = 0x4000usize;
+        let mut out = Vec::new();
+        out.extend(be(0xcafe_babe));
+        out.extend(be(slices.len() as u32));
+        let mut offset = align;
+        for s in slices {
+            out.extend(be(u32::from_le_bytes(s[4..8].try_into().unwrap())));
+            out.extend(be(u32::from_le_bytes(s[8..12].try_into().unwrap())));
+            out.extend(be(offset as u32));
+            out.extend(be(s.len() as u32));
+            out.extend(be(14));
+            offset += s.len().div_ceil(align) * align;
+        }
+        for s in slices {
+            out.resize(out.len().div_ceil(align) * align, 0);
+            out.extend(s);
+        }
+        out
+    }
+
+    const DEBUG_ENTS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>get-task-allow</key><true/></dict></plist>"#;
+
+    #[test]
+    fn reads_hardening_and_encryption() {
+        let (b, _) = read_executable(&macho(true, true, 0, None)).unwrap();
+        assert!(!b.encrypted);
+        assert_eq!(b.slices.len(), 1);
+        assert_eq!(b.slices[0].arch, "arm64");
+        assert!(b.slices[0].pie && b.slices[0].stack_protector);
+        let (b, _) = read_executable(&macho(false, false, 1, None)).unwrap();
+        assert!(b.encrypted);
+        assert!(!b.slices[0].pie && !b.slices[0].stack_protector);
+    }
+
+    #[test]
+    fn reads_entitlements_from_the_code_signature() {
+        let (b, e) = read_executable(&macho(true, true, 0, Some(DEBUG_ENTS))).unwrap();
+        assert!(b.code_signature);
+        assert_eq!(e.unwrap().get_task_allow, Some(true));
+    }
+
+    #[test]
+    fn fat_binary_checks_every_slice() {
+        let bin = fat(&[
+            macho(true, true, 0, None),
+            macho_for(ARMV7, false, true, 0, None),
+        ]);
+        let (b, _) = read_executable(&bin).unwrap();
+        let archs: Vec<_> = b.slices.iter().map(|s| (s.arch.as_str(), s.pie)).collect();
+        assert_eq!(archs, vec![("arm64", true), ("armv7", false)]);
+    }
+
+    #[test]
+    fn damaged_binary_and_profile_do_not_panic() {
+        let good = macho(true, true, 0, Some(DEBUG_ENTS));
+        assert!(read_executable(&good[..20]).is_err());
+        // The code signature's offset points past the end.
+        let mut bad_sig = good.clone();
+        let at = bad_sig
+            .windows(4)
+            .position(|w| w == 0x1du32.to_le_bytes())
+            .unwrap();
+        bad_sig[at + 8..at + 12].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
+        assert!(read_executable(&bad_sig).is_err());
+        // A universal header claiming 1000 slices.
+        let mut many = fat(&[macho(true, true, 0, None)]);
+        many[4..8].copy_from_slice(&1000u32.to_be_bytes());
+        assert!(read_executable(&many).is_err());
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            ("Payload/Notes.app/Notes", b"abc"),
+            (
+                "Payload/Notes.app/embedded.mobileprovision",
+                b"no plist here",
+            ),
+        ]));
+        assert!(r.binary.is_none());
+        assert!(r.info.is_some());
+        assert_eq!(r.errors.len(), 2, "{:?}", r.errors);
+    }
+
+    #[test]
+    fn profile_entitlements_are_the_fallback() {
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            ("Payload/Notes.app/Notes", &macho(true, true, 0, None)),
+            (
+                "Payload/Notes.app/embedded.mobileprovision",
+                &profile(profile_dict(2, false, true)),
+            ),
+        ]));
+        assert!(r.binary.is_some());
+        assert!(!r.signed);
+        assert_eq!(r.entitlements.unwrap().get_task_allow, Some(true));
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            (
+                "Payload/Notes.app/Notes",
+                &macho(true, true, 0, Some(DEBUG_ENTS)),
+            ),
+        ]));
+        assert!(r.signed);
+        assert_eq!(r.entitlements.unwrap().get_task_allow, Some(true));
     }
 }
