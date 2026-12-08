@@ -216,7 +216,94 @@ pub fn tracker_category(name: &str) -> Option<&'static str> {
 /// iOS tracker SDKs: name, category and marker. A marker starting `fw:` is a
 /// framework folder name; any other is a class-name prefix of at least 8
 /// characters, searched for in the executable.
-pub const IOS_TRACKERS: &[(&str, &str, &str)] = &[];
+/// Names match the Android table where the SDK is the same, so one tracker
+/// has one category.
+pub const IOS_TRACKERS: &[(&str, &str, &str)] = &[
+    (
+        "Google Firebase Analytics",
+        "analytics",
+        "fw:FirebaseAnalytics",
+    ),
+    ("Google Firebase Analytics", "analytics", "FIRAnalytics"),
+    (
+        "Firebase Crashlytics",
+        "crash reporting",
+        "fw:FirebaseCrashlytics",
+    ),
+    ("Firebase Crashlytics", "crash reporting", "FIRCrashlytics"),
+    ("Google AdMob", "advertising", "fw:GoogleMobileAds"),
+    ("Google AdMob", "advertising", "GADMobileAds"),
+    ("Facebook Analytics", "analytics", "fw:FBSDKCoreKit"),
+    ("Facebook Analytics", "analytics", "FBSDKAppEvents"),
+    (
+        "Facebook Audience Network",
+        "advertising",
+        "fw:FBAudienceNetwork",
+    ),
+    ("Facebook Audience Network", "advertising", "FBAdSettings"),
+    ("AppsFlyer", "attribution", "fw:AppsFlyerLib"),
+    ("AppsFlyer", "attribution", "AppsFlyerLib"),
+    ("Adjust", "attribution", "fw:AdjustSdk"),
+    ("Adjust", "attribution", "ADJConfig"),
+    ("Branch", "attribution", "fw:Branch"),
+    ("Branch", "attribution", "BranchUniversalObject"),
+    ("Amplitude", "analytics", "fw:Amplitude"),
+    ("Amplitude", "analytics", "fw:AmplitudeSwift"),
+    ("Mixpanel", "analytics", "fw:Mixpanel"),
+    ("Mixpanel", "analytics", "MixpanelInstance"),
+    ("Segment", "analytics", "fw:Segment"),
+    ("Segment", "analytics", "SEGAnalyticsConfiguration"),
+    ("Sentry", "crash reporting", "fw:Sentry"),
+    ("Sentry", "crash reporting", "SentrySDK"),
+    ("Bugsnag", "crash reporting", "fw:Bugsnag"),
+    ("Bugsnag", "crash reporting", "BugsnagConfiguration"),
+    ("AppLovin", "advertising", "fw:AppLovinSDK"),
+    ("AppLovin", "advertising", "ALSdkSettings"),
+    ("Unity Ads", "advertising", "fw:UnityAds"),
+    ("Unity Ads", "advertising", "UnityAdsInitializationDelegate"),
+    ("OneSignal", "analytics", "fw:OneSignal"),
+    ("OneSignal", "analytics", "fw:OneSignalFramework"),
+    ("Braze", "analytics", "fw:BrazeKit"),
+    ("Braze", "analytics", "fw:Appboy_iOS_SDK"),
+    ("Flurry", "analytics", "fw:Flurry_iOS_SDK"),
+    ("Flurry", "analytics", "FlurrySessionBuilder"),
+    ("Microsoft Clarity", "analytics", "fw:Clarity"),
+    ("Instabug", "crash reporting", "fw:Instabug"),
+];
+
+lazy_static! {
+    /// Class-name markers of `IOS_TRACKERS`, and the row each came from.
+    static ref IOS_CLASS_ROWS: Vec<usize> = IOS_TRACKERS
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.2.starts_with("fw:"))
+        .map(|(i, _)| i)
+        .collect();
+    static ref IOS_CLASS_SET: RegexSet =
+        RegexSetBuilder::new(IOS_CLASS_ROWS.iter().map(|&i| regex::escape(IOS_TRACKERS[i].2)))
+            .unicode(false)
+            .build()
+            .expect("iOS tracker markers compile");
+}
+
+/// Add the iOS trackers found by framework folder name or by class name in
+/// the executable to `found`.
+pub fn find_ios_trackers(
+    frameworks: &[String],
+    executable: &[u8],
+    found: &mut BTreeSet<&'static str>,
+) {
+    for t in IOS_TRACKERS {
+        if let Some(fw) = t.2.strip_prefix("fw:") {
+            if frameworks.iter().any(|f| f == fw) {
+                found.insert(t.0);
+            }
+        }
+    }
+    for i in IOS_CLASS_SET.matches(executable).into_iter() {
+        found.insert(IOS_TRACKERS[IOS_CLASS_ROWS[i]].0);
+    }
+}
 
 #[cfg(test)]
 mod tests {

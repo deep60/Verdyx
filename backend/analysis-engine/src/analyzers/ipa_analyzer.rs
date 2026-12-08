@@ -9,7 +9,7 @@ use std::io::{Cursor, Read};
 
 use serde::Serialize;
 
-use super::apk_audit_rules::CredentialHit;
+use super::apk_audit_rules::{find_credentials, find_ios_trackers, CredentialHit};
 
 pub const ENGINE_NAME: &str = "iOS App Analyzer";
 
@@ -273,23 +273,51 @@ pub fn inspect(data: &[u8]) -> IpaReport {
         .collect();
     report.frameworks = frameworks.into_iter().collect();
     let mut signed_ents = None;
+    let mut exe_bytes = Vec::new();
     if let Some(exe) = report.info.as_ref().map(|i| i.executable.clone()) {
-        match read_entry(&mut archive, &format!("{root}{exe}"), MAX_EXECUTABLE_BYTES)
-            .and_then(|b| read_executable(&b))
-        {
-            Ok((binary, ents)) => {
-                report.signed |= binary.code_signature;
-                report.binary = Some(binary);
-                signed_ents = ents;
-            }
+        match read_entry(&mut archive, &format!("{root}{exe}"), MAX_EXECUTABLE_BYTES) {
+            Ok(bytes) => exe_bytes = bytes,
             Err(e) => report.errors.push(format!("executable: {e}")),
+        }
+        if !exe_bytes.is_empty() {
+            match read_executable(&exe_bytes) {
+                Ok((binary, ents)) => {
+                    report.signed |= binary.code_signature;
+                    report.binary = Some(binary);
+                    signed_ents = ents;
+                }
+                Err(e) => report.errors.push(format!("executable: {e}")),
+            }
         }
     }
     // What the app was signed with wins; the profile only says what it may have.
     report.entitlements =
         signed_ents.or_else(|| report.profile.as_ref().and_then(|p| p.entitlements.clone()));
+
+    find_credentials(&exe_bytes, "executable", &mut report.credentials);
+    find_ios_trackers(&report.frameworks, &exe_bytes, &mut report.trackers);
+    drop(exe_bytes);
+    let resources: Vec<&String> = names
+        .iter()
+        .filter(|n| {
+            n.strip_prefix(root.as_str())
+                .is_some_and(|rest| TEXT_RESOURCES.iter().any(|ext| rest.ends_with(ext)))
+        })
+        .take(MAX_TEXT_RESOURCES)
+        .collect();
+    for name in resources {
+        // Too large to be a config file: skipped, not an error.
+        if let Ok(bytes) = read_entry(&mut archive, name, MAX_TEXT_RESOURCE_BYTES) {
+            find_credentials(&bytes, &name[root.len()..], &mut report.credentials);
+        }
+    }
     report
 }
+
+/// Bundle files small enough and textual enough to hold a pasted key.
+const TEXT_RESOURCES: &[&str] = &[".plist", ".json", ".strings", ".xcconfig"];
+const MAX_TEXT_RESOURCES: usize = 200;
+const MAX_TEXT_RESOURCE_BYTES: u64 = 1024 * 1024;
 
 /// The whole entry `name`, or why not.
 fn read_entry(
@@ -888,5 +916,98 @@ pub(crate) mod tests {
         ]));
         assert!(r.signed);
         assert_eq!(r.entitlements.unwrap().get_task_allow, Some(true));
+    }
+
+    #[test]
+    fn finds_trackers_by_framework_and_class_name() {
+        let mut exe = macho(true, true, 0, None);
+        exe.extend(b"\0GADMobileAds\0Branch\0");
+        let fw: &[u8] = b"framework binary";
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            ("Payload/Notes.app/Notes", &exe),
+            (
+                "Payload/Notes.app/Frameworks/FirebaseAnalytics.framework/FirebaseAnalytics",
+                fw,
+            ),
+        ]));
+        assert_eq!(r.frameworks, vec!["FirebaseAnalytics"]);
+        let found: Vec<_> = r.trackers.iter().copied().collect();
+        assert_eq!(found, vec!["Google AdMob", "Google Firebase Analytics"]);
+    }
+
+    #[test]
+    fn finds_keys_in_the_executable_and_text_resources() {
+        // Built at run time so no key-shaped text sits in the source.
+        let one = format!("AKIA{}", "7".repeat(16));
+        let two = format!("AKIA{}", "8".repeat(16));
+        let mut exe = macho(true, true, 0, None);
+        exe.extend(format!("\0{one}\0").as_bytes());
+        let json = format!("{{\"k\": \"{two}\"}}");
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            ("Payload/Notes.app/Notes", &exe),
+            ("Payload/Notes.app/config.json", json.as_bytes()),
+        ]));
+        let hits: Vec<_> = r
+            .credentials
+            .iter()
+            .map(|h| (h.kind, h.location.as_str(), h.preview.as_str()))
+            .collect();
+        assert_eq!(
+            hits,
+            vec![
+                ("aws_access_key", "executable", "AKIA…"),
+                ("aws_access_key", "config.json", "AKIA…")
+            ]
+        );
+    }
+
+    #[test]
+    fn google_service_plist_key_is_info() {
+        let key = format!("AIza{}", "Sy0123456789abcdefghijklmnopqrstuvw");
+        let r = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            (
+                "Payload/Notes.app/GoogleService-Info.plist",
+                format!("<string>{key}</string>").as_bytes(),
+            ),
+        ]));
+        assert_eq!(r.credentials.len(), 1);
+        assert_eq!(r.credentials[0].kind, "google_api_key");
+        assert_eq!(r.credentials[0].location, "GoogleService-Info.plist");
+    }
+
+    #[test]
+    fn text_resource_caps_hold() {
+        let key = format!("AKIA{}", "9".repeat(16));
+        let names: Vec<String> = (0..250)
+            .map(|i| format!("Payload/Notes.app/r{i:03}.json"))
+            .collect();
+        let info = info_plist(app_info(), false);
+        let mut entries: Vec<(&str, &[u8])> = vec![("Payload/Notes.app/Info.plist", &info)];
+        let empty: &[u8] = b"{}";
+        entries.extend(names.iter().map(|n| (n.as_str(), empty)));
+        // Past the 200-file cap: never read.
+        entries.push(("Payload/Notes.app/zz-late.json", key.as_bytes()));
+        let mut big = vec![b' '; 2 * 1024 * 1024];
+        big[..20].copy_from_slice(key.as_bytes());
+        entries.insert(1, ("Payload/Notes.app/big.json", &big));
+        let r = inspect(&ipa(&entries));
+        assert!(r.credentials.is_empty(), "{:?}", r.credentials);
+        assert!(
+            r.errors.iter().all(|e| !e.contains("json")),
+            "{:?}",
+            r.errors
+        );
     }
 }
