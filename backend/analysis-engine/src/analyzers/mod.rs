@@ -40,6 +40,7 @@ pub mod dynamic_analyzer;
 pub mod hash_analyzer;
 pub mod heuristic_engine;
 pub mod ipa_analyzer;
+pub mod ipa_audit;
 pub mod office_analyzer;
 pub mod pdf_analyzer;
 pub mod pe_model_analyzer;

@@ -139,7 +139,7 @@ pub fn audit(r: &ApkReport) -> Audit {
         .and_then(|der| cert_info(der, &schemes(&r.signing), now));
     signing_findings(&r.signing, certificate.as_ref(), &mut findings);
     if let Some(c) = &certificate {
-        certificate_findings(c, &mut findings);
+        certificate_findings(c, Platform::Android, &mut findings);
     }
     credential_findings(&r.credentials, Platform::Android, &mut findings);
     let trackers: Vec<Tracker> = r
@@ -358,7 +358,8 @@ pub fn cert_info(der: &[u8], schemes: &[&'static str], now: i64) -> Option<CertI
     })
 }
 
-pub(crate) fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
+pub(crate) fn certificate_findings(c: &CertInfo, platform: Platform, out: &mut Vec<Finding>) {
+    let ios = platform == Platform::Ios;
     if c.debug {
         out.push(debug_certificate(vec![c.subject.clone()]));
     }
@@ -368,8 +369,16 @@ pub(crate) fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
             "The signing certificate has expired",
             Severity::Low,
             "MASVS-RESILIENCE",
-            "Android still installs it, but an expired certificate suggests an unmaintained app or signing setup.",
-            "Keep the key; Android checks the certificate, not its dates. Rotate it with APK Signature Scheme v3 if needed.",
+            if ios {
+                "iOS stops opening development, ad hoc and enterprise builds once their signing certificate expires."
+            } else {
+                "Android still installs it, but an expired certificate suggests an unmaintained app or signing setup."
+            },
+            if ios {
+                "Re-sign the app with a current certificate from your Apple Developer account."
+            } else {
+                "Keep the key; Android checks the certificate, not its dates. Rotate it with APK Signature Scheme v3 if needed."
+            },
             vec![format!("expired {}", c.not_after)],
         ));
     }
@@ -380,7 +389,11 @@ pub(crate) fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
             Severity::Medium,
             "MASVS-CRYPTO",
             "RSA keys under 2048 bits are within reach of well-funded attackers, who could then sign fake updates.",
-            "Rotate to a 2048-bit or larger key with APK Signature Scheme v3 key rotation.",
+            if ios {
+                "Request a new signing certificate from your Apple Developer account and re-sign the app."
+            } else {
+                "Rotate to a 2048-bit or larger key with APK Signature Scheme v3 key rotation."
+            },
             vec![format!("RSA {} bits", c.key_bits.unwrap_or(0))],
         ));
     }
@@ -670,7 +683,7 @@ fn is_open(c: &Component, target: u32) -> bool {
 
 /// Certificate revocation (OCSP, CRL) servers, which answer over HTTP by
 /// design: their replies are signed.
-fn is_revocation_host(host: &str) -> bool {
+pub(crate) fn is_revocation_host(host: &str) -> bool {
     host.starts_with("ocsp")
         || host.starts_with("crl")
         || host.ends_with(".pki.goog")
@@ -1129,7 +1142,7 @@ mod tests {
         let c = cert_info(RELEASE_CERT, &["v2"], far_future).unwrap();
         assert!(c.expired);
         let mut f = Vec::new();
-        certificate_findings(&c, &mut f);
+        certificate_findings(&c, Platform::Android, &mut f);
         assert_eq!(
             f.iter().map(|f| f.id).collect::<Vec<_>>(),
             vec!["cert_expired"]
