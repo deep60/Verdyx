@@ -206,8 +206,17 @@ pub fn find_trackers(dex: &[u8], found: &mut BTreeSet<&'static str>) {
 }
 
 pub fn tracker_category(name: &str) -> Option<&'static str> {
-    TRACKERS.iter().find(|t| t.0 == name).map(|t| t.1)
+    TRACKERS
+        .iter()
+        .chain(IOS_TRACKERS)
+        .find(|t| t.0 == name)
+        .map(|t| t.1)
 }
+
+/// iOS tracker SDKs: name, category and marker. A marker starting `fw:` is a
+/// framework folder name; any other is a class-name prefix of at least 8
+/// characters, searched for in the executable.
+pub const IOS_TRACKERS: &[(&str, &str, &str)] = &[];
 
 #[cfg(test)]
 mod tests {
