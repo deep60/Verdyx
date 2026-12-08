@@ -11,6 +11,7 @@ import { Wallet, Mail, Lock, User, AlertCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SEO } from "@/components/seo";
+import { REGISTER_META } from "@/lib/page-meta";
 import { OAuthButtons } from "@/components/oauth-buttons";
 import { BOUNTIES_ENABLED } from "@/lib/features";
 import { passwordPolicyError } from "@/lib/password-policy";
@@ -82,7 +83,7 @@ export default function Register() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4 aurora-bg">
-      <SEO title="Create Account" description="Create a free Verdyx account and scan files, links and emails with every engine." />
+      <SEO title={REGISTER_META.title} description={REGISTER_META.description} path={REGISTER_META.path} />
 
       <Card className="w-full max-w-md glassmorphism border-primary/20 relative z-10 animate-fade-up">
         <CardHeader className="space-y-1">

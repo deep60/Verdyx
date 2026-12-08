@@ -106,3 +106,13 @@ export function runDate(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
+
+/** The /benchmark page description, with the measured rates of this run. */
+export function benchmarkDescription(data: BenchmarkData): string {
+  const { malware, clean } = data.consensus;
+  return (
+    `Verdyx flagged ${pct(malware.flagged, malware.total)} of ${data.set.malicious} malware samples and ` +
+    `${pct(clean.flagged, clean.total)} of ${data.set.clean.toLocaleString("en-US")} clean files with hash lookups ` +
+    `${data.feeds ? "on" : "off"}. By engine and file type; the method is open source.`
+  );
+}

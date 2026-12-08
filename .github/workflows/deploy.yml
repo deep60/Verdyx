@@ -127,6 +127,10 @@ jobs:
           fi
       - uses: actions/checkout@v7
         if: steps.creds.outputs.ok == 'true'
+        with:
+          # Full history: the build dates each page in sitemap.xml by the last
+          # commit to its source. A shallow clone would date them all today.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         if: steps.creds.outputs.ok == 'true'
         with:

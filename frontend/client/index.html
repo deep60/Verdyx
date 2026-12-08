@@ -12,19 +12,20 @@
       Tags marked data-seo-default are removed by <SEO> once the app renders,
       so each page's own title and description take over.
     -->
-    <title data-seo-default>Verdyx — Malware verdicts you can audit</title>
-    <meta data-seo-default name="description" content="Verdyx runs several malware engines on one file and shows every vote, its confidence, and the evidence. URL scans cover DNS, TLS, mail auth, and the page." />
+    <title data-seo-default>Verdyx — Multi-engine malware &amp; URL scanner with evidence</title>
+    <meta data-seo-default name="description" content="Scan files, links and emails with several malware engines at once and see every engine's vote, confidence and evidence. Free to start, with an API and CLI." />
     <link data-seo-default rel="canonical" href="https://verdyx.dev/" />
     <meta property="og:site_name" content="Verdyx" />
     <meta data-seo-default property="og:type" content="website" />
     <meta data-seo-default property="og:url" content="https://verdyx.dev/" />
-    <meta data-seo-default property="og:title" content="Verdyx — Malware verdicts you can audit" />
+    <meta data-seo-default property="og:title" content="Verdyx — Multi-engine malware &amp; URL scanner with evidence" />
     <meta data-seo-default property="og:description" content="Several malware engines on one file, with every vote, its confidence, and the evidence." />
     <meta data-seo-default property="og:image" content="https://verdyx.dev/og-image.png" />
     <meta data-seo-default property="og:image:width" content="1200" />
     <meta data-seo-default property="og:image:height" content="630" />
+    <meta data-seo-default property="og:image:alt" content="Verdyx: malware verdicts you can audit, engine by engine" />
     <meta data-seo-default name="twitter:card" content="summary_large_image" />
-    <meta data-seo-default name="twitter:title" content="Verdyx — Malware verdicts you can audit" />
+    <meta data-seo-default name="twitter:title" content="Verdyx — Multi-engine malware &amp; URL scanner with evidence" />
     <meta data-seo-default name="twitter:description" content="Several malware engines on one file, with every vote, its confidence, and the evidence." />
     <meta data-seo-default name="twitter:image" content="https://verdyx.dev/og-image.png" />
     <script type="application/ld+json">
@@ -37,7 +38,19 @@
             "name": "Verdyx",
             "url": "https://verdyx.dev/",
             "logo": "https://verdyx.dev/verdyx-logo.png",
-            "description": "Multi-engine malware and URL analysis with auditable verdicts."
+            "description": "Multi-engine malware and URL analysis with auditable verdicts.",
+            "email": "support@verdyx.dev",
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer support",
+              "email": "support@verdyx.dev",
+              "availableLanguage": "en"
+            },
+            "sameAs": [
+              "https://github.com/deep60/Verdyx",
+              "https://www.npmjs.com/package/verdyx",
+              "https://pypi.org/project/verdyx/"
+            ]
           },
           {
             "@type": "WebSite",
@@ -49,11 +62,42 @@
           },
           {
             "@type": "SoftwareApplication",
+            "@id": "https://verdyx.dev/#software",
             "name": "Verdyx",
             "url": "https://verdyx.dev/",
+            "description": "Scan files, links and emails with several malware engines at once. One consensus verdict, with each engine's vote, confidence and evidence. A REST API, a CLI, Python and JavaScript SDKs, a GitHub Action and an MCP server.",
             "applicationCategory": "SecurityApplication",
             "operatingSystem": "Web",
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "image": "https://verdyx.dev/og-image.png",
+            "featureList": [
+              "Multi-engine file scanning with per-engine evidence and a consensus verdict",
+              "URL scans: redirect chain, TLS, DNS and mail authentication, page checks and threat feeds",
+              "Email (.eml) scans of headers, links and attachments",
+              "REST API, CLI, Python and JavaScript SDKs, GitHub Action and MCP server"
+            ],
+            "offers": [
+              {
+                "@type": "Offer",
+                "name": "Free",
+                "price": "0",
+                "priceCurrency": "USD",
+                "url": "https://verdyx.dev/pricing"
+              },
+              {
+                "@type": "Offer",
+                "name": "Team",
+                "price": "99",
+                "priceCurrency": "USD",
+                "url": "https://verdyx.dev/pricing",
+                "priceSpecification": {
+                  "@type": "UnitPriceSpecification",
+                  "price": "99",
+                  "priceCurrency": "USD",
+                  "unitText": "team per month",
+                  "billingDuration": "P1M"
+                }
+              }
+            ],
             "publisher": { "@id": "https://verdyx.dev/#organization" }
           }
         ]

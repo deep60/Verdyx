@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import { SEO } from "@/components/seo";
+import { BENCHMARK_META } from "@/lib/page-meta";
 import rawData from "@/data/benchmark.json";
 import {
   BENCHMARK_DIR,
+  benchmarkDescription,
   MANIFEST_URL,
   REPO,
   fileTypeLabel,
@@ -97,11 +99,7 @@ export default function Benchmark() {
 
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
-      <SEO
-        title="Detection benchmark"
-        description={`How often Verdyx flags known malware and wrongly flags clean software, measured on ${set.malicious} malware samples and ${set.clean.toLocaleString("en-US")} clean files.`}
-        path="/benchmark"
-      />
+      <SEO title={BENCHMARK_META.title} description={benchmarkDescription(data)} path={BENCHMARK_META.path} />
       <Navigation />
 
       <main id="main-content" tabIndex={-1} className="pb-20 pt-12 sm:pt-16">

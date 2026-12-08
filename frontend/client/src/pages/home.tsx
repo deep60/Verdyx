@@ -8,19 +8,9 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SEO } from "@/components/seo";
 import { HOME_META } from "@/lib/page-meta";
+import { DEV_SURFACES, FALLBACK_ENGINES, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
 import type { ApiEngine } from "@/lib/api-types";
 import { ENGINE_STATE_LABEL, engineState, votingEngines } from "@/lib/engines";
-
-/** Shown until the live engine list loads, so the section is never empty. */
-const FALLBACK_ENGINES: ApiEngine[] = [
-  { id: "static", name: "Static Analyzer", description: "Executable header parsing (PE/ELF/Mach-O), section entropy, and string/IoC extraction" },
-  { id: "hash", name: "Hash Analyzer", description: "SHA-256, MD5 and SHA-1, checked against MalwareBazaar" },
-  { id: "heuristic", name: "Heuristic Engine", description: "Behavioral patterns that don't need a named signature" },
-  { id: "signature", name: "Signature Matcher", description: "Known-bad byte sequences and packer names" },
-  { id: "yara", name: "YARA Engine", description: "The YARA-Forge core rule pack, over 5,000 rules" },
-  { id: "clamav", name: "ClamAV Scanner", description: "Signature sweep when a ClamAV server is connected" },
-  { id: "ml", name: "Machine Learning Classifier", description: "Advisory only until it's trained on real data" },
-];
 
 const STATE_DOT = {
   voting: "bg-success",
@@ -35,47 +25,6 @@ MALICIOUS  https://paypa1.com/login  3/3 engines flagged it
 
 $ echo $?
 2    # a failing exit code stops the build`;
-
-const DEV_SURFACES = [
-  { name: "CLI", detail: "verdyx scan, with CI exit codes" },
-  { name: "Python and JavaScript", detail: "One call returns the verdict and every vote" },
-  { name: "GitHub Action", detail: "Scan build artifacts on every push" },
-  { name: "AI assistants", detail: "An MCP server for Claude, Cursor and others" },
-];
-
-const RECON: { name: string; detail: string }[] = [
-  { name: "Network and host", detail: "IP, ASN, open ports, co-hosted names, redirect chain." },
-  { name: "TLS and headers", detail: "Certificate, grade, HSTS, CSP, WAF, mixed content." },
-  { name: "DNS and mail", detail: "Records, DNSSEC, SPF, DKIM, DMARC, RDAP." },
-  { name: "Page and threats", detail: "Forms, scripts, trackers, blocklists, favicon hash." },
-  { name: "Bug bounty recon", detail: "Subdomains, takeovers, archived URLs, JS endpoints, exposed keys." },
-];
-
-const STEPS = [
-  { n: "1", title: "Ingest", text: "The gateway stores the file or URL with its SHA-256." },
-  { n: "2", title: "Engines", text: "Every engine reads the same artifact, in parallel." },
-  { n: "3", title: "Consensus", text: "A majority vote of the engines that returned a verdict. The rest are named, not counted." },
-  { n: "4", title: "Report", text: "The case keeps each vote, its confidence, and the evidence behind it." },
-];
-
-const PRINCIPLES = [
-  {
-    title: "No invented verdicts",
-    text: "A hash no source knows comes back as No verdict, not Clean. Confidence is what the engine reported, never a default.",
-  },
-  {
-    title: "Advisory engines don't vote",
-    text: "The ML model is shown on every case, but until it's trained on real data its prediction doesn't count.",
-  },
-  {
-    title: "Failures are visible",
-    text: "An engine that errors or is switched off is listed on the case with the reason, instead of silently counting as clean.",
-  },
-  {
-    title: "Your scans are yours",
-    text: "Submissions and results are tied to your account. Nobody else can list them.",
-  },
-];
 
 function scrollToLocationHash() {
   const id = window.location.hash.replace(/^#/, "");
