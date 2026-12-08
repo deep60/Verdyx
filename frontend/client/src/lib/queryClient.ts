@@ -7,11 +7,27 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+/**
+ * True for a same-origin API path ("/api/..."). Requests carry the session
+ * cookie, so they must never go to another site: not "https://…", not a
+ * protocol-relative "//host/…", and not a backslash form browsers read as one.
+ */
+export function isApiPath(url: string): boolean {
+  if (!/^\/api(\/|\?|$)/.test(url) || url.includes("\\")) return false;
+  for (let i = 0; i < url.length; i++) {
+    if (url.charCodeAt(i) < 0x20) return false;
+  }
+  return true;
+}
+
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
+  if (!isApiPath(url)) {
+    throw new Error(`Refusing to send an API request to ${url}`);
+  }
   const headers: Record<string, string> = {};
   if (data) headers["Content-Type"] = "application/json";
 

@@ -285,11 +285,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
       });
       if (!response.ok) throw new Error("Wallet disconnect was rejected");
-      if (user) {
-        const updatedUser: User = { ...user, walletAddress: null };
-        setUser(updatedUser);
-        localStorage.setItem("user", JSON.stringify(updatedUser));
-      }
+      const updatedUser: User = { ...user, walletAddress: null };
+      setUser(updatedUser);
+      localStorage.setItem("user", JSON.stringify(updatedUser));
       toast({
         title: "Wallet disconnected",
         description: "Your wallet has been disconnected",
