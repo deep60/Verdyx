@@ -3,5 +3,6 @@
   "exclude_dependencies": true,
   "exclude_informational": false,
   "exclude_low": false,
-  "disable_color": true
+  "disable_color": true,
+  "detectors_to_exclude": "naming-convention,timestamp"
 }

@@ -3,6 +3,7 @@ import { createServer, type Server, request as httpRequest } from "http";
 import type { Socket } from "net";
 import { URL } from "url";
 import { config } from "./config";
+import { logSafe } from "./log-safe";
 
 /**
  * Register routes for the frontend server.
@@ -30,7 +31,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.use("/api", (req: Request, res: Response) => {
     const path = normalizeToV1(req.url);
-    console.log(`[proxy] ${req.method} ${req.originalUrl} → ${API_GATEWAY_URL}${path}`);
+    console.log(`[proxy] ${logSafe(req.method)} ${logSafe(req.originalUrl)} → ${API_GATEWAY_URL}${logSafe(path)}`);
 
     // Forward original headers; fix Host so changeOrigin semantics hold.
     const headers = { ...req.headers, host: target.host };
@@ -51,7 +52,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     );
 
     proxyReq.on("error", (err) => {
-      console.error("[proxy] Error proxying request:", req.originalUrl, err.message);
+      console.error(`[proxy] Error proxying request: ${logSafe(req.originalUrl)} ${logSafe(err.message)}`);
       if (!res.headersSent) {
         res.writeHead(502, { "Content-Type": "application/json" });
       }
@@ -119,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
 
     proxyReq.on("error", (err) => {
-      console.error("[ws-proxy] WebSocket proxy error:", err.message);
+      console.error(`[ws-proxy] WebSocket proxy error: ${logSafe(err.message)}`);
       socket.destroy();
     });
 

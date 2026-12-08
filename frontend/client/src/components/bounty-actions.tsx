@@ -171,7 +171,7 @@ function AnalystForm({ info, bounty, analyses, wallet }: Omit<Props, "now"> & { 
     );
   }
   if (status.isLoading) return <p className="text-sm text-muted-foreground">Checking your analyst status…</p>;
-  if (status.isError || !status.data) return <p className="text-sm text-destructive">Couldn't read your analyst status.</p>;
+  if (status.isError || !status.data) return <p className="text-sm text-destructive">Couldn&apos;t read your analyst status.</p>;
 
   const busy = step !== "idle";
 
