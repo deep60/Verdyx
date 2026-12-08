@@ -59,6 +59,7 @@ pub fn audit(r: &IpaReport) -> Audit {
             vec![],
         ));
     }
+    count_expiry_once(&mut findings);
     findings.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.id.cmp(b.id)));
     // A letter would read as "checked and fine", so none when the checks
     // couldn't run.
@@ -88,6 +89,14 @@ pub fn audit(r: &IpaReport) -> Audit {
         certificate,
         network: None,
         trackers,
+    }
+}
+
+/// An expired profile and an expired certificate both mean the build no
+/// longer opens on iOS, so only the profile finding is kept.
+fn count_expiry_once(findings: &mut Vec<Finding>) {
+    if findings.iter().any(|f| f.id == "profile_expired") {
+        findings.retain(|f| f.id != "cert_expired");
     }
 }
 
@@ -490,6 +499,28 @@ mod tests {
             .find(|f| f.id == "profile_expired")
             .unwrap();
         assert_eq!(f.severity, Severity::Medium);
+    }
+
+    #[test]
+    fn expired_profile_and_certificate_count_once() {
+        // On iOS both mean "this build won't open", so it costs points once.
+        let c = cert_info(RELEASE_CERT, &[], i64::MAX).unwrap();
+        let mut findings = Vec::new();
+        certificate_findings(&c, Platform::Ios, &mut findings);
+        assert!(findings.iter().any(|f| f.id == "cert_expired"));
+        let mut r = clean();
+        r.profile = Some(profile(2, false, 1_000));
+        let mut both = audit(&r).findings;
+        both.extend(findings.clone());
+        count_expiry_once(&mut both);
+        let ids: Vec<_> = both.iter().map(|f| f.id).collect();
+        assert!(
+            ids.contains(&"profile_expired") && !ids.contains(&"cert_expired"),
+            "{ids:?}"
+        );
+        // Without an expired profile the certificate finding stays.
+        count_expiry_once(&mut findings);
+        assert!(findings.iter().any(|f| f.id == "cert_expired"));
     }
 
     #[test]
