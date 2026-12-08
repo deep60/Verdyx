@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRequest, isApiPath } from "../client/src/lib/queryClient";
+import { teamPlanPath } from "../client/src/lib/admin";
 import { logSafe } from "../server/log-safe";
 
 describe("logSafe", () => {
@@ -54,5 +55,12 @@ describe("apiRequest", () => {
     vi.stubGlobal("fetch", fetchMock);
     await apiRequest("GET", "/api/assets");
     expect(fetchMock).toHaveBeenCalledWith("/api/assets", expect.objectContaining({ credentials: "include" }));
+  });
+});
+
+describe("teamPlanPath", () => {
+  it("keeps a team id from the address bar inside the plan path", () => {
+    expect(teamPlanPath("t1")).toBe("/api/admin/teams/t1/plan");
+    expect(teamPlanPath("../../users/me")).toBe("/api/admin/teams/..%2F..%2Fusers%2Fme/plan");
   });
 });
