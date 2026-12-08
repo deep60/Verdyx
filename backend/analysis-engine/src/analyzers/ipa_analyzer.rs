@@ -68,6 +68,9 @@ pub struct Ats {
     pub arbitrary_web: bool,
     pub arbitrary_media: bool,
     pub local_networking: bool,
+    /// A narrower key is present (even as false), so iOS 10+ ignores
+    /// NSAllowsArbitraryLoads.
+    pub arbitrary_loads_overridden: bool,
     /// Domains allowed over plain HTTP.
     pub insecure_domains: Vec<String>,
     /// Domains with their own minimum TLS version, and that version.
@@ -301,14 +304,18 @@ pub fn inspect(data: &[u8]) -> IpaReport {
     find_credentials(&exe_bytes, "executable", &mut report.credentials);
     find_ios_trackers(&report.frameworks, &exe_bytes, &mut report.trackers);
     drop(exe_bytes);
-    let resources: Vec<&String> = names
+    let mut resources: Vec<&String> = names
         .iter()
         .filter(|n| {
             n.strip_prefix(root.as_str())
                 .is_some_and(|rest| TEXT_RESOURCES.iter().any(|ext| rest.ends_with(ext)))
         })
-        .take(MAX_TEXT_RESOURCES)
         .collect();
+    // The app's own config files sit at the bundle root; localizations and
+    // embedded frameworks are nested. Read the root first so the cap can't
+    // be used up before them. The sort is stable, so ties keep zip order.
+    resources.sort_by_key(|n| n.matches('/').count());
+    resources.truncate(MAX_TEXT_RESOURCES);
     for name in resources {
         // Too large to be a config file: skipped, not an error.
         if let Ok(bytes) = read_entry(&mut archive, name, MAX_TEXT_RESOURCE_BYTES) {
@@ -399,6 +406,13 @@ fn parse_ats(d: &plist::Dictionary) -> Ats {
         arbitrary_web: boolean(d, "NSAllowsArbitraryLoadsInWebContent"),
         arbitrary_media: boolean(d, "NSAllowsArbitraryLoadsForMedia"),
         local_networking: boolean(d, "NSAllowsLocalNetworking"),
+        arbitrary_loads_overridden: [
+            "NSAllowsArbitraryLoadsInWebContent",
+            "NSAllowsArbitraryLoadsForMedia",
+            "NSAllowsLocalNetworking",
+        ]
+        .iter()
+        .any(|k| d.contains_key(k)),
         ..Default::default()
     };
     let domains = d.get("NSExceptionDomains").and_then(|v| v.as_dictionary());
@@ -551,7 +565,16 @@ fn detection(r: &IpaReport, processing_time_ms: u64) -> DetectionResult {
 /// How the app is distributed, from its provisioning profile.
 pub fn distribution(r: &IpaReport) -> &'static str {
     let Some(p) = &r.profile else {
-        return if r.signed { "App Store" } else { "unsigned" };
+        // App Store downloads carry no profile but are encrypted by Apple;
+        // a readable signed build with no profile was signed by hand.
+        let encrypted = r.binary.as_ref().is_some_and(|b| b.encrypted);
+        return if encrypted {
+            "App Store"
+        } else if r.signed {
+            "self-signed"
+        } else {
+            "unsigned"
+        };
     };
     let debug = p.entitlements.as_ref().and_then(|e| e.get_task_allow) == Some(true);
     if p.all_devices {
@@ -758,7 +781,7 @@ pub(crate) mod tests {
         let mut r = IpaReport::default();
         assert_eq!(distribution(&r), "unsigned");
         r.signed = true;
-        assert_eq!(distribution(&r), "App Store");
+        assert_eq!(distribution(&r), "self-signed");
         let with = |devices, all, debug| {
             let data = ipa(&[
                 (
@@ -776,6 +799,72 @@ pub(crate) mod tests {
         assert_eq!(with(2, false, true), "development");
         assert_eq!(with(2, false, false), "ad hoc");
         assert_eq!(with(0, false, false), "App Store");
+    }
+
+    #[test]
+    fn signed_build_without_a_profile_is_not_called_app_store() {
+        // ldid or re-signed sideload builds: a code signature, no profile,
+        // readable code. Only Apple's encryption marks an App Store copy.
+        let self_signed = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            (
+                "Payload/Notes.app/Notes",
+                &macho(true, true, 0, Some(DEBUG_ENTS)),
+            ),
+        ]));
+        assert_eq!(distribution(&self_signed), "self-signed");
+        let store = inspect(&ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            (
+                "Payload/Notes.app/Notes",
+                &macho(true, true, 1, Some(DEBUG_ENTS)),
+            ),
+        ]));
+        assert_eq!(distribution(&store), "App Store");
+    }
+
+    #[test]
+    fn narrower_ats_key_counts_when_present_even_if_false() {
+        let mut d = app_info();
+        d.insert(
+            "NSAppTransportSecurity".into(),
+            plist::Value::Dictionary(dict(vec![
+                ("NSAllowsArbitraryLoads", plist::Value::Boolean(true)),
+                (
+                    "NSAllowsArbitraryLoadsInWebContent",
+                    plist::Value::Boolean(false),
+                ),
+            ])),
+        );
+        let r = inspect(&ipa(&[(
+            "Payload/Notes.app/Info.plist",
+            &info_plist(d, false),
+        )]));
+        let ats = r.info.unwrap().ats;
+        assert!(ats.arbitrary_loads && !ats.arbitrary_web);
+        assert!(ats.arbitrary_loads_overridden);
+    }
+
+    #[test]
+    fn root_config_files_are_scanned_before_nested_ones() {
+        let key = format!("AKIA{}", "6".repeat(16));
+        let names: Vec<String> = (0..250)
+            .map(|i| format!("Payload/Notes.app/Frameworks/F{i:03}.framework/Info.plist"))
+            .collect();
+        let info = info_plist(app_info(), false);
+        let mut entries: Vec<(&str, &[u8])> = vec![("Payload/Notes.app/Info.plist", &info)];
+        let empty: &[u8] = b"{}";
+        entries.extend(names.iter().map(|n| (n.as_str(), empty)));
+        entries.push(("Payload/Notes.app/config.json", key.as_bytes()));
+        let r = inspect(&ipa(&entries));
+        assert_eq!(r.credentials.len(), 1, "{:?}", r.credentials);
+        assert_eq!(r.credentials[0].location, "config.json");
     }
 
     #[test]

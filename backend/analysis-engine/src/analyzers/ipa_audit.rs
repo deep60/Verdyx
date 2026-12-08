@@ -103,7 +103,11 @@ fn count_expiry_once(findings: &mut Vec<Finding>) {
 fn ats_findings(info: &AppInfo, out: &mut Vec<Finding>) {
     let ats = &info.ats;
     // iOS 10 and later ignore NSAllowsArbitraryLoads when a narrower key is set.
-    if ats.arbitrary_loads && !ats.arbitrary_web && !ats.arbitrary_media && !ats.local_networking {
+    let narrower = ats.arbitrary_loads_overridden
+        || ats.arbitrary_web
+        || ats.arbitrary_media
+        || ats.local_networking;
+    if ats.arbitrary_loads && !narrower {
         out.push(finding(
             "ats_arbitrary_loads",
             "HTTPS is not enforced (NSAllowsArbitraryLoads)",
@@ -232,7 +236,7 @@ fn signing_findings(r: &IpaReport, now: i64, out: &mut Vec<Finding>) {
         format!("Distributed as {kind}"),
         Severity::Info,
         "MASVS-CODE",
-        "How the app reaches devices: App Store builds pass Apple's review; development, ad hoc and enterprise builds don't.",
+        "How the app reaches devices: App Store builds pass Apple's review; development, ad hoc, enterprise and self-signed builds don't.",
         "Nothing to change; shown so you know which build this is.",
         r.profile
             .iter()
@@ -376,7 +380,7 @@ mod tests {
         let a = audit(&clean());
         assert_eq!(ids(&a), vec!["distribution"]);
         assert_eq!((a.grade, a.score), (Some('A'), Some(100)));
-        assert_eq!(a.findings[0].title, "Distributed as App Store");
+        assert_eq!(a.findings[0].title, "Distributed as self-signed");
     }
 
     #[test]
@@ -399,6 +403,16 @@ mod tests {
             .find(|f| f.id == "ats_arbitrary_loads")
             .unwrap();
         assert_eq!((f.severity, f.masvs), (Severity::Medium, "MASVS-NETWORK"));
+    }
+
+    #[test]
+    fn arbitrary_loads_is_ignored_when_a_narrower_key_is_present_but_false() {
+        let a = audit(&with_ats(Ats {
+            arbitrary_loads: true,
+            arbitrary_loads_overridden: true,
+            ..Default::default()
+        }));
+        assert!(!ids(&a).contains(&"ats_arbitrary_loads"), "{:?}", ids(&a));
     }
 
     #[test]
