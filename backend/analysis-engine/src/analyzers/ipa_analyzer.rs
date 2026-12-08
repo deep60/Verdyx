@@ -4,10 +4,14 @@
 //! Advisory: it describes how the app is built and never votes on malware.
 //! See docs/superpowers/specs/2026-12-08-ios-security-audit-design.md.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Cursor, Read};
 
+use chrono::Utc;
 use serde::Serialize;
+use uuid::Uuid;
+
+use crate::models::analysis_result::{DetectionResult, EngineType, SeverityLevel, ThreatVerdict};
 
 use super::apk_audit_rules::{find_credentials, find_ios_trackers, CredentialHit};
 
@@ -475,6 +479,72 @@ pub(crate) fn entitlements_from(d: &plist::Dictionary) -> Entitlements {
             .get("aps-environment")
             .and_then(|v| v.as_string())
             .map(str::to_string),
+    }
+}
+
+const ENGINE_VERSION: &str = "1.0.0";
+const ADVISORY_REASON: &str = "Audits how the app is built; it doesn't vote on malware";
+
+/// The iOS App Analyzer's result for `data`, or `None` when it isn't an
+/// iOS app. Advisory: it never votes on the verdict.
+pub fn analyze(data: &[u8]) -> Option<DetectionResult> {
+    if !is_ipa(data) {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let report = std::panic::catch_unwind(|| inspect(data)).unwrap_or_else(|_| IpaReport {
+        errors: vec!["app structure could not be parsed".to_string()],
+        ..Default::default()
+    });
+    Some(detection(&report, started.elapsed().as_millis() as u64))
+}
+
+fn detection(r: &IpaReport, processing_time_ms: u64) -> DetectionResult {
+    let mut metadata = HashMap::new();
+    let mut put = |k: &str, v: serde_json::Value| {
+        metadata.insert(k.to_string(), v);
+    };
+    put("advisory_verdict", serde_json::json!("unknown"));
+    put("reason", serde_json::json!(ADVISORY_REASON));
+    if let Some(i) = &r.info {
+        put("bundleId", serde_json::json!(i.bundle_id));
+        put("name", serde_json::json!(i.name));
+        put("version", serde_json::json!(i.version));
+        put("build", serde_json::json!(i.build));
+        put("minimumOS", serde_json::json!(i.min_os));
+    }
+    put("distribution", serde_json::json!(distribution(r)));
+    if let Some(p) = &r.profile {
+        put("team", serde_json::json!(p.team_name));
+    }
+    put(
+        "encrypted",
+        serde_json::json!(r.binary.as_ref().is_some_and(|b| b.encrypted)),
+    );
+    put("frameworks", serde_json::json!(r.frameworks.len()));
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::ipa_audit::audit(r))) {
+        Ok(audit) => put("audit", serde_json::json!(audit)),
+        Err(_) => put(
+            "auditError",
+            serde_json::json!("the security audit could not finish"),
+        ),
+    }
+    if !r.errors.is_empty() {
+        put("parseErrors", serde_json::json!(r.errors));
+    }
+    DetectionResult {
+        detection_id: Uuid::new_v4(),
+        engine_name: ENGINE_NAME.to_string(),
+        engine_version: ENGINE_VERSION.to_string(),
+        engine_type: EngineType::Static,
+        verdict: ThreatVerdict::Unknown,
+        confidence: 0.0,
+        severity: SeverityLevel::Info,
+        categories: vec![],
+        metadata,
+        detected_at: Utc::now(),
+        processing_time_ms: processing_time_ms.max(1),
+        error_message: None,
     }
 }
 
@@ -985,6 +1055,49 @@ pub(crate) mod tests {
         assert_eq!(r.credentials.len(), 1);
         assert_eq!(r.credentials[0].kind, "google_api_key");
         assert_eq!(r.credentials[0].location, "GoogleService-Info.plist");
+    }
+
+    /// A debuggable development build with a tracker: plenty for the audit
+    /// to say, nothing that makes it malware.
+    pub(crate) fn debug_build() -> Vec<u8> {
+        let mut exe = macho(true, true, 0, Some(DEBUG_ENTS));
+        exe.extend(b"\0GADMobileAds\0");
+        ipa(&[
+            (
+                "Payload/Notes.app/Info.plist",
+                &info_plist(app_info(), false),
+            ),
+            ("Payload/Notes.app/Notes", &exe),
+            (
+                "Payload/Notes.app/embedded.mobileprovision",
+                &profile(profile_dict(2, false, true)),
+            ),
+        ])
+    }
+
+    #[test]
+    fn ipa_engine_is_advisory_and_carries_the_audit() {
+        let d = analyze(&debug_build()).expect("an iOS app");
+        assert_eq!(d.engine_name, ENGINE_NAME);
+        assert_eq!(
+            d.non_vote().map(|(k, _)| k),
+            Some(crate::models::analysis_result::NonVoteKind::Advisory)
+        );
+        let ids: Vec<&str> = d.metadata["audit"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&"debuggable"), "{ids:?}");
+        assert_eq!(d.metadata["bundleId"], "dev.example.notes");
+        assert_eq!(d.metadata["distribution"], "development");
+    }
+
+    #[test]
+    fn not_an_ipa_gives_no_result() {
+        assert!(analyze(&apk(b"manifest", b"", &[])).is_none());
+        assert!(analyze(b"%PDF-1.4\n%%EOF").is_none());
     }
 
     #[test]
