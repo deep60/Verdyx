@@ -39,6 +39,8 @@ pub mod apk_audit_rules;
 pub mod dynamic_analyzer;
 pub mod hash_analyzer;
 pub mod heuristic_engine;
+pub mod ipa_analyzer;
+pub mod ipa_audit;
 pub mod office_analyzer;
 pub mod pdf_analyzer;
 pub mod pe_model_analyzer;
@@ -803,6 +805,10 @@ impl AnalysisEngine {
             detections.push(apk_det);
         }
 
+        if let Some(ipa_det) = self.run_ipa_analysis(request).await {
+            detections.push(ipa_det);
+        }
+
         if let Some(pdf_det) = self.run_pdf_analysis(request).await {
             detections.push(pdf_det);
         }
@@ -1382,6 +1388,24 @@ impl AnalysisEngine {
         }
     }
 
+    /// iOS apps: the security audit, advisory only. `None` for other files.
+    /// Shares the static-analysis switch.
+    async fn run_ipa_analysis(&self, request: &FileAnalysisRequest) -> Option<DetectionResult> {
+        if !request.analysis_options.enable_static_analysis {
+            return None;
+        }
+        let data = request.file_data.clone();
+        match tokio::task::spawn_blocking(move || ipa_analyzer::analyze(&data)).await {
+            Ok(det) => det,
+            Err(e) => Some(Self::create_unavailable_detection(
+                ipa_analyzer::ENGINE_NAME,
+                "1.0.0",
+                EngineType::Static,
+                format!("app analysis failed: {e}"),
+            )),
+        }
+    }
+
     /// PDFs: JavaScript, actions that run on open, launch actions, embedded
     /// files and links. `None` for other files. Shares the static-analysis
     /// switch.
@@ -1519,6 +1543,18 @@ impl AnalysisEngine {
             status: "online".to_string(),
             version: "1.0.0".to_string(),
             details: "Binary manifest (permissions, accessibility and device-admin services, launcher), DEX API strings, packers, hidden payloads and signing for Android APKs".to_string(),
+            error: None,
+        });
+
+        // iOS apps (Default; only reports on IPAs, advisory)
+        engines.push(EngineStatusItem {
+            id: "ipa_analyzer".to_string(),
+            name: ipa_analyzer::ENGINE_NAME.to_string(),
+            engine_type: "static".to_string(),
+            is_optional: false,
+            status: "online".to_string(),
+            version: "1.0.0".to_string(),
+            details: "Info.plist, provisioning profile, entitlements, binary hardening, built-in keys and trackers for iOS apps (advisory: audits how the app is built, doesn't vote)".to_string(),
             error: None,
         });
 
@@ -2313,6 +2349,46 @@ mod apk_tests {
             .iter()
             .any(|d| d.engine_name == office_analyzer::ENGINE_NAME
                 || d.engine_name == ARCHIVE_CONTENTS));
+    }
+}
+
+#[cfg(test)]
+mod ipa_tests {
+    use super::ipa_analyzer::tests::debug_build;
+    use super::*;
+
+    #[tokio::test]
+    async fn ipa_audit_never_changes_the_verdict() {
+        let mut config = AnalysisEngineConfig::default();
+        config.hash_analyzer.virustotal_api_key = None;
+        config.hash_analyzer.malwarebazaar_api_key = None;
+        config.hash_analyzer.hybrid_analysis_api_key = None;
+        config.clamav_analyzer.enabled = false;
+        config.yara_engine.rules_directory = "rules/yara".into();
+        let r = AnalysisEngine::new(config)
+            .await
+            .unwrap()
+            .analyze_file(FileAnalysisRequest {
+                filename: "Notes.ipa".to_string(),
+                file_data: debug_build(),
+                file_hashes: None,
+                analysis_options: AnalysisOptions::default(),
+            })
+            .await
+            .unwrap();
+        let row = r
+            .detections
+            .iter()
+            .find(|d| d.engine_name == ipa_analyzer::ENGINE_NAME)
+            .expect("iOS row");
+        assert!(row.metadata.contains_key("audit"));
+        let mut without = r.clone();
+        without
+            .detections
+            .retain(|d| d.engine_name != ipa_analyzer::ENGINE_NAME);
+        without.update_consensus();
+        assert_eq!(without.consensus_verdict, r.consensus_verdict);
+        assert_ne!(r.consensus_verdict, ThreatVerdict::Malicious);
     }
 }
 

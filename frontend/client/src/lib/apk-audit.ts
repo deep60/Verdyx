@@ -1,10 +1,30 @@
 /**
- * The Android security audit the analysis engine adds to an app's report
- * (`metadata.audit` on the Android App Analyzer). It describes how the app is
- * built, never whether it is malicious, so nothing here touches the verdict.
+ * The security audit the analysis engine adds to an app's report
+ * (`metadata.audit` on the Android App Analyzer or the iOS App Analyzer). It
+ * describes how the app is built, never whether it is malicious, so nothing
+ * here touches the verdict.
  *
  * Reports are read from the API, so every field is checked rather than trusted.
  */
+
+import { APK_ENGINE_NAME } from "@/components/apk-forensics-panel";
+import type { ApiAnalysis } from "@/lib/api-types";
+
+export const IOS_ENGINE_NAME = "iOS App Analyzer";
+
+export type AuditPlatform = "android" | "ios";
+
+/** The analysis carrying the app's audit: Android's, else iOS's. */
+export function findAuditAnalysis(analyses: ApiAnalysis[]): ApiAnalysis | undefined {
+  return (
+    analyses.find((a) => a.engine?.name === APK_ENGINE_NAME) ??
+    analyses.find((a) => a.engine?.name === IOS_ENGINE_NAME)
+  );
+}
+
+export function hasAuditAnalysis(analyses: ApiAnalysis[]): boolean {
+  return findAuditAnalysis(analyses) !== undefined;
+}
 
 export type AuditSeverity = "high" | "medium" | "low" | "info";
 
@@ -60,6 +80,8 @@ export interface AuditTracker {
 }
 
 export interface Audit {
+  /** Older reports predate iOS and carry no platform: they are Android. */
+  platform: AuditPlatform;
   /** Null when the app couldn't be read well enough to grade. */
   grade: Grade | null;
   score: number | null;
@@ -139,7 +161,7 @@ export function sortFindings(list: AuditFinding[]): AuditFinding[] {
   return [...list].sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
 }
 
-/** Reads `metadata` from the Android App Analyzer. */
+/** Reads `metadata` from the Android or iOS App Analyzer. */
 export function readAudit(metadata: unknown): AuditState {
   if (!isRecord(metadata)) return { kind: "absent" };
   const raw = metadata.audit;
@@ -161,6 +183,7 @@ export function readAudit(metadata: unknown): AuditState {
   return {
     kind: "audit",
     audit: {
+      platform: raw.platform === "ios" ? "ios" : "android",
       grade,
       score,
       label: str(raw.label) || "Static check, not a MASVS certification",

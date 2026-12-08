@@ -16,6 +16,15 @@ use super::apk_audit_rules::{credential_severity, tracker_category, CredentialHi
 /// Shown with every grade, so nobody reads it as more than it is.
 pub const LABEL: &str = "Static check, not a MASVS certification";
 
+/// Which kind of app an audit describes. The findings model and the grade
+/// are shared; some wording differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Android,
+    Ios,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -55,6 +64,7 @@ pub struct Finding {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Audit {
+    pub platform: Platform,
     /// A to F; `None` when the app couldn't be read well enough to grade.
     pub grade: Option<char>,
     pub score: Option<u8>,
@@ -111,7 +121,7 @@ pub struct NetworkConfig {
 }
 
 /// Most evidence items one finding lists.
-const MAX_EVIDENCE: usize = 50;
+pub(crate) const MAX_EVIDENCE: usize = 50;
 
 pub fn audit(r: &ApkReport) -> Audit {
     let mut findings = Vec::new();
@@ -129,9 +139,9 @@ pub fn audit(r: &ApkReport) -> Audit {
         .and_then(|der| cert_info(der, &schemes(&r.signing), now));
     signing_findings(&r.signing, certificate.as_ref(), &mut findings);
     if let Some(c) = &certificate {
-        certificate_findings(c, &mut findings);
+        certificate_findings(c, Platform::Android, &mut findings);
     }
-    credential_findings(&r.credentials, &mut findings);
+    credential_findings(&r.credentials, Platform::Android, &mut findings);
     let trackers: Vec<Tracker> = r
         .trackers
         .iter()
@@ -140,7 +150,7 @@ pub fn audit(r: &ApkReport) -> Audit {
             category: tracker_category(name).unwrap_or("analytics"),
         })
         .collect();
-    tracker_findings(&trackers, &mut findings);
+    tracker_findings(&trackers, Platform::Android, &mut findings);
     findings.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.id.cmp(b.id)));
     // Without the manifest most checks can't run, and a letter would read
     // as "checked and fine".
@@ -155,6 +165,7 @@ pub fn audit(r: &ApkReport) -> Audit {
         )
     };
     Audit {
+        platform: Platform::Android,
         grade,
         score,
         note,
@@ -166,7 +177,11 @@ pub fn audit(r: &ApkReport) -> Audit {
     }
 }
 
-fn credential_findings(hits: &[CredentialHit], out: &mut Vec<Finding>) {
+pub(crate) fn credential_findings(
+    hits: &[CredentialHit],
+    platform: Platform,
+    out: &mut Vec<Finding>,
+) {
     let Some(worst) = hits.iter().map(|h| credential_severity(h.kind)).min() else {
         return;
     };
@@ -174,7 +189,11 @@ fn credential_findings(hits: &[CredentialHit], out: &mut Vec<Finding>) {
     out.push(finding(
         "hardcoded_credentials",
         if only_google {
-            "Google API key in the app (normal for Android)".to_string()
+            match platform {
+                Platform::Android => "Google API key in the app (normal for Android)",
+                Platform::Ios => "Google API key in the app (normal with Firebase)",
+            }
+            .to_string()
         } else {
             format!(
                 "{} key{} or credential{} built into the app",
@@ -190,14 +209,17 @@ fn credential_findings(hits: &[CredentialHit], out: &mut Vec<Finding>) {
         } else {
             "Anyone can unpack the app and use these keys against the services they unlock, at the developer's expense or with access to its data."
         },
-        "Move server keys to a backend the app calls; restrict any key that must ship to this app's package and signature.",
+        match platform {
+            Platform::Android => "Move server keys to a backend the app calls; restrict any key that must ship to this app's package and signature.",
+            Platform::Ios => "Move server keys to a backend the app calls; restrict any key that must ship to this app's bundle id.",
+        },
         hits.iter()
             .map(|h| format!("{} {} ({} chars) in {}", h.kind, h.preview, h.length, h.location))
             .collect(),
     ));
 }
 
-fn tracker_findings(trackers: &[Tracker], out: &mut Vec<Finding>) {
+pub(crate) fn tracker_findings(trackers: &[Tracker], platform: Platform, out: &mut Vec<Finding>) {
     if trackers.is_empty() {
         return;
     }
@@ -213,7 +235,10 @@ fn tracker_findings(trackers: &[Tracker], out: &mut Vec<Finding>) {
         if profiling { Severity::Low } else { Severity::Info },
         "MASVS-PRIVACY",
         "These SDKs send usage, device or advertising data to third parties; check them against your privacy policy and data-sharing rules.",
-        "Drop SDKs you don't need, disable collection until the user consents, and list them in the Play data safety form.",
+        match platform {
+            Platform::Android => "Drop SDKs you don't need, disable collection until the user consents, and list them in the Play data safety form.",
+            Platform::Ios => "Drop SDKs you don't need, disable collection until the user consents, and list them in the App Store privacy details and the app's privacy manifest.",
+        },
         trackers
             .iter()
             .take(MAX_EVIDENCE)
@@ -222,7 +247,7 @@ fn tracker_findings(trackers: &[Tracker], out: &mut Vec<Finding>) {
     ));
 }
 
-fn finding(
+pub(crate) fn finding(
     id: &'static str,
     title: impl Into<String>,
     severity: Severity,
@@ -333,7 +358,8 @@ pub fn cert_info(der: &[u8], schemes: &[&'static str], now: i64) -> Option<CertI
     })
 }
 
-fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
+pub(crate) fn certificate_findings(c: &CertInfo, platform: Platform, out: &mut Vec<Finding>) {
+    let ios = platform == Platform::Ios;
     if c.debug {
         out.push(debug_certificate(vec![c.subject.clone()]));
     }
@@ -343,8 +369,16 @@ fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
             "The signing certificate has expired",
             Severity::Low,
             "MASVS-RESILIENCE",
-            "Android still installs it, but an expired certificate suggests an unmaintained app or signing setup.",
-            "Keep the key; Android checks the certificate, not its dates. Rotate it with APK Signature Scheme v3 if needed.",
+            if ios {
+                "iOS stops opening development, ad hoc and enterprise builds once their signing certificate expires."
+            } else {
+                "Android still installs it, but an expired certificate suggests an unmaintained app or signing setup."
+            },
+            if ios {
+                "Re-sign the app with a current certificate from your Apple Developer account."
+            } else {
+                "Keep the key; Android checks the certificate, not its dates. Rotate it with APK Signature Scheme v3 if needed."
+            },
             vec![format!("expired {}", c.not_after)],
         ));
     }
@@ -355,7 +389,11 @@ fn certificate_findings(c: &CertInfo, out: &mut Vec<Finding>) {
             Severity::Medium,
             "MASVS-CRYPTO",
             "RSA keys under 2048 bits are within reach of well-funded attackers, who could then sign fake updates.",
-            "Rotate to a 2048-bit or larger key with APK Signature Scheme v3 key rotation.",
+            if ios {
+                "Request a new signing certificate from your Apple Developer account and re-sign the app."
+            } else {
+                "Rotate to a 2048-bit or larger key with APK Signature Scheme v3 key rotation."
+            },
             vec![format!("RSA {} bits", c.key_bits.unwrap_or(0))],
         ));
     }
@@ -501,7 +539,7 @@ fn network_findings(n: &NetworkConfig, target: u32, out: &mut Vec<Finding>) {
 }
 
 /// Score out of 100 and its letter. A ≥ 90, B ≥ 80, C ≥ 65, D ≥ 50, else F.
-fn grade(findings: &[Finding]) -> (u8, char) {
+pub(crate) fn grade(findings: &[Finding]) -> (u8, char) {
     let lost: u32 = findings.iter().map(|f| f.severity.points()).sum();
     let score = 100u32.saturating_sub(lost) as u8;
     let letter = match score {
@@ -645,7 +683,7 @@ fn is_open(c: &Component, target: u32) -> bool {
 
 /// Certificate revocation (OCSP, CRL) servers, which answer over HTTP by
 /// design: their replies are signed.
-fn is_revocation_host(host: &str) -> bool {
+pub(crate) fn is_revocation_host(host: &str) -> bool {
     host.starts_with("ocsp")
         || host.starts_with("crl")
         || host.ends_with(".pki.goog")
@@ -662,6 +700,35 @@ fn short_name(name: &str) -> &str {
 mod tests {
     use super::*;
     use crate::analyzers::apk_analyzer::{Component, Manifest};
+
+    #[test]
+    fn android_audit_says_its_platform() {
+        let v = serde_json::to_value(audit(&ApkReport::default())).unwrap();
+        assert_eq!(v["platform"], "android");
+    }
+
+    #[test]
+    fn shared_findings_speak_the_platform() {
+        // Built at run time, like the other key tests.
+        let key = format!("AIza{}", "Sy0123456789abcdefghijklmnopqrstuvw");
+        let mut hits = Vec::new();
+        crate::analyzers::apk_audit_rules::find_credentials(key.as_bytes(), "x", &mut hits);
+        assert_eq!(hits.len(), 1);
+        let mut out = Vec::new();
+        credential_findings(&hits, Platform::Ios, &mut out);
+        assert!(!out[0].title.contains("Android"), "{}", out[0].title);
+        let mut out = Vec::new();
+        tracker_findings(
+            &[Tracker {
+                name: "AppsFlyer",
+                category: "attribution",
+            }],
+            Platform::Ios,
+            &mut out,
+        );
+        assert!(out[0].fix.contains("App Store"), "{}", out[0].fix);
+        assert!(!out[0].fix.contains("Play"), "{}", out[0].fix);
+    }
 
     /// An app with manifest `m`, signed with the release test certificate
     /// unless a test says otherwise.
@@ -1075,7 +1142,7 @@ mod tests {
         let c = cert_info(RELEASE_CERT, &["v2"], far_future).unwrap();
         assert!(c.expired);
         let mut f = Vec::new();
-        certificate_findings(&c, &mut f);
+        certificate_findings(&c, Platform::Android, &mut f);
         assert_eq!(
             f.iter().map(|f| f.id).collect::<Vec<_>>(),
             vec!["cert_expired"]

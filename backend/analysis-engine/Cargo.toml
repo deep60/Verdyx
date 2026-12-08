@@ -41,6 +41,7 @@ reqwest = { version = "0.12", features = ["json", "multipart"] }
 yara = { version = "0.18", optional = true }
 clamav-client = { version = "0.3", optional = true, features = ["tokio"] }
 goblin = "0.10"  # For PE/ELF parsing
+plist = "1.10"  # iOS Info.plist, entitlements and provisioning profiles
 lazy_static = "1.4"
 regex = "1"
 mime = "0.3"  # For MIME parsing

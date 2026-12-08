@@ -16,6 +16,7 @@ import { EmailForensicsPanel } from "@/components/email-forensics-panel";
 import { OfficeForensicsPanel, hasOfficeAnalysis } from "@/components/office-forensics-panel";
 import { ApkForensicsPanel, hasApkAnalysis } from "@/components/apk-forensics-panel";
 import { ApkAuditCard } from "@/components/apk-audit-card";
+import { hasAuditAnalysis } from "@/lib/apk-audit";
 import { PdfForensicsPanel, hasPdfAnalysis } from "@/components/pdf-forensics-panel";
 import { AttackMatrix } from "@/components/attack-matrix";
 import { IocGraph } from "@/components/ioc-graph";
@@ -218,6 +219,7 @@ export default function AnalysisDetails() {
   const targetType = isUrlTarget ? "url" : isEmailTarget ? "email" : "file";
   const isOfficeTarget = !isUrlTarget && hasOfficeAnalysis(analyses);
   const isApkTarget = !isUrlTarget && hasApkAnalysis(analyses);
+  const hasAppAudit = !isUrlTarget && hasAuditAnalysis(analyses);
   const isPdfTarget = !isUrlTarget && hasPdfAnalysis(analyses);
 
   const { data: recentSubmissions = [] } = useQuery<ApiSubmission[]>({
@@ -428,8 +430,8 @@ export default function AnalysisDetails() {
           )
         )}
 
-        {/* Security audit: how an Android app is built. Apart from the verdict, which it never changes. */}
-        {isApkTarget && !inProgress && currentStatus !== "failed" && <ApkAuditCard analyses={analyses} />}
+        {/* Security audit: how an Android or iOS app is built. Apart from the verdict, which it never changes. */}
+        {hasAppAudit && !inProgress && currentStatus !== "failed" && <ApkAuditCard analyses={analyses} />}
 
         {/* Engines */}
         <section className="mb-10" aria-labelledby="engines-heading">

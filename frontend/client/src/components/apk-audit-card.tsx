@@ -10,13 +10,13 @@ import {
   type AuditFinding,
   type AuditSeverity,
   certificateSummary,
+  findAuditAnalysis,
   networkSummary,
   readAudit,
   severityCounts,
   trackerGroups,
   trackerSummary,
 } from "@/lib/apk-audit";
-import { APK_ENGINE_NAME } from "@/components/apk-forensics-panel";
 
 /** Findings shown before "Show all". */
 const FIRST_FINDINGS = 5;
@@ -366,7 +366,7 @@ function Details({ audit }: { audit: Audit }) {
 // ─── The card ───────────────────────────────────────────────────
 
 export function ApkAuditCard({ analyses }: { analyses: ApiAnalysis[] }) {
-  const apk = analyses.find((a) => a.engine?.name === APK_ENGINE_NAME);
+  const apk = findAuditAnalysis(analyses);
   if (!apk) return null;
   const state = readAudit(apk.metadata);
 
