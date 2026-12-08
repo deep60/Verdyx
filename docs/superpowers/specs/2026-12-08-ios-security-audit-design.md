@@ -95,7 +95,7 @@ Today the engine treats an `.ipa` as a plain zip. Nothing reads `Info.plist`, en
   - Main executable up to 128 MB.
   - At most 200 text resources, 1 MB each.
   - Framework executables are only listed by name for tracker matching.
-  - Findings, keys and evidence keep the Android caps: 20 keys, 8 evidence items.
+  - Keys and evidence keep the Android caps: 20 keys, 50 evidence items per finding.
 - **Unchanged:** the archive engine still unpacks the `.ipa` and scans the files inside, as it does today.
 - **Website:** `frontend/client/src/lib/apk-audit.ts`, `components/apk-audit-card.tsx` and `pages/analysis-details.tsx`.
   - The audit card and its data helpers read `metadata.audit` from either engine.
