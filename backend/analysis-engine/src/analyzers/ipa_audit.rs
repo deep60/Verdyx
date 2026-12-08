@@ -625,6 +625,33 @@ mod tests {
         );
     }
 
+    /// Grades every `.ipa` in `AUDIT_IPA_DIR`, for tuning on real apps:
+    /// `AUDIT_IPA_DIR=/abs/dir cargo test --release -p analysis-engine --lib
+    /// grade_real_ipas -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn grade_real_ipas() {
+        let dir = std::env::var("AUDIT_IPA_DIR").expect("AUDIT_IPA_DIR");
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "ipa"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let r = crate::analyzers::ipa_analyzer::inspect(&std::fs::read(&path).unwrap());
+            let a = audit(&r);
+            println!(
+                "{} {:?} {:?} {:?} errors={:?}",
+                path.file_name().unwrap().to_string_lossy(),
+                a.grade,
+                a.score,
+                ids(&a),
+                r.errors
+            );
+        }
+    }
+
     #[test]
     fn unreadable_info_plist_or_executable_is_not_graded() {
         let mut r = clean();
