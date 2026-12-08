@@ -42,6 +42,7 @@ import {
   type Overrides,
   type PlanFilter,
   type PlanForm,
+  teamPlanPath,
 } from "@/lib/admin";
 
 const number = (n: number) => n.toLocaleString("en-US");
@@ -140,7 +141,7 @@ export function PlanEditor({ teamId, data }: { teamId: string; data: AdminTeamPl
 
   const save = useMutation({
     mutationFn: (overrides: Overrides) =>
-      apiRequest("PUT", `/api/admin/teams/${teamId}/plan`, { plan: form.plan, overrides }),
+      apiRequest("PUT", teamPlanPath(teamId), { plan: form.plan, overrides }),
     onSuccess: () => {
       toast({ title: "Plan saved", description: `The team is on ${planName(form.plan)}.` });
       // The team's plan and every team list.
@@ -297,7 +298,7 @@ export function PlanEditor({ teamId, data }: { teamId: string; data: AdminTeamPl
 
 /** One team: usage against its limits, the plan editor and recent changes. */
 export function TeamAdmin({ teamId }: { teamId: string }) {
-  const { data, isLoading, isError } = useQuery<AdminTeamPlan>({ queryKey: [`/api/admin/teams/${teamId}/plan`] });
+  const { data, isLoading, isError } = useQuery<AdminTeamPlan>({ queryKey: [teamPlanPath(teamId)] });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (isError || !data) return <p className="text-sm text-muted-foreground">This team isn&apos;t available.</p>;
 

@@ -55,6 +55,14 @@ export const PLAN_FILTERS: { value: PlanFilter; label: string }[] = [
 ];
 
 /** The team list's address for a search and a plan filter. */
+/**
+ * The API path for one team's plan. The id can come from the page's ?team=
+ * parameter, so it's encoded: an id like "../x" stays inside this path.
+ */
+export function teamPlanPath(teamId: string): string {
+  return `/api/admin/teams/${encodeURIComponent(teamId)}/plan`;
+}
+
 export function teamsQuery(q: string, plan: PlanFilter): string {
   const params = new URLSearchParams();
   if (q.trim()) params.set("q", q.trim());

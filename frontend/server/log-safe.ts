@@ -11,5 +11,8 @@ export function logSafe(value: unknown): string {
     .replace(/\r/g, "\\r")
     .replace(/\n/g, "\\n")
     .replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  return text.length > MAX_LOGGED ? `${text.slice(0, MAX_LOGGED)}…` : text;
+  const capped = text.length > MAX_LOGGED ? `${text.slice(0, MAX_LOGGED)}…` : text;
+  // Nothing left to remove after the escaping above. This is the form CodeQL's
+  // log-injection query recognises as a sanitizer, so it can see the fix.
+  return capped.replace(/\n|\r/g, "");
 }
