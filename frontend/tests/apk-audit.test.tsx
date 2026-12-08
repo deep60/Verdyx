@@ -5,6 +5,9 @@ import { APK_ENGINE_NAME } from "@/components/apk-forensics-panel";
 import type { ApiAnalysis } from "@/lib/api-types";
 import {
   certificateSummary,
+  findAuditAnalysis,
+  hasAuditAnalysis,
+  IOS_ENGINE_NAME,
   networkSummary,
   readAudit,
   severityCounts,
@@ -190,5 +193,48 @@ describe("ApkAuditCard", () => {
 
   it("draws nothing for a scan without the Android analyzer", () => {
     expect(render([{ id: "1", engine: { name: "YARA Engine" } }])).toBe("");
+  });
+
+  it("renders the card for an iOS app", () => {
+    const html = render([
+      { id: "1", engine: { name: "YARA Engine" } },
+      {
+        id: "2",
+        engine: { name: IOS_ENGINE_NAME },
+        metadata: {
+          audit: audit({
+            platform: "ios",
+            grade: "B",
+            score: 80,
+            findings: [finding("debuggable", "high"), finding("distribution", "info")],
+            certificate: { ...audit().certificate, schemes: [] },
+            network: null,
+          }),
+        },
+      },
+    ]);
+    expect(html).toContain("Finding debuggable");
+    expect(html).toContain('aria-label="Grade B, 80 out of 100"');
+    expect(html).not.toContain("Signing schemes");
+    expect(html).not.toContain("Network security");
+  });
+});
+
+describe("iOS audits", () => {
+  it("reads the platform, defaulting to android", () => {
+    const ios = readAudit({ audit: audit({ platform: "ios" }) });
+    expect(ios.kind === "audit" && ios.audit.platform).toBe("ios");
+    const old = readAudit({ audit: audit() });
+    expect(old.kind === "audit" && old.audit.platform).toBe("android");
+    const odd = readAudit({ audit: audit({ platform: "windows" }) });
+    expect(odd.kind === "audit" && odd.audit.platform).toBe("android");
+  });
+
+  it("finds the audit on the iOS engine", () => {
+    const ios: ApiAnalysis = { id: "2", engine: { name: IOS_ENGINE_NAME }, metadata: { audit: audit() } };
+    expect(findAuditAnalysis([{ id: "1", engine: { name: "YARA Engine" } }, ios])).toBe(ios);
+    expect(hasAuditAnalysis([ios])).toBe(true);
+    expect(hasAuditAnalysis(apk({}))).toBe(true);
+    expect(hasAuditAnalysis([{ id: "1", engine: { name: "YARA Engine" } }])).toBe(false);
   });
 });
