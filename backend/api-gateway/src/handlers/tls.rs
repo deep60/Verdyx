@@ -317,7 +317,7 @@ pub fn untrusted_reason(result: &Result<(), rustls::Error>, self_issued: bool) -
 // ─── The handshake ────────────────────────────────────────────────────────
 
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 static WEBPKI: LazyLock<Arc<WebPkiServerVerifier>> = LazyLock::new(|| {
