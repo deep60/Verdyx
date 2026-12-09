@@ -100,6 +100,7 @@ impl CredentialKey {
 
 pub fn is_kind(kind: &str) -> bool {
     matches!(kind, KIND_WEBHOOK | KIND_SPLUNK | KIND_SENTINEL)
+        || shared::webhooks::is_chat_kind(kind)
 }
 
 fn string_field<'a>(config: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, String> {
@@ -154,6 +155,11 @@ pub fn validate(
     config: &Value,
     has_credential: bool,
 ) -> Result<Value, String> {
+    // Slack and Teams have no settings; their link is checked on its own.
+    if shared::webhooks::is_chat_kind(kind) {
+        super::chat::check_link(kind, url)?;
+        return Ok(json!({}));
+    }
     let parsed = super::webhook_delivery::check_url(url).map_err(str::to_string)?;
     let empty = Map::new();
     let cfg = match config {
@@ -415,6 +421,13 @@ pub async fn request(
         .filter(|c| !c.is_empty())
         .ok_or("no credential is stored for this destination (or it can no longer be read): enter it again")?;
     match kind {
+        // The link is the stored credential; `url` only holds how it's shown.
+        shared::webhooks::KIND_SLACK => Ok(http
+            .post(super::chat::check_link(kind, credential)?)
+            .json(&super::chat::slack_message(envelope))),
+        shared::webhooks::KIND_TEAMS => Ok(http
+            .post(super::chat::check_link(kind, credential)?)
+            .json(&super::chat::teams_card(envelope))),
         KIND_SPLUNK => Ok(http
             .post(hec_url(url)?)
             .header(
@@ -475,6 +488,15 @@ pub fn hint(kind: &str, status: u16) -> Option<&'static str> {
             Some("the app needs the Monitoring Metrics Publisher role on the data collection rule")
         }
         (KIND_SENTINEL, 404) => Some("the data collection rule or stream wasn't found"),
+        (shared::webhooks::KIND_SLACK, 403 | 404) => {
+            Some("Slack refused the link: it was revoked or the channel was deleted")
+        }
+        (shared::webhooks::KIND_TEAMS, 401 | 403 | 404) => {
+            Some("Teams refused the link: the workflow was turned off or deleted")
+        }
+        (shared::webhooks::KIND_SLACK | shared::webhooks::KIND_TEAMS, 429) => {
+            Some("rate-limited; will retry")
+        }
         (KIND_SENTINEL, 400) => {
             Some("the stream's columns don't match; see docs/integrations/sentinel.md")
         }
@@ -889,5 +911,103 @@ mod tests {
         assert_eq!(r["IsMalicious"], true);
         assert_eq!(r["HuntName"], Value::Null);
         assert_eq!(r["Data"]["target"], "a.exe");
+    }
+
+    #[test]
+    fn chat_kinds_are_destinations() {
+        assert!(is_kind("slack") && is_kind("teams"));
+        let ok = validate(
+            "slack",
+            "https://hooks.slack.com/services/T1/B2/x",
+            &Value::Null,
+            false,
+        );
+        assert_eq!(ok, Ok(json!({})));
+        assert!(validate(
+            "slack",
+            "https://example.com/services/x",
+            &Value::Null,
+            false
+        )
+        .is_err());
+        assert!(validate(
+            "teams",
+            "https://prod-1.westus.logic.azure.com/workflows/a",
+            &json!({}),
+            false
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn chat_hints() {
+        assert!(hint("slack", 404).unwrap().contains("revoked"));
+        assert!(hint("slack", 403).is_some());
+        for code in [401, 403, 404] {
+            assert!(hint("teams", code).unwrap().contains("workflow"), "{code}");
+        }
+        assert_eq!(hint("slack", 429), Some("rate-limited; will retry"));
+        assert_eq!(hint("teams", 429), Some("rate-limited; will retry"));
+        assert_eq!(hint("slack", 500), None);
+    }
+
+    #[tokio::test]
+    async fn chat_requests_go_to_the_sealed_link() {
+        let http = reqwest::Client::new();
+        let env = json!({"id": "d", "event": "analysis.completed", "createdAt": "x",
+            "data": {"isMalicious": true, "target": "a.exe", "reportUrl": "https://verdyx.dev/analysis/s"}});
+        let link = "https://hooks.slack.com/services/T1/B2/abcdef";
+        let req = request(
+            &http,
+            "slack",
+            "https://hooks.slack.com/services/…",
+            &json!({}),
+            Some(link),
+            Utc::now(),
+            &env,
+            None,
+        )
+        .await
+        .unwrap()
+        .build()
+        .unwrap();
+        assert_eq!(req.url().as_str(), link);
+        assert_eq!(req.method(), reqwest::Method::POST);
+        let body: Value = serde_json::from_slice(req.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(body["text"], "Malicious: a.exe");
+
+        let teams =
+            "https://prod-1.westus.logic.azure.com/workflows/a/triggers/manual/paths/invoke?sig=q";
+        let req = request(
+            &http,
+            "teams",
+            "x",
+            &json!({}),
+            Some(teams),
+            Utc::now(),
+            &env,
+            None,
+        )
+        .await
+        .unwrap()
+        .build()
+        .unwrap();
+        assert_eq!(req.url().as_str(), teams);
+        let body: Value = serde_json::from_slice(req.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(body["type"], "message");
+
+        // A link that isn't Slack's is refused before anything is sent.
+        let bad = request(
+            &http,
+            "slack",
+            "x",
+            &json!({}),
+            Some("https://example.com/services/x"),
+            Utc::now(),
+            &env,
+            None,
+        )
+        .await;
+        assert!(bad.is_err());
     }
 }
