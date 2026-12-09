@@ -41,7 +41,7 @@ export function PricingView({ billing }: { billing?: BillingConfig }) {
   return (
     <>
       <div className="mb-12 max-w-2xl animate-fade-up">
-        <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
           <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
           Pricing
         </p>

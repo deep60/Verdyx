@@ -70,12 +70,12 @@ export function Footer({ tag = "every engine · one verdict" }: FooterProps) {
                 <div className="text-xs font-mono uppercase tracking-widest text-foreground font-bold">
                   {section.title}
                 </div>
-                <ul className="space-y-2.5">
+                <ul className="space-y-1">
                   {section.links.map((link) => (
                     <li key={`${link.href}-${link.label}`}>
                       <Link
                         href={link.href}
-                        className="text-sm text-muted-foreground hover:text-primary transition-colors inline-flex items-center gap-1 group"
+                        className="text-sm text-muted-foreground hover:text-primary transition-colors inline-flex min-h-6 items-center gap-1 py-0.5 group"
                       >
                         <span className="group-hover:translate-x-0.5 transition-transform">
                           {link.label}
@@ -105,10 +105,10 @@ export function Footer({ tag = "every engine · one verdict" }: FooterProps) {
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
           <p className="font-mono">Every engine shown · thirty-six site checks · one verdict</p>
           <div className="flex items-center gap-4 font-mono">
-            <Link href="/privacy" className="hover:text-primary transition-colors">Privacy</Link>
-            <Link href="/terms" className="hover:text-primary transition-colors">Terms</Link>
-            <Link href="/sla" className="hover:text-primary transition-colors">SLA</Link>
-            <Link href="/status" className="hover:text-primary transition-colors">Status</Link>
+            <Link href="/privacy" className="inline-flex min-h-6 items-center px-1 hover:text-primary transition-colors">Privacy</Link>
+            <Link href="/terms" className="inline-flex min-h-6 items-center px-1 hover:text-primary transition-colors">Terms</Link>
+            <Link href="/sla" className="inline-flex min-h-6 items-center px-1 hover:text-primary transition-colors">SLA</Link>
+            <Link href="/status" className="inline-flex min-h-6 items-center px-1 hover:text-primary transition-colors">Status</Link>
             <span>© {new Date().getFullYear()} Verdyx</span>
           </div>
         </div>

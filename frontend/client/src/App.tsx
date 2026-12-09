@@ -18,6 +18,7 @@ import { BOUNTIES_ENABLED } from "@/lib/features";
 import Home from "@/pages/home";
 import { PlateRoom } from "@/components/plate-room";
 import { CommandPalette } from "@/components/command-palette";
+import { SiteCursor } from "@/components/site-cursor";
 
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Marketplace = lazy(() => import("@/pages/marketplace"));
@@ -129,6 +130,7 @@ function App() {
                 <div className="relative min-h-screen">
                   <Toaster />
                   <CommandPalette />
+                  <SiteCursor />
                   <Router />
                 </div>
               </TooltipProvider>

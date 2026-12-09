@@ -56,7 +56,7 @@ const COLUMN_X: Record<string, number> = {
 
 const OUTPUTS = [
   { id: "report", label: "Case report", sub: "every vote kept" },
-  { id: "ws", label: "WebSocket", sub: "live in the console" },
+  { id: "ws", label: "WebSocket", sub: "live in console" },
   { id: "webhook", label: "Webhooks", sub: "your endpoints" },
   { id: "exit", label: "CI exit code", sub: "2 at --fail-on" },
 ].map((o, i) => ({ ...o, box: { x: 1250, y: MID + (i - 1.5) * 52 - 20, w: 135, h: 40 } }));
@@ -252,7 +252,7 @@ function Node({
         {title}
       </text>
       {sub && (
-        <text x={box.x + 12} y={box.y + (big ? 50 : 31)} className="fill-muted-foreground font-mono text-[10px]">
+        <text x={box.x + 12} y={box.y + (big ? 50 : 31)} className="fill-muted-foreground font-mono text-xs">
           {sub}
         </text>
       )}
@@ -351,11 +351,11 @@ function MobileFlow({
                   <span className={cn("block text-sm font-medium", state === "idle" && "text-foreground/70")}>
                     {s.title}
                   </span>
-                  <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">{s.sub}</span>
+                  <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">{s.sub}</span>
                 </span>
                 <span
                   className={cn(
-                    "shrink-0 pt-0.5 font-mono text-[11px] uppercase tracking-[0.08em]",
+                    "shrink-0 pt-0.5 font-mono text-xs uppercase tracking-[0.08em]",
                     state === "active" ? "text-mark" : "text-muted-foreground",
                   )}
                 >
@@ -389,7 +389,7 @@ function MobileFlow({
                         <span className="min-w-0 flex-1 truncate">{e.name}</span>
                         <span
                           className={cn(
-                            "shrink-0 font-mono text-[11px] font-semibold tracking-wider",
+                            "shrink-0 font-mono text-xs font-semibold tracking-wider",
                             es === "done"
                               ? e.advisory
                                 ? "text-muted-foreground"
@@ -640,7 +640,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                 onClick={() => chooseMode(m)}
                 data-testid={`flow-mode-${m}`}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex min-h-11 items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-9",
                   active ? "bg-mark text-mark-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -649,12 +649,12 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
               </button>
             );
           })}
-          <span className="ml-2 hidden truncate font-mono text-[11px] text-muted-foreground sm:inline">
+          <span className="ml-2 hidden truncate font-mono text-xs text-muted-foreground sm:inline">
             {scenario.target}
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="mr-1 inline-flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
+          <span className="mr-1 inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mark opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-mark" />
@@ -731,7 +731,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
               key={c.label}
               x={c.x}
               y={24}
-              className="fill-muted-foreground font-mono text-[10px] uppercase tracking-[0.18em]"
+              className="fill-muted-foreground font-mono text-xs uppercase tracking-[0.18em]"
             >
               {c.label}
             </text>
@@ -784,7 +784,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
           <Node
             box={GATEWAY}
             title="API gateway"
-            sub="auth · rate limit · ws"
+            sub="auth · limits · ws"
             state={stateAt(t, [tl.src[1] - 80, tl.gwSub[0] + 120])}
             selected={shown === "gateway"}
             onSelect={() => select("gateway")}
@@ -863,7 +863,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
             <text x={ENGINE_AREA.x + 16} y={ENGINE_AREA.y + 26} className="fill-foreground text-[13px] font-medium">
               Analysis engine
             </text>
-            <text x={ENGINE_AREA.x + 16} y={ENGINE_AREA.y + 42} className="fill-muted-foreground font-mono text-[10px]">
+            <text x={ENGINE_AREA.x + 16} y={ENGINE_AREA.y + 42} className="fill-muted-foreground font-mono text-xs">
               rust · runs in parallel
             </text>
           </g>
@@ -925,7 +925,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                     y={b.y + b.h / 2 + 3.5}
                     textAnchor="end"
                     className={cn(
-                      "animate-fade-in font-mono text-[10px] font-semibold tracking-wider",
+                      "animate-fade-in font-mono text-xs font-semibold tracking-wider",
                       e.advisory ? "fill-muted-foreground" : VOTE_FILL[e.vote],
                     )}
                   >
@@ -937,7 +937,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                     x={b.x + b.w - 10}
                     y={b.y + b.h / 2 + 3.5}
                     textAnchor="end"
-                    className="fill-mark font-mono text-[10px]"
+                    className="fill-mark font-mono text-xs"
                   >
                     {Math.round(work * 100)}%
                   </text>
@@ -1028,7 +1028,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
                   x={CONSENSUS.cx}
                   y={CONSENSUS.cy + 20}
                   textAnchor="middle"
-                  className="fill-muted-foreground font-mono text-[10px]"
+                  className="fill-muted-foreground font-mono text-xs"
                 >
                   votes
                 </text>
@@ -1046,7 +1046,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
               x={CONSENSUS.cx}
               y={CONSENSUS.cy + CONSENSUS.r + 45}
               textAnchor="middle"
-              className="fill-muted-foreground font-mono text-[10px]"
+              className="fill-muted-foreground font-mono text-xs"
             >
               majority of votes
             </text>
@@ -1094,7 +1094,7 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
               <span className="absolute inset-x-0 top-0 h-0.5 bg-muted" aria-hidden>
                 <span className="block h-full bg-mark" style={{ width: `${p * 100}%` }} />
               </span>
-              <span className="block font-mono text-[11px] text-muted-foreground">0{i + 1}</span>
+              <span className="block font-mono text-xs text-muted-foreground">0{i + 1}</span>
               <span
                 className={cn(
                   "block truncate text-xs transition-colors sm:text-[13px]",
@@ -1112,8 +1112,8 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
       <div className={cn("grid border-t border-border", !compact && "lg:grid-cols-5")}>
         <div className={cn("min-w-0 bg-card/40 p-4 sm:p-5", !compact && "lg:col-span-3")}>
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Service log</p>
-            <p className="font-mono text-[11px] text-muted-foreground">{(Math.min(t, tl.out[1]) / 1000).toFixed(2)}s</p>
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">Service log</p>
+            <p className="font-mono text-xs text-muted-foreground">{(Math.min(t, tl.out[1]) / 1000).toFixed(2)}s</p>
           </div>
           <ul
             className={cn(
@@ -1144,11 +1144,11 @@ export function LiveFlow({ compact = false }: { compact?: boolean }) {
             className="min-w-0 border-t border-border p-4 sm:p-5 lg:col-span-2 lg:border-l lg:border-t-0"
             aria-live="polite"
           >
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
               {picked ? "Selected" : "Happening now"}
             </p>
             <h3 className="mt-2 text-lg font-medium tracking-tight">{info.title}</h3>
-            <p className="mt-0.5 font-mono text-[11px] text-mark">{info.tech}</p>
+            <p className="mt-0.5 font-mono text-xs text-mark">{info.tech}</p>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{info.text}</p>
             <p className="mt-4 text-xs text-muted-foreground/80">
               {picked ? (
