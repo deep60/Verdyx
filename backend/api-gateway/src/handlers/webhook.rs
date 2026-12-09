@@ -60,6 +60,9 @@ pub struct Webhook {
     #[serde(skip_serializing)]
     pub credential: Option<String>,
     pub has_credential: bool,
+    /// Set for a team destination (Slack or Teams only): it gets the team's
+    /// events, and only the team's owners and admins may change it.
+    pub organization_id: Option<Uuid>,
 }
 
 /// Register webhook request
@@ -74,6 +77,8 @@ pub struct RegisterWebhookRequest {
     pub config: Option<serde_json::Value>,
     /// The HEC token (Splunk) or the app's client key (Sentinel).
     pub credential: Option<String>,
+    /// Make it a team destination (Slack or Teams; owners and admins only).
+    pub team_id: Option<Uuid>,
 }
 
 /// Update webhook request
@@ -166,6 +171,78 @@ fn events_ok(events: &[String]) -> bool {
         && events.iter().all(|e| shared::webhooks::is_known_event(e))
 }
 
+fn forbidden(msg: &str) -> ApiError {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({ "error": msg })),
+    )
+}
+
+/// May `user` change, test or delete this destination? `team_role` is their
+/// role in its team, if it has one and they're in it.
+fn can_manage(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
+    match w.organization_id {
+        None => w.user_id == user,
+        Some(_) => matches!(team_role, Some("owner" | "admin")),
+    }
+}
+
+/// May `user` see this destination and its deliveries?
+fn can_view(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
+    match w.organization_id {
+        None => w.user_id == user,
+        Some(_) => team_role.is_some(),
+    }
+}
+
+/// A Slack or Teams link checked, as (how it's shown, sealed for storage).
+fn store_link(
+    kind: &str,
+    link: &str,
+    key: &siem::CredentialKey,
+) -> Result<(String, String), String> {
+    let url = crate::services::chat::check_link(kind, link.trim())?;
+    Ok((
+        crate::services::chat::display_link(&url),
+        key.seal(url.as_str()),
+    ))
+}
+
+/// What the Test button sends: Slack and Teams get the plain test message,
+/// never a realistic sample alert in a live channel.
+fn test_event<'a>(kind: &str, requested: &'a str) -> &'a str {
+    if shared::webhooks::is_chat_kind(kind) {
+        shared::webhooks::TEST
+    } else {
+        requested
+    }
+}
+
+/// A destination the caller can see, with their role in its team. `None`
+/// when it doesn't exist or isn't theirs to see.
+async fn visible(
+    state: &AppState,
+    id: Uuid,
+    user: Uuid,
+) -> Result<Option<(Webhook, Option<String>)>, sqlx::Error> {
+    let Some(w) = sqlx::query_as::<_, Webhook>("SELECT * FROM webhooks WHERE id = $1")
+        .bind(id)
+        .fetch_optional(state.db.pool())
+        .await?
+    else {
+        return Ok(None);
+    };
+    let role = match w.organization_id {
+        Some(org) => crate::handlers::organization::member_role(state.db.pool(), org, user).await?,
+        None => None,
+    };
+    Ok(can_view(&w, user, role.as_deref()).then_some((w, role)))
+}
+
+/// Personal destinations plus those of every team the user is in.
+const VISIBLE_SQL: &str = "(organization_id IS NULL AND user_id = $1) \
+     OR organization_id IN (SELECT organization_id FROM organization_members WHERE user_id = $1)";
+
 // ─── Handlers ───
 
 /// Create a webhook
@@ -189,6 +266,20 @@ pub async fn create_webhook(
     if credential.is_some_and(|c| !siem::credential_ok(c)) {
         return Err(bad("that credential doesn't look right"));
     }
+    let chat = shared::webhooks::is_chat_kind(kind);
+    if let Some(team) = payload.team_id {
+        if !chat {
+            return Err(bad("only Slack and Teams can be team destinations"));
+        }
+        let role = crate::handlers::organization::member_role(state.db.pool(), team, claims.sub)
+            .await
+            .map_err(internal)?;
+        if !matches!(role.as_deref(), Some("owner" | "admin")) {
+            return Err(forbidden(
+                "only the team's owners and admins can add a team destination",
+            ));
+        }
+    }
     let config = siem::validate(
         kind,
         &payload.url,
@@ -196,10 +287,18 @@ pub async fn create_webhook(
         credential.is_some(),
     )
     .map_err(bad)?;
-    let sealed = match kind {
-        siem::KIND_WEBHOOK => None,
-        _ => credential
-            .map(|c| siem::CredentialKey::from_config(&state.config.security.jwt_secret).seal(c)),
+    let key = siem::CredentialKey::from_config(&state.config.security.jwt_secret);
+    // Slack and Teams: the link is the secret. Store it sealed and keep only
+    // how it's shown in `url`.
+    let (url, sealed) = if chat {
+        let (display, sealed) = store_link(kind, &payload.url, &key).map_err(bad)?;
+        (display, Some(sealed))
+    } else {
+        let sealed = match kind {
+            siem::KIND_WEBHOOK => None,
+            _ => credential.map(|c| key.seal(c)),
+        };
+        (payload.url.clone(), sealed)
     };
 
     // Generate a random secret for HMAC signing
@@ -211,15 +310,15 @@ pub async fn create_webhook(
     let user_id = claims.sub;
 
     let webhook = sqlx::query_as::<_, Webhook>(
-        "INSERT INTO webhooks (id, user_id, url, events, secret, description, headers, kind, config, credential)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "INSERT INTO webhooks (id, user_id, url, events, secret, description, headers, kind, config, credential, organization_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *",
     )
     .bind(webhook_id)
     .bind(user_id)
-    .bind(&payload.url)
+    .bind(&url)
     .bind(&payload.events)
-    .bind(&secret)
+    .bind(if chat { None } else { Some(&secret) })
     .bind(&payload.description)
     .bind(if kind == siem::KIND_WEBHOOK {
         payload.headers.clone()
@@ -229,6 +328,7 @@ pub async fn create_webhook(
     .bind(kind)
     .bind(&config)
     .bind(&sealed)
+    .bind(payload.team_id)
     .fetch_one(state.db.pool())
     .await
     .map_err(internal)?;
@@ -246,15 +346,17 @@ pub async fn list_webhooks(
     let limit = params.limit.unwrap_or(20).min(100);
     let offset = (page.saturating_sub(1)) * limit;
 
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM webhooks WHERE user_id = $1")
-        .bind(claims.sub)
-        .fetch_one(state.db.pool())
-        .await
-        .unwrap_or(0);
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM webhooks WHERE {VISIBLE_SQL}"
+    ))
+    .bind(claims.sub)
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap_or(0);
 
-    let webhooks = sqlx::query_as::<_, Webhook>(
-        "SELECT * FROM webhooks WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-    )
+    let webhooks = sqlx::query_as::<_, Webhook>(&format!(
+        "SELECT * FROM webhooks WHERE {VISIBLE_SQL} ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+    ))
     .bind(claims.sub)
     .bind(limit as i64)
     .bind(offset as i64)
@@ -279,17 +381,13 @@ pub async fn get_webhook(
     claims: crate::middleware::auth::Claims,
     Path(webhook_id): Path<Uuid>,
 ) -> Result<Json<Webhook>, StatusCode> {
-    let webhook =
-        sqlx::query_as::<_, Webhook>("SELECT * FROM webhooks WHERE id = $1 AND user_id = $2")
-            .bind(webhook_id)
-            .bind(claims.sub)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(|e| {
-                tracing::error!("DB error: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?
-            .ok_or(StatusCode::NOT_FOUND)?;
+    let (webhook, _) = visible(&state, webhook_id, claims.sub)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB error: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     Ok(Json(webhook))
 }
@@ -301,14 +399,15 @@ pub async fn update_webhook(
     Path(webhook_id): Path<Uuid>,
     Json(payload): Json<UpdateWebhookRequest>,
 ) -> Result<Json<Webhook>, ApiError> {
-    let current =
-        sqlx::query_as::<_, Webhook>("SELECT * FROM webhooks WHERE id = $1 AND user_id = $2")
-            .bind(webhook_id)
-            .bind(claims.sub)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(internal)?
-            .ok_or_else(not_found)?;
+    let (current, role) = visible(&state, webhook_id, claims.sub)
+        .await
+        .map_err(internal)?
+        .ok_or_else(not_found)?;
+    if !can_manage(&current, claims.sub, role.as_deref()) {
+        return Err(forbidden(
+            "only the team's owners and admins can change a team destination",
+        ));
+    }
     if let Some(ref events) = payload.events {
         if !events_ok(events) {
             return Err(bad("choose at least one event"));
@@ -322,19 +421,32 @@ pub async fn update_webhook(
     if credential.is_some_and(|c| !siem::credential_ok(c)) {
         return Err(bad("that credential doesn't look right"));
     }
-    // Check the destination as it will be after the change.
-    let url = payload.url.clone().unwrap_or_else(|| current.url.clone());
-    let config = siem::validate(
-        &current.kind,
-        &url,
-        payload.config.as_ref().unwrap_or(&current.config),
-        credential.is_some() || current.has_credential,
-    )
-    .map_err(bad)?;
-    let sealed = match current.kind.as_str() {
-        siem::KIND_WEBHOOK => None,
-        _ => credential
-            .map(|c| siem::CredentialKey::from_config(&state.config.security.jwt_secret).seal(c)),
+    let key = siem::CredentialKey::from_config(&state.config.security.jwt_secret);
+    let (new_url, config, sealed) = if shared::webhooks::is_chat_kind(&current.kind) {
+        // A new link is checked and sealed again; without one the stored
+        // link stays (the shown `url` isn't a link to check).
+        match payload.url.as_deref() {
+            Some(link) => {
+                let (display, sealed) = store_link(&current.kind, link, &key).map_err(bad)?;
+                (Some(display), serde_json::json!({}), Some(sealed))
+            }
+            None => (None, current.config.clone(), None),
+        }
+    } else {
+        // Check the destination as it will be after the change.
+        let url = payload.url.clone().unwrap_or_else(|| current.url.clone());
+        let config = siem::validate(
+            &current.kind,
+            &url,
+            payload.config.as_ref().unwrap_or(&current.config),
+            credential.is_some() || current.has_credential,
+        )
+        .map_err(bad)?;
+        let sealed = match current.kind.as_str() {
+            siem::KIND_WEBHOOK => None,
+            _ => credential.map(|c| key.seal(c)),
+        };
+        (payload.url.clone(), config, sealed)
     };
 
     // Build dynamic UPDATE query
@@ -348,11 +460,11 @@ pub async fn update_webhook(
             config = $8,
             credential = COALESCE($9, credential),
             updated_at = NOW()
-         WHERE id = $1 AND user_id = $7
+         WHERE id = $1 AND (user_id = $7 OR organization_id IS NOT NULL)
          RETURNING *",
     )
     .bind(webhook_id)
-    .bind(&payload.url)
+    .bind(&new_url)
     .bind(&payload.events)
     .bind(payload.is_active)
     .bind(&payload.description)
@@ -378,9 +490,18 @@ pub async fn delete_webhook(
     claims: crate::middleware::auth::Claims,
     Path(webhook_id): Path<Uuid>,
 ) -> Result<StatusCode, StatusCode> {
-    let result = sqlx::query("DELETE FROM webhooks WHERE id = $1 AND user_id = $2")
+    let (current, role) = visible(&state, webhook_id, claims.sub)
+        .await
+        .map_err(|e| {
+            tracing::error!("DB error deleting webhook: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !can_manage(&current, claims.sub, role.as_deref()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let result = sqlx::query("DELETE FROM webhooks WHERE id = $1")
         .bind(webhook_id)
-        .bind(claims.sub)
         .execute(state.db.pool())
         .await
         .map_err(|e| {
@@ -402,17 +523,16 @@ pub async fn test_webhook(
     Path(webhook_id): Path<Uuid>,
     Json(payload): Json<TestWebhookRequest>,
 ) -> Result<Json<WebhookDelivery>, StatusCode> {
-    // Verify ownership of the webhook
-    let webhook =
-        sqlx::query_as::<_, Webhook>("SELECT * FROM webhooks WHERE id = $1 AND user_id = $2")
-            .bind(webhook_id)
-            .bind(claims.sub)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .ok_or(StatusCode::NOT_FOUND)?;
-
-    if !is_safe_webhook_url(&webhook.url) {
+    let (webhook, role) = visible(&state, webhook_id, claims.sub)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !can_manage(&webhook, claims.sub, role.as_deref()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let chat = shared::webhooks::is_chat_kind(&webhook.kind);
+    // Slack and Teams keep their link sealed; it's checked when sent.
+    if !chat && !is_safe_webhook_url(&webhook.url) {
         return Err(StatusCode::BAD_REQUEST);
     }
 
@@ -421,10 +541,15 @@ pub async fn test_webhook(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let data = payload.sample_payload.unwrap_or(serde_json::json!({
-        "test": true,
-        "message": "This is a test delivery from Verdyx."
-    }));
+    let event_type = test_event(&webhook.kind, &payload.event_type).to_string();
+    let data = if chat {
+        serde_json::json!({})
+    } else {
+        payload.sample_payload.unwrap_or(serde_json::json!({
+            "test": true,
+            "message": "This is a test delivery from Verdyx."
+        }))
+    };
 
     use crate::services::webhook_delivery as wd;
     let id = Uuid::new_v4();
@@ -443,7 +568,7 @@ pub async fn test_webhook(
         &wd::client(false),
         &target,
         id,
-        &payload.event_type,
+        &event_type,
         now,
         &data,
         &wd::web_url(),
@@ -458,7 +583,7 @@ pub async fn test_webhook(
     )
     .bind(id)
     .bind(webhook_id)
-    .bind(&payload.event_type)
+    .bind(&event_type)
     .bind(&data)
     .bind(if result.ok { "success" } else { "failed" })
     .bind(result.status_code)
@@ -482,16 +607,12 @@ pub async fn get_webhook_deliveries(
     Path(webhook_id): Path<Uuid>,
     Query(params): Query<DeliveryQuery>,
 ) -> Result<Json<DeliveryListResponse>, StatusCode> {
-    // Verify ownership of the webhook first
-    let owns: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM webhooks WHERE id = $1 AND user_id = $2")
-            .bind(webhook_id)
-            .bind(claims.sub)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    if owns.is_none() {
+    // Its owner, or anyone in its team, may read the log.
+    if visible(&state, webhook_id, claims.sub)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .is_none()
+    {
         return Err(StatusCode::NOT_FOUND);
     }
 
@@ -570,11 +691,78 @@ mod tests {
             config: serde_json::json!({"index": "sec"}),
             credential: Some("v1:sealed".into()),
             has_credential: true,
+            organization_id: None,
         };
         let v = serde_json::to_value(&w).unwrap();
         assert!(v.get("credential").is_none());
         assert_eq!(v["has_credential"], true);
         assert_eq!(v["kind"], "splunk");
         assert!(!v.to_string().contains("v1:sealed"));
+    }
+
+    fn hook(owner: Uuid, team: Option<Uuid>) -> Webhook {
+        let now = Utc::now();
+        Webhook {
+            id: Uuid::new_v4(),
+            user_id: owner,
+            url: "https://hooks.slack.com/services/…".into(),
+            events: vec!["*".into()],
+            secret: None,
+            is_active: true,
+            description: None,
+            headers: None,
+            retry_max_attempts: None,
+            retry_interval_seconds: None,
+            exponential_backoff: None,
+            last_triggered_at: None,
+            created_at: now,
+            updated_at: now,
+            kind: "slack".into(),
+            config: serde_json::json!({}),
+            credential: None,
+            has_credential: true,
+            organization_id: team,
+        }
+    }
+
+    #[test]
+    fn team_destinations_need_owner_or_admin() {
+        let (alice, bob, team) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let shared = hook(alice, Some(team));
+        for role in ["owner", "admin"] {
+            assert!(can_manage(&shared, bob, Some(role)) && can_view(&shared, bob, Some(role)));
+        }
+        for role in ["member", "viewer"] {
+            assert!(!can_manage(&shared, bob, Some(role)), "{role}");
+            assert!(can_view(&shared, bob, Some(role)), "{role}");
+        }
+        // Its creator has no say once they're out of the team.
+        assert!(!can_manage(&shared, alice, None) && !can_view(&shared, alice, None));
+
+        let mine = hook(alice, None);
+        assert!(can_manage(&mine, alice, None) && can_view(&mine, alice, None));
+        assert!(!can_manage(&mine, bob, Some("owner")) && !can_view(&mine, bob, Some("owner")));
+    }
+
+    #[test]
+    fn chat_link_is_sealed_and_shown_masked() {
+        let key = siem::CredentialKey::derive(b"test key material");
+        let link = "https://hooks.slack.com/services/T1/B2/abcdef";
+        let (display, sealed) = store_link("slack", link, &key).unwrap();
+        assert_eq!(display, "https://hooks.slack.com/services/…");
+        assert!(!sealed.contains("abcdef"));
+        assert_eq!(key.open(&sealed).as_deref(), Some(link));
+        assert!(store_link("slack", "https://example.com/x", &key).is_err());
+    }
+
+    #[test]
+    fn chat_test_sends_the_plain_test_message() {
+        assert_eq!(test_event("slack", "analysis.completed"), "webhook.test");
+        assert_eq!(test_event("teams", "livehunt.match"), "webhook.test");
+        assert_eq!(
+            test_event("splunk", "analysis.completed"),
+            "analysis.completed"
+        );
+        assert_eq!(test_event("webhook", "livehunt.match"), "livehunt.match");
     }
 }

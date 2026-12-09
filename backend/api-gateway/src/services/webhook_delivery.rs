@@ -338,15 +338,45 @@ pub async fn send(
         response_body: None,
         error: Some(error),
     };
-    let url = match check_url(&target.url) {
-        Ok(u) => u,
-        Err(why) => return fail(why.to_string()),
-    };
-    let env = envelope(delivery_id, event, created_at, data, web_url);
     let kind = if target.kind.is_empty() {
         siem::KIND_WEBHOOK
     } else {
         target.kind.as_str()
+    };
+    let env = envelope(delivery_id, event, created_at, data, web_url);
+    // Slack and Teams: `url` is only how the link is shown; the link itself
+    // is the stored credential, checked when the request is built, and kept
+    // out of anything recorded.
+    if shared::webhooks::is_chat_kind(kind) {
+        let req = match siem::request(
+            http,
+            kind,
+            &target.url,
+            &target.config,
+            target.credential.as_deref(),
+            created_at,
+            &env,
+            None,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(why) => return fail(why),
+        };
+        let mut attempt = finish(req.send().await).await;
+        if let (false, Some(code)) = (attempt.ok, attempt.status_code) {
+            if let Some(h) = siem::hint(kind, code as u16) {
+                attempt.error = attempt.error.map(|e| format!("{e}: {h}"));
+            }
+        }
+        let link = target.credential.as_deref().unwrap_or_default();
+        attempt.error = attempt.error.map(|e| redact(&e, link, &target.url));
+        attempt.response_body = attempt.response_body.map(|b| redact(&b, link, &target.url));
+        return attempt;
+    }
+    let url = match check_url(&target.url) {
+        Ok(u) => u,
+        Err(why) => return fail(why.to_string()),
     };
     if kind != siem::KIND_WEBHOOK {
         let req = match siem::request(
@@ -390,6 +420,26 @@ pub async fn send(
         req = req.header(k, v);
     }
     finish(req.body(body).send().await).await
+}
+
+/// `text` with a chat link (and its path, however it was printed) replaced
+/// by how the link is shown.
+fn redact(text: &str, link: &str, shown: &str) -> String {
+    if link.is_empty() {
+        return text.to_string();
+    }
+    let mut out = text.replace(link, shown);
+    if let Ok(u) = url::Url::parse(link) {
+        out = out.replace(u.as_str(), shown);
+        let mut tail = u.path().to_string();
+        if let Some(q) = u.query() {
+            tail = format!("{tail}?{q}");
+        }
+        if tail.len() > 1 {
+            out = out.replace(&tail, "/…");
+        }
+    }
+    out
 }
 
 /// Read a response (or failure) into an [`Attempt`].
@@ -1162,6 +1212,55 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn chat_errors_never_show_the_link() {
+        // hooks.slack.com resolves to a closed local port, so the send fails
+        // with a connection error that would normally name the URL.
+        let http = reqwest::Client::builder()
+            .resolve("hooks.slack.com", "127.0.0.1:9".parse().unwrap())
+            .build()
+            .unwrap();
+        let target = Target {
+            url: "https://hooks.slack.com/services/…".into(),
+            kind: "slack".into(),
+            credential: Some("https://hooks.slack.com/services/T1/B2/abcdef".into()),
+            ..Default::default()
+        };
+        let r = send(
+            &http,
+            &target,
+            Uuid::new_v4(),
+            "webhook.test",
+            Utc::now(),
+            &json!({}),
+            "https://verdyx.dev",
+        )
+        .await;
+        assert!(!r.ok);
+        let err = r.error.unwrap();
+        assert!(!err.contains("abcdef") && !err.contains("T1/B2"), "{err}");
+    }
+
+    #[test]
+    fn redact_hides_a_chat_link_however_it_is_printed() {
+        let link = "https://hooks.slack.com/services/T1/B2/abcdef";
+        let shown = "https://hooks.slack.com/services/…";
+        let msg = format!("error sending request for url ({link})");
+        assert_eq!(
+            redact(&msg, link, shown),
+            format!("error sending request for url ({shown})")
+        );
+        // Only the path, as some errors print it.
+        let only_path = "POST /services/T1/B2/abcdef failed";
+        assert!(!redact(only_path, link, shown).contains("abcdef"));
+        // Teams links carry their signature in the query.
+        let teams =
+            "https://prod-1.westus.logic.azure.com/workflows/a/triggers/manual/paths/invoke?sig=q1";
+        let out = redact(&format!("bad url {teams}:443"), teams, "x/workflows/…");
+        assert!(!out.contains("sig=q1"), "{out}");
+        assert_eq!(redact("plain", "", shown), "plain");
+    }
+
     /// Chat destinations get only bad news; team destinations get their
     /// team's events and never their creator's personal ones. Runs only when
     /// API_GATEWAY_DATABASE_URL is set; cleans up after itself.
@@ -1292,6 +1391,23 @@ mod tests {
                 }
             }
         }
+
+        // Deleting alice's account removes her personal destinations but not
+        // the team channel she added.
+        sqlx::query(crate::handlers::data::DELETE_PERSONAL_WEBHOOKS_SQL)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        let left: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM webhooks WHERE id = ANY($1) ORDER BY id")
+                .bind(&ours)
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let mut want_left = vec![team_slack, team_teams];
+        want_left.sort();
+        assert_eq!(left, want_left);
 
         sqlx::query("DELETE FROM webhooks WHERE id = ANY($1)")
             .bind(&ours)
