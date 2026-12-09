@@ -30,6 +30,8 @@ A webhook can send straight into a SIEM instead of to your own URL. Set `kind`:
 | `webhook` | Your URL, signed (the default) | `url` |
 | `splunk` | Splunk's HTTP Event Collector, one Splunk event per Verdyx event | `url` (the HEC address), `credential` (the HEC token); optional `config.index`, `config.sourcetype` |
 | `sentinel` | A Sentinel custom table through the Logs Ingestion API | `url` (the data collection endpoint), `credential` (the Entra app's client secret), `config.tenantId`, `config.clientId`, `config.dcrImmutableId`; optional `config.streamName` |
+| `slack` | A Slack channel, only bad news | `url` (the incoming-webhook link, `https://hooks.slack.com/services/…`); optional `team_id` |
+| `teams` | A Microsoft Teams channel through a Workflows link, only bad news | `url` (the workflow link); optional `team_id` |
 
 `credential` is stored encrypted and never returned: responses carry
 `has_credential` instead. To replace it, send a new one with
@@ -37,16 +39,34 @@ A webhook can send straight into a SIEM instead of to your own URL. Set `kind`:
 same as for webhooks. Setup guides: [Splunk](../integrations/splunk.md),
 [Microsoft Sentinel](../integrations/sentinel.md).
 
+## Slack and Microsoft Teams
+
+`slack` and `teams` post a readable message instead of JSON, and only for bad
+news: a malicious scan, an app graded D or F, a verdict that changed to
+malicious, a live hunt match, a monitored domain's change, and the Test
+button. Setup guides: [Slack](../integrations/slack.md),
+[Microsoft Teams](../integrations/teams.md).
+
+- The link is the secret. It's stored encrypted; `url` in responses holds only
+  its start, such as `https://hooks.slack.com/services/…`. Send a new `url`
+  with `PUT` to change it. There is no `secret` and no custom `headers`.
+- With `team_id`, the destination belongs to that team and gets events from
+  everyone's scans in it (`organization_id` in responses). Only the team's
+  owners and admins may create, change, test or delete it; every member can
+  list it and read its deliveries.
+- The Test button sends `webhook.test` to these kinds whatever `event_type`
+  says, so a live channel never gets a realistic fake alert.
+
 ## Events
 
 | Event | When | `data` |
 |---|---|---|
-| `analysis.completed` | A scan you submitted finished | `submissionId`, `status`, `type` (`file`, `url` or `email`), `target` (file name or URL), `sha256`, `isMalicious`, `confidence`, `engineResults` (how many engine results), `teamId`, `reportUrl` |
-| `analysis.updated` | A finished scan's verdict changed, for example when a sandbox report arrives later | The same as `analysis.completed` |
+| `analysis.completed` | A scan you submitted finished | `submissionId`, `status`, `type` (`file`, `url` or `email`), `target` (file name or URL), `sha256`, `isMalicious`, `confidence`, `engineResults` (how many engine results), `teamId`, `auditGrade` (the Android or iOS security audit's grade, `A`–`F`, or null), `wasMalicious` (null), `reportUrl` |
+| `analysis.updated` | A finished scan's verdict changed, for example when a sandbox report arrives later | The same as `analysis.completed`, with `wasMalicious` set to the verdict before the change |
 | `livehunt.match` | One of your live hunts matched a new upload | `huntId`, `huntName`, `teamId`, `submissionId`, `rules` (the rule names that matched), `target`, `sha256`, `reportUrl` |
 | `webhook.test` | Only from the Test button | What the test request sent |
 
-Events go to the person who caused them: the uploader for `analysis.*`, the hunt's owner for `livehunt.match`. Anonymous scans send nothing. For the full engine-by-engine result, call `GET /api/v1/submissions/{submissionId}/consensus` and `/analyses` with an API key.
+Events go to the person who caused them: the uploader for `analysis.*`, the hunt's owner for `livehunt.match`. Team destinations (Slack and Teams only) also get every event whose `teamId` is their team. Anonymous scans send nothing. For the full engine-by-engine result, call `GET /api/v1/submissions/{submissionId}/consensus` and `/analyses` with an API key.
 
 ## What a delivery looks like
 

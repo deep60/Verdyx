@@ -16,6 +16,7 @@ Rather than calling the routes by hand, you can use:
 - **The GitHub Action**: [`action`](../action)
 - **Webhooks**, to have results pushed to you: [webhooks.md](api/webhooks.md)
 - **Splunk and Microsoft Sentinel**, to send events into your SIEM: [splunk.md](integrations/splunk.md), [sentinel.md](integrations/sentinel.md)
+- **Slack and Microsoft Teams**, to post bad results to a channel: [slack.md](integrations/slack.md), [teams.md](integrations/teams.md)
 - **Similarity search**, to find variants of a file by fuzzy hash: [similarity.md](api/similarity.md)
 - **Privacy**, where files go and who can open a report: [privacy.md](privacy.md)
 - **Single sign-on and provisioning** with Okta, Microsoft Entra ID and other identity providers: [sso.md](integrations/sso.md)
