@@ -588,6 +588,8 @@ async fn process_submission(
             confidence_score,
             analysis_result.detections.len(),
             submission.organization_id,
+            super::webhooks::audit_grade(&analysis_result.detections),
+            None,
         ),
     )
     .await;
@@ -708,6 +710,16 @@ async fn follow_up_sandbox(
         started.elapsed().as_millis() as u64,
     ));
     let (is_malicious, confidence) = calculate_verdict(&result);
+    // The verdict before this report, so chat alerts post only a change to
+    // malicious. Unknown counts as not malicious.
+    let was_malicious: Option<bool> =
+        sqlx::query_scalar("SELECT is_malicious FROM submissions WHERE id = $1")
+            .bind(submission_id)
+            .fetch_optional(&db_pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
     if let Err(e) =
         store_analysis_results(&db_pool, submission_id, is_malicious, confidence, &result).await
     {
@@ -729,6 +741,8 @@ async fn follow_up_sandbox(
                 confidence,
                 result.detections.len(),
                 sub.organization_id,
+                super::webhooks::audit_grade(&result.detections),
+                Some(was_malicious.unwrap_or(false)),
             ),
         )
         .await;

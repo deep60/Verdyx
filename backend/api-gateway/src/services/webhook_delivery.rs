@@ -338,15 +338,45 @@ pub async fn send(
         response_body: None,
         error: Some(error),
     };
-    let url = match check_url(&target.url) {
-        Ok(u) => u,
-        Err(why) => return fail(why.to_string()),
-    };
-    let env = envelope(delivery_id, event, created_at, data, web_url);
     let kind = if target.kind.is_empty() {
         siem::KIND_WEBHOOK
     } else {
         target.kind.as_str()
+    };
+    let env = envelope(delivery_id, event, created_at, data, web_url);
+    // Slack and Teams: `url` is only how the link is shown; the link itself
+    // is the stored credential, checked when the request is built, and kept
+    // out of anything recorded.
+    if shared::webhooks::is_chat_kind(kind) {
+        let req = match siem::request(
+            http,
+            kind,
+            &target.url,
+            &target.config,
+            target.credential.as_deref(),
+            created_at,
+            &env,
+            None,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(why) => return fail(why),
+        };
+        let mut attempt = finish(req.send().await).await;
+        if let (false, Some(code)) = (attempt.ok, attempt.status_code) {
+            if let Some(h) = siem::hint(kind, code as u16) {
+                attempt.error = attempt.error.map(|e| format!("{e}: {h}"));
+            }
+        }
+        let link = target.credential.as_deref().unwrap_or_default();
+        attempt.error = attempt.error.map(|e| redact(&e, link, &target.url));
+        attempt.response_body = attempt.response_body.map(|b| redact(&b, link, &target.url));
+        return attempt;
+    }
+    let url = match check_url(&target.url) {
+        Ok(u) => u,
+        Err(why) => return fail(why.to_string()),
     };
     if kind != siem::KIND_WEBHOOK {
         let req = match siem::request(
@@ -390,6 +420,26 @@ pub async fn send(
         req = req.header(k, v);
     }
     finish(req.body(body).send().await).await
+}
+
+/// `text` with a chat link (and its path, however it was printed) replaced
+/// by how the link is shown.
+fn redact(text: &str, link: &str, shown: &str) -> String {
+    if link.is_empty() {
+        return text.to_string();
+    }
+    let mut out = text.replace(link, shown);
+    if let Ok(u) = url::Url::parse(link) {
+        out = out.replace(u.as_str(), shown);
+        let mut tail = u.path().to_string();
+        if let Some(q) = u.query() {
+            tail = format!("{tail}?{q}");
+        }
+        if tail.len() > 1 {
+            out = out.replace(&tail, "/…");
+        }
+    }
+    out
 }
 
 /// Read a response (or failure) into an [`Attempt`].
@@ -1157,6 +1207,215 @@ mod tests {
 
         sqlx::query("DELETE FROM webhooks WHERE user_id = ANY($1)")
             .bind(vec![alice, bob])
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn chat_errors_never_show_the_link() {
+        // hooks.slack.com resolves to a closed local port, so the send fails
+        // with a connection error that would normally name the URL.
+        let http = reqwest::Client::builder()
+            .resolve("hooks.slack.com", "127.0.0.1:9".parse().unwrap())
+            .build()
+            .unwrap();
+        let target = Target {
+            url: "https://hooks.slack.com/services/…".into(),
+            kind: "slack".into(),
+            credential: Some("https://hooks.slack.com/services/T1/B2/abcdef".into()),
+            ..Default::default()
+        };
+        let r = send(
+            &http,
+            &target,
+            Uuid::new_v4(),
+            "webhook.test",
+            Utc::now(),
+            &json!({}),
+            "https://verdyx.dev",
+        )
+        .await;
+        assert!(!r.ok);
+        let err = r.error.unwrap();
+        assert!(!err.contains("abcdef") && !err.contains("T1/B2"), "{err}");
+    }
+
+    #[test]
+    fn redact_hides_a_chat_link_however_it_is_printed() {
+        let link = "https://hooks.slack.com/services/T1/B2/abcdef";
+        let shown = "https://hooks.slack.com/services/…";
+        let msg = format!("error sending request for url ({link})");
+        assert_eq!(
+            redact(&msg, link, shown),
+            format!("error sending request for url ({shown})")
+        );
+        // Only the path, as some errors print it.
+        let only_path = "POST /services/T1/B2/abcdef failed";
+        assert!(!redact(only_path, link, shown).contains("abcdef"));
+        // Teams links carry their signature in the query.
+        let teams =
+            "https://prod-1.westus.logic.azure.com/workflows/a/triggers/manual/paths/invoke?sig=q1";
+        let out = redact(&format!("bad url {teams}:443"), teams, "x/workflows/…");
+        assert!(!out.contains("sig=q1"), "{out}");
+        assert_eq!(redact("plain", "", shown), "plain");
+    }
+
+    /// Chat destinations get only bad news; team destinations get their
+    /// team's events and never their creator's personal ones. Runs only when
+    /// API_GATEWAY_DATABASE_URL is set; cleans up after itself.
+    #[tokio::test]
+    async fn chat_and_team_destinations_against_a_database() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+
+        let (alice, bob, carol, org) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        sqlx::query(
+            "INSERT INTO organizations (id, name, created_by) VALUES ($1, 'Chat test', $2)",
+        )
+        .bind(org)
+        .bind(alice)
+        .execute(&db)
+        .await
+        .unwrap();
+        let mk = |user: Uuid, kind: &'static str, team: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO webhooks (id, user_id, url, events, is_active, kind, organization_id) \
+                     VALUES ($1, $2, 'https://hooks.example.com/x', ARRAY['*'], TRUE, $3, $4)",
+                )
+                .bind(id)
+                .bind(user)
+                .bind(kind)
+                .bind(team)
+                .execute(&db)
+                .await
+                .unwrap();
+                id
+            }
+        };
+        let a_slack = mk(alice, "slack", None).await;
+        let team_slack = mk(alice, "slack", Some(org)).await;
+        let a_plain = mk(alice, "webhook", None).await;
+        let team_teams = mk(bob, "teams", Some(org)).await;
+        let ours = vec![a_slack, team_slack, a_plain, team_teams];
+        let kind_of = |id: Uuid| {
+            if id == a_plain {
+                "webhook"
+            } else if id == team_teams {
+                "teams"
+            } else {
+                "slack"
+            }
+        };
+
+        let cases: Vec<(Uuid, &str, Value, Vec<Uuid>)> = vec![
+            (
+                alice,
+                "analysis.completed",
+                json!({"isMalicious": false, "teamId": null}),
+                vec![a_plain],
+            ),
+            (
+                carol,
+                "analysis.completed",
+                json!({"isMalicious": true, "teamId": org}),
+                vec![team_slack, team_teams],
+            ),
+            (
+                alice,
+                "analysis.updated",
+                json!({"isMalicious": true, "wasMalicious": true, "teamId": null}),
+                vec![a_plain],
+            ),
+            (
+                alice,
+                "livehunt.match",
+                json!({"teamId": null}),
+                vec![a_slack, a_plain],
+            ),
+        ];
+        for (user, event, data, want) in cases {
+            sqlx::query("DELETE FROM webhook_deliveries WHERE webhook_id = ANY($1)")
+                .bind(&ours)
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query(shared::webhooks::ENQUEUE_SQL)
+                .bind(user)
+                .bind(event)
+                .bind(&data)
+                .execute(&db)
+                .await
+                .unwrap();
+            let mut got: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT webhook_id FROM webhook_deliveries WHERE webhook_id = ANY($1)",
+            )
+            .bind(&ours)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+            let mut want = want;
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{event} {data}");
+            // The Rust rule agrees with the SQL for every chat destination
+            // this event could reach.
+            for id in [a_slack, team_slack, team_teams] {
+                let reachable = if id == a_slack {
+                    user == alice
+                } else {
+                    data["teamId"] == json!(org)
+                };
+                if reachable {
+                    assert_eq!(
+                        shared::webhooks::should_post(kind_of(id), event, &data),
+                        want.contains(&id),
+                        "{event} {data} {id}"
+                    );
+                }
+            }
+        }
+
+        // Deleting alice's account removes her personal destinations but not
+        // the team channel she added.
+        sqlx::query(crate::handlers::data::DELETE_PERSONAL_WEBHOOKS_SQL)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        let left: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM webhooks WHERE id = ANY($1) ORDER BY id")
+                .bind(&ours)
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let mut want_left = vec![team_slack, team_teams];
+        want_left.sort();
+        assert_eq!(left, want_left);
+
+        sqlx::query("DELETE FROM webhooks WHERE id = ANY($1)")
+            .bind(&ours)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM organizations WHERE id = $1")
+            .bind(org)
             .execute(&db)
             .await
             .unwrap();

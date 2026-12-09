@@ -256,7 +256,7 @@ pub async fn export_my_data(
         &state,
         r#"SELECT COALESCE(json_agg(t ORDER BY t.created_at), '[]'::json) FROM (
              SELECT id, url, events, description, is_active, created_at, last_triggered_at
-             FROM webhooks WHERE user_id = $1) t"#,
+             FROM webhooks WHERE user_id = $1 AND organization_id IS NULL) t"#,
         me,
     )
     .await
@@ -300,6 +300,11 @@ pub async fn export_my_data(
     Ok(resp)
 }
 
+/// A person's own destinations. Team Slack and Teams channels they added
+/// belong to the team and keep working after they leave.
+pub const DELETE_PERSONAL_WEBHOOKS_SQL: &str =
+    "DELETE FROM webhooks WHERE user_id = $1 AND organization_id IS NULL";
+
 /// Everything account deletion removes from the gateway besides scans:
 /// personal keys, webhooks and their deliveries, sessions. Team keys the
 /// person made are switched off by `organization::leave_all`.
@@ -309,7 +314,7 @@ pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(),
         .bind(user)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM webhooks WHERE user_id = $1")
+    sqlx::query(DELETE_PERSONAL_WEBHOOKS_SQL)
         .bind(user)
         .execute(&mut *tx)
         .await?;

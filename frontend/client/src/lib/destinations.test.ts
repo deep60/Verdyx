@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { apiErrorMessage, createBody, destinationSummary, kindOf, missing, type DestinationDraft } from "./destinations";
+import {
+  CHAT_NOTE,
+  apiErrorMessage,
+  createBody,
+  destinationSummary,
+  isChatKind,
+  kindOf,
+  missing,
+  teamChoices,
+  testRequest,
+  type DestinationDraft,
+} from "./destinations";
 
 const draft = (over: Partial<DestinationDraft>): DestinationDraft => ({
   kind: "webhook",
@@ -8,6 +19,7 @@ const draft = (over: Partial<DestinationDraft>): DestinationDraft => ({
   events: ["analysis.completed"],
   credential: "",
   config: {},
+  teamId: null,
   ...over,
 });
 
@@ -63,5 +75,46 @@ describe("display helpers", () => {
     expect(destinationSummary("splunk", { index: "sec" })).toBe("Splunk HEC · index sec · verdyx:event");
     expect(destinationSummary("sentinel", {})).toBe("Microsoft Sentinel · Custom-VerdyxEvents_CL");
     expect(destinationSummary("webhook", null)).toBe("Webhook · signed JSON");
+  });
+});
+
+describe("Slack and Teams", () => {
+  it("are known kinds that need only the link", () => {
+    expect(kindOf("slack")).toBe("slack");
+    expect(kindOf("teams")).toBe("teams");
+    expect(isChatKind("slack") && isChatKind("teams") && !isChatKind("splunk")).toBe(true);
+    const slack = draft({ kind: "slack", url: "https://hooks.slack.com/services/T/B/x", events: ["*"] });
+    expect(missing(slack)).toBeNull();
+    expect(createBody(slack)).not.toHaveProperty("credential");
+    expect(destinationSummary("slack", {})).toContain("bad news only");
+    expect(destinationSummary("teams", {})).toContain("Microsoft Teams");
+    expect(CHAT_NOTE).toBe(
+      "Posts only malicious results, D or F app grades, live hunt matches and domain changes.",
+    );
+  });
+
+  it("sends the team only when one is chosen", () => {
+    const d = draft({ kind: "slack", url: "https://hooks.slack.com/services/T/B/x", teamId: "t1" });
+    expect(createBody(d)).toMatchObject({ team_id: "t1" });
+    expect(createBody({ ...d, teamId: null })).not.toHaveProperty("team_id");
+  });
+
+  it("offers only teams the person can manage", () => {
+    const teams = [
+      { id: "a", name: "Owners", role: "owner" as const, memberCount: 2 },
+      { id: "b", name: "Admins", role: "admin" as const, memberCount: 2 },
+      { id: "c", name: "Members", role: "member" as const, memberCount: 2 },
+      { id: "d", name: "Viewers", role: "viewer" as const, memberCount: 2 },
+    ];
+    expect(teamChoices(teams).map((t) => t.id)).toEqual(["a", "b"]);
+    expect(teamChoices(undefined)).toEqual([]);
+  });
+
+  it("tests chat channels with the plain test message", () => {
+    expect(testRequest("slack")).toEqual({ event_type: "webhook.test" });
+    expect(testRequest("teams")).toEqual({ event_type: "webhook.test" });
+    const plain = testRequest("webhook");
+    expect(plain.event_type).toBe("analysis.completed");
+    expect(plain.sample_payload).toMatchObject({ target: "invoice.exe", isMalicious: true });
   });
 });

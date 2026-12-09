@@ -5,6 +5,7 @@ pub mod billing;
 pub mod blockchain;
 pub mod cache_service;
 pub mod chain_indexer;
+pub mod chat;
 pub mod consensus_client;
 pub mod database;
 pub mod event_bus;
