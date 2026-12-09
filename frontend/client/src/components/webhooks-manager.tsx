@@ -10,15 +10,21 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Webhook, Plus, Trash2, Send, Copy, CheckCircle2, XCircle, Clock } from "lucide-react";
 import {
+  CHAT_NOTE,
   DESTINATIONS,
   DESTINATION_KINDS,
+  DUPLICATE_NOTE,
   apiErrorMessage,
   createBody,
   destinationSummary,
+  isChatKind,
   kindOf,
   missing,
+  teamChoices,
+  testRequest,
   type DestinationKind,
 } from "@/lib/destinations";
+import type { TeamSummary } from "@/lib/teams";
 
 interface WebhookItem {
   id: string;
@@ -32,6 +38,8 @@ interface WebhookItem {
   kind?: string;
   config?: Record<string, unknown> | null;
   has_credential?: boolean;
+  /** Set for a team channel. */
+  organization_id?: string | null;
 }
 
 interface WebhookListResponse {
@@ -79,6 +87,9 @@ export function WebhooksManager() {
     "livehunt.match",
   ]);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const { data: teams } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const manageable = teamChoices(teams);
 
   const { data: listData, isLoading } = useQuery<WebhookListResponse>({
     queryKey: ["/api/webhooks"],
@@ -89,7 +100,16 @@ export function WebhooksManager() {
     enabled: Boolean(selectedWebhookId),
   });
 
-  const draft = { kind, url, description, events: selectedEvents, credential, config };
+  const chat = isChatKind(kind);
+  const draft = {
+    kind,
+    url,
+    description,
+    events: selectedEvents,
+    credential,
+    config,
+    teamId: chat ? teamId : null,
+  };
   const spec = DESTINATIONS[kind];
   const notReady = missing(draft);
 
@@ -148,23 +168,8 @@ export function WebhooksManager() {
   });
 
   const testMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiRequest("POST", `/api/webhooks/${id}/test`, {
-        event_type: "analysis.completed",
-        // The same shape as a real analysis.completed delivery's `data`.
-        sample_payload: {
-          test: true,
-          submissionId: "00000000-0000-0000-0000-000000000001",
-          status: "completed",
-          type: "file",
-          target: "invoice.exe",
-          sha256: "0".repeat(64),
-          isMalicious: true,
-          confidence: 0.75,
-          engineResults: 9,
-          teamId: null,
-        },
-      });
+    mutationFn: async ({ id, kind: k }: { id: string; kind: DestinationKind }) => {
+      const res = await apiRequest("POST", `/api/webhooks/${id}/test`, testRequest(k));
       return (await res.json()) as WebhookDelivery;
     },
     onSuccess: (delivery) => {
@@ -230,6 +235,8 @@ export function WebhooksManager() {
                       setKind(k);
                       setConfig({});
                       setCredential("");
+                      if (isChatKind(k)) setSelectedEvents(["*"]);
+                      else if (selectedEvents.includes("*")) setSelectedEvents(["analysis.completed", "livehunt.match"]);
                     }}
                     className={`border px-3 py-1.5 text-sm transition-colors ${
                       kind === k
@@ -242,6 +249,11 @@ export function WebhooksManager() {
                   </button>
                 ))}
               </div>
+              {chat && (
+                <p className="text-xs text-muted-foreground" data-testid="chat-note">
+                  {CHAT_NOTE}
+                </p>
+              )}
               {spec.docs && (
                 <p className="text-xs text-muted-foreground">
                   Setting it up on the {spec.label} side:{" "}
@@ -280,6 +292,31 @@ export function WebhooksManager() {
                   data-testid="input-webhook-description"
                 />
               </div>
+              {chat && manageable.length > 0 && (
+                <div className="space-y-2">
+                  <Label htmlFor="destination-team">For</Label>
+                  <select
+                    id="destination-team"
+                    value={teamId ?? ""}
+                    onChange={(e) => setTeamId(e.target.value || null)}
+                    aria-describedby="destination-team-help"
+                    className="h-9 w-full border border-border bg-background px-2 text-sm"
+                    data-testid="select-destination-team"
+                  >
+                    <option value="">Just me</option>
+                    {manageable.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p id="destination-team-help" className="text-[11px] text-muted-foreground">
+                    {teamId
+                      ? "Posts bad results from everyone's scans in this team."
+                      : `Posts only your own scans. ${DUPLICATE_NOTE}`}
+                  </p>
+                </div>
+              )}
               {spec.credentialLabel && (
                 <div className="space-y-2">
                   <Label htmlFor="destination-credential">{spec.credentialLabel}</Label>
@@ -316,8 +353,19 @@ export function WebhooksManager() {
 
             <div className="space-y-2">
               <Label>Subscribed Events</Label>
+              {chat && (
+                <label className="flex items-center gap-2 text-xs">
+                  <Checkbox
+                    checked={selectedEvents.includes("*")}
+                    onCheckedChange={() =>
+                      setSelectedEvents((prev) => (prev.includes("*") ? ["analysis.completed"] : ["*"]))
+                    }
+                  />
+                  All events (the alert rules above still apply)
+                </label>
+              )}
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {DEFAULT_EVENTS.map((ev) => (
+                {DEFAULT_EVENTS.filter(() => !(chat && selectedEvents.includes("*"))).map((ev) => (
                   <label
                     key={ev.id}
                     className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs cursor-pointer hover:border-primary/40"
@@ -352,7 +400,8 @@ export function WebhooksManager() {
         <CardHeader>
           <CardTitle className="text-lg">Destinations ({webhooks.length})</CardTitle>
           <CardDescription>
-            <strong>Test</strong> sends a sample <code>analysis.completed</code> event and shows what came back.
+            <strong>Test</strong> sends a sample <code>analysis.completed</code> event (Slack and Teams get a plain
+            test message) and shows what came back.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -360,7 +409,7 @@ export function WebhooksManager() {
             <p className="text-sm text-muted-foreground">Loading webhooks…</p>
           ) : webhooks.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nothing set up yet. Add a webhook, Splunk or Sentinel above to start receiving events.
+              Nothing set up yet. Add a webhook, Splunk, Sentinel, Slack or Teams above to start receiving events.
             </p>
           ) : (
             webhooks.map((wh) => (
@@ -374,6 +423,11 @@ export function WebhooksManager() {
                       <Badge variant={wh.is_active ? "default" : "outline"}>
                         {wh.is_active ? "Active" : "Paused"}
                       </Badge>
+                      {wh.organization_id && (
+                        <Badge variant="secondary" data-testid={`team-badge-${wh.id}`}>
+                          Team
+                        </Badge>
+                      )}
                       <span className="font-mono text-sm font-semibold break-all">{wh.url}</span>
                     </div>
                     <p className="text-xs text-muted-foreground" data-testid={`destination-summary-${wh.id}`}>
@@ -388,7 +442,7 @@ export function WebhooksManager() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => testMutation.mutate(wh.id)}
+                      onClick={() => testMutation.mutate({ id: wh.id, kind: kindOf(wh.kind) })}
                       disabled={testMutation.isPending}
                       data-testid={`button-test-webhook-${wh.id}`}
                     >

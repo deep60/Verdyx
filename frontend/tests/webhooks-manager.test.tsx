@@ -30,4 +30,25 @@ describe("webhooks manager", () => {
     expect(html).toContain("whsec_abcdef12");
     expect(html).not.toContain("whsec_zzzzzzzz");
   });
+
+  it("offers Slack and Teams and marks team channels", () => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/webhooks"], {
+      total: 2,
+      webhooks: [
+        { id: "s1", url: "https://hooks.slack.com/services/…", events: ["*"], secret: null, is_active: true, created_at: at, kind: "slack", config: {}, has_credential: true, organization_id: "t1" },
+        { id: "s2", url: "https://prod-1.westus.logic.azure.com/workflows/…", events: ["*"], secret: null, is_active: true, created_at: at, kind: "teams", config: {}, has_credential: true, organization_id: null },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <WebhooksManager />
+      </QueryClientProvider>,
+    );
+    for (const k of ["slack", "teams"]) expect(html).toContain(`data-testid="destination-${k}"`);
+    expect(html).toContain('data-testid="team-badge-s1"');
+    expect(html).not.toContain('data-testid="team-badge-s2"');
+    expect(html).toContain("Slack · bad news only");
+    expect(html).not.toContain("credential missing");
+  });
 });
