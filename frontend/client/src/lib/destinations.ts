@@ -113,6 +113,16 @@ export const CHAT_NOTE =
 export const DUPLICATE_NOTE =
   "If you also add this link for your team, the channel will get each alert twice.";
 
+/**
+ * Whether the person may test, change or delete a destination: always their
+ * own; a team's only as its owner or admin (the server answers 403
+ * otherwise). Unknown until the teams have loaded.
+ */
+export function canManage(organizationId: string | null | undefined, teams: TeamSummary[] | undefined): boolean {
+  if (!organizationId) return true;
+  return teamChoices(teams).some((t) => t.id === organizationId);
+}
+
 /** Teams the person may add a team channel for: where they're owner or admin. */
 export function teamChoices(teams: TeamSummary[] | undefined): TeamSummary[] {
   return (teams ?? []).filter((t) => t.role === "owner" || t.role === "admin");

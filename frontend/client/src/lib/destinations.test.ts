@@ -7,6 +7,7 @@ import {
   isChatKind,
   kindOf,
   missing,
+  canManage,
   teamChoices,
   testRequest,
   type DestinationDraft,
@@ -116,5 +117,21 @@ describe("Slack and Teams", () => {
     const plain = testRequest("webhook");
     expect(plain.event_type).toBe("analysis.completed");
     expect(plain.sample_payload).toMatchObject({ target: "invoice.exe", isMalicious: true });
+  });
+});
+
+describe("canManage", () => {
+  const teams = [
+    { id: "a", name: "Mine", role: "admin" as const, memberCount: 2 },
+    { id: "m", name: "Theirs", role: "member" as const, memberCount: 2 },
+  ];
+  it("lets owners and admins manage a team channel, and anyone their own", () => {
+    expect(canManage(null, teams)).toBe(true);
+    expect(canManage(undefined, undefined)).toBe(true);
+    expect(canManage("a", teams)).toBe(true);
+    expect(canManage("m", teams)).toBe(false);
+    // Teams not loaded yet, or a team the person left: hidden, not offered.
+    expect(canManage("a", undefined)).toBe(false);
+    expect(canManage("gone", teams)).toBe(false);
   });
 });

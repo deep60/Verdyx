@@ -20,6 +20,7 @@ import {
   isChatKind,
   kindOf,
   missing,
+  canManage,
   teamChoices,
   testRequest,
   type DestinationKind,
@@ -439,6 +440,7 @@ export function WebhooksManager() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {canManage(wh.organization_id, teams) && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -449,24 +451,29 @@ export function WebhooksManager() {
                       <Send className="h-3.5 w-3.5 mr-1.5" />
                       Test
                     </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
+                      data-testid={`button-logs-webhook-${wh.id}`}
                       onClick={() =>
                         setSelectedWebhookId(selectedWebhookId === wh.id ? null : wh.id)
                       }
                     >
                       {selectedWebhookId === wh.id ? "Hide Logs" : "Delivery Logs"}
                     </Button>
+                    {canManage(wh.organization_id, teams) && (
                     <Button
                       size="sm"
                       variant="destructive"
                       onClick={() => deleteMutation.mutate(wh.id)}
                       disabled={deleteMutation.isPending}
                       aria-label="Delete webhook"
+                      data-testid={`button-delete-webhook-${wh.id}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
+                    )}
                   </div>
                 </div>
 
