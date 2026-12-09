@@ -33,8 +33,23 @@ pub fn check_link(kind: &str, link: &str) -> Result<url::Url, String> {
     }
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     let ok = match kind {
-        KIND_SLACK => SLACK_HOSTS.contains(&host.as_str()) && url.path().starts_with("/services/"),
-        KIND_TEAMS => TEAMS_HOST_SUFFIXES.iter().any(|s| host.ends_with(s)),
+        // /services/T…/B…/<key>: the masked form shown back (".../services/…")
+        // must not pass for a link, or a GET-then-PUT would overwrite it.
+        KIND_SLACK => {
+            SLACK_HOSTS.contains(&host.as_str())
+                && url.path().strip_prefix("/services/").is_some_and(|rest| {
+                    let parts: Vec<&str> = rest.split('/').collect();
+                    parts.len() == 3
+                        && parts
+                            .iter()
+                            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric()))
+                })
+        }
+        KIND_TEAMS => {
+            TEAMS_HOST_SUFFIXES.iter().any(|s| host.ends_with(s))
+                && !link.contains('…')
+                && !url.path().contains("%E2%80%A6")
+        }
         _ => return Err("not a Slack or Teams destination".into()),
     };
     if ok {
@@ -70,15 +85,22 @@ fn cut(s: &str, max: usize) -> String {
 
 /// A URL that can't be clicked: hxxps://evil[.]com/path.
 fn defang(s: &str) -> String {
-    let Some((scheme, rest)) = s.split_once("://") else {
+    let lower = s.to_ascii_lowercase();
+    if !lower.contains("://") {
         return s.to_string();
-    };
-    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    format!(
-        "{}://{}{path}",
-        scheme.replacen("http", "hxxp", 1),
-        host.replace('.', "[.]")
-    )
+    }
+    // Every http(s):// in it, not just the first: redirect wrappers carry the
+    // real target in the query. ASCII lowercasing keeps byte offsets.
+    let mut out = s.to_string();
+    for (i, _) in lower.match_indices("http") {
+        let rest = &lower[i + 4..];
+        if rest.starts_with("://") {
+            out.replace_range(i..i + 4, "hxxp");
+        } else if rest.starts_with("s://") {
+            out.replace_range(i..i + 5, "hxxps");
+        }
+    }
+    out.replace('.', "[.]")
 }
 
 fn text<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
@@ -523,6 +545,51 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("high"), "{s}");
+    }
+
+    #[test]
+    fn every_url_in_a_target_is_defanged() {
+        let e = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "target": "https://legit.com/r?u=HTTPS://evil.com/login"}),
+        );
+        let t = title(&e);
+        assert_eq!(
+            t,
+            "Malicious: hxxps://legit[.]com/r?u=hxxps://evil[.]com/login"
+        );
+        let e = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "target": "https://a.com?x=http://b.com"}),
+        );
+        let s = slack_message(&e).to_string() + &teams_card(&e).to_string();
+        assert!(!s.contains("b.com") && !s.contains("x=http://"), "{s}");
+        // File names are left alone.
+        let e = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "target": "invoice.exe"}),
+        );
+        assert_eq!(title(&e), "Malicious: invoice.exe");
+    }
+
+    #[test]
+    fn the_masked_link_is_not_a_link() {
+        for shown in [
+            "https://hooks.slack.com/services/…",
+            "https://hooks.slack.com/services/",
+            "https://hooks.slack.com/services/T1/B2",
+            "https://hooks.slack.com/services/T1//x",
+        ] {
+            assert!(check_link(KIND_SLACK, shown).is_err(), "{shown}");
+        }
+        assert!(check_link(KIND_SLACK, "https://hooks.slack.com/services/T1/B2/abcdef").is_ok());
+        let teams = "https://prod-1.westus.logic.azure.com/workflows/…";
+        assert!(check_link(KIND_TEAMS, teams).is_err());
+        assert!(check_link(
+            KIND_TEAMS,
+            "https://prod-1.westus.logic.azure.com/workflows/a/triggers/manual/paths/invoke?sig=q"
+        )
+        .is_ok());
     }
 
     #[test]
