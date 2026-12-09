@@ -9,6 +9,8 @@ use sqlx::PgPool;
 use tracing::warn;
 use uuid::Uuid;
 
+use crate::models::analysis_result::DetectionResult;
+
 /// Queue `event` for `user`'s webhooks. Anonymous scans have nobody to tell.
 pub async fn enqueue(db: &PgPool, user: Option<Uuid>, event: &str, data: Value) {
     let Some(user) = user.filter(|u| !u.is_nil()) else {
@@ -26,6 +28,11 @@ pub async fn enqueue(db: &PgPool, user: Option<Uuid>, event: &str, data: Value) 
 }
 
 /// The data of `analysis.completed` and `analysis.updated`.
+///
+/// `audit_grade` is the Android or iOS security audit's grade, when the
+/// upload is an app that was graded. `was_malicious` is the verdict stored
+/// before an update; Slack and Teams post an update only when it turned
+/// malicious.
 #[allow(clippy::too_many_arguments)]
 pub fn analysis_data(
     submission_id: Uuid,
@@ -36,6 +43,8 @@ pub fn analysis_data(
     confidence: f64,
     engines: usize,
     team: Option<Uuid>,
+    audit_grade: Option<char>,
+    was_malicious: Option<bool>,
 ) -> Value {
     json!({
         "submissionId": submission_id,
@@ -47,7 +56,27 @@ pub fn analysis_data(
         "confidence": confidence,
         "engineResults": engines,
         "teamId": team,
+        "auditGrade": audit_grade.map(String::from),
+        "wasMalicious": was_malicious,
     })
+}
+
+/// The app audit's grade, from the Android or iOS analyzer's row.
+pub fn audit_grade(detections: &[DetectionResult]) -> Option<char> {
+    detections
+        .iter()
+        .filter(|d| {
+            d.engine_name == crate::analyzers::apk_analyzer::ENGINE_NAME
+                || d.engine_name == crate::analyzers::ipa_analyzer::ENGINE_NAME
+        })
+        .find_map(|d| {
+            d.metadata
+                .get("audit")?
+                .get("grade")?
+                .as_str()?
+                .chars()
+                .next()
+        })
 }
 
 #[cfg(test)]
@@ -57,10 +86,78 @@ mod tests {
     #[test]
     fn analysis_data_shape() {
         let id = Uuid::nil();
-        let v = analysis_data(id, "file", Some("a.exe"), Some("ab"), true, 0.75, 9, None);
+        let v = analysis_data(
+            id,
+            "file",
+            Some("a.exe"),
+            Some("ab"),
+            true,
+            0.75,
+            9,
+            None,
+            None,
+            None,
+        );
         assert_eq!(v["submissionId"], json!(id));
         assert_eq!(v["isMalicious"], true);
         assert_eq!(v["target"], "a.exe");
         assert!(v["teamId"].is_null());
+    }
+
+    #[test]
+    fn analysis_data_carries_grade_and_previous_verdict() {
+        let id = Uuid::nil();
+        let v = analysis_data(
+            id,
+            "file",
+            Some("notes.ipa"),
+            None,
+            false,
+            0.1,
+            3,
+            None,
+            Some('D'),
+            Some(false),
+        );
+        assert_eq!(v["auditGrade"], "D");
+        assert_eq!(v["wasMalicious"], false);
+        let v = analysis_data(id, "file", None, None, false, 0.1, 3, None, None, None);
+        assert!(v["auditGrade"].is_null() && v["wasMalicious"].is_null());
+    }
+
+    fn row(engine: &str, audit: Option<Value>) -> DetectionResult {
+        use crate::models::analysis_result::{EngineType, SeverityLevel, ThreatVerdict};
+        let mut metadata = std::collections::HashMap::new();
+        if let Some(a) = audit {
+            metadata.insert("audit".to_string(), a);
+        }
+        DetectionResult {
+            detection_id: Uuid::nil(),
+            engine_name: engine.to_string(),
+            engine_version: "1".into(),
+            engine_type: EngineType::Static,
+            verdict: ThreatVerdict::Unknown,
+            confidence: 0.0,
+            severity: SeverityLevel::Low,
+            categories: vec![],
+            metadata,
+            detected_at: chrono::Utc::now(),
+            processing_time_ms: 0,
+            error_message: None,
+        }
+    }
+
+    #[test]
+    fn audit_grade_reads_the_app_audit() {
+        let ios = row("iOS App Analyzer", Some(json!({"grade": "F"})));
+        assert_eq!(audit_grade(&[ios]), Some('F'));
+        let android = row("Android App Analyzer", Some(json!({"grade": "D"})));
+        assert_eq!(audit_grade(&[row("YARA", None), android]), Some('D'));
+        // Encrypted or unreadable builds have an audit with no grade.
+        let none = row("iOS App Analyzer", Some(json!({"grade": null})));
+        assert_eq!(audit_grade(&[none]), None);
+        // Another engine's "audit" metadata doesn't count.
+        let other = row("Heuristic Engine", Some(json!({"grade": "F"})));
+        assert_eq!(audit_grade(&[other, row("YARA", None)]), None);
     }
 }
