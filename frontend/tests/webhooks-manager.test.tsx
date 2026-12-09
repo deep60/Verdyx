@@ -51,4 +51,33 @@ describe("webhooks manager", () => {
     expect(html).toContain("Slack · bad news only");
     expect(html).not.toContain("credential missing");
   });
+
+  it("shows Test and Delete only where the person can use them", () => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/orgs"], [
+      { id: "admin-team", name: "Sec", role: "admin", memberCount: 3 },
+      { id: "member-team", name: "Eng", role: "member", memberCount: 9 },
+    ]);
+    client.setQueryData(["/api/webhooks"], {
+      total: 3,
+      webhooks: [
+        { id: "own", url: "https://hooks.slack.com/services/…", events: ["*"], is_active: true, created_at: at, kind: "slack", config: {}, has_credential: true, organization_id: null },
+        { id: "adm", url: "https://hooks.slack.com/services/…", events: ["*"], is_active: true, created_at: at, kind: "slack", config: {}, has_credential: true, organization_id: "admin-team" },
+        { id: "mem", url: "https://hooks.slack.com/services/…", events: ["*"], is_active: true, created_at: at, kind: "slack", config: {}, has_credential: true, organization_id: "member-team" },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <WebhooksManager />
+      </QueryClientProvider>,
+    );
+    for (const id of ["own", "adm"]) {
+      expect(html).toContain(`data-testid="button-test-webhook-${id}"`);
+      expect(html).toContain(`data-testid="button-delete-webhook-${id}"`);
+    }
+    expect(html).not.toContain('data-testid="button-test-webhook-mem"');
+    expect(html).not.toContain('data-testid="button-delete-webhook-mem"');
+    // Members can still read the delivery log.
+    expect(html).toContain('data-testid="button-logs-webhook-mem"');
+  });
 });
