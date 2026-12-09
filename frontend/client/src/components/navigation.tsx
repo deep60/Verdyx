@@ -1,5 +1,7 @@
 import { triggerCommandPalette } from "@/components/command-palette";
 import { VerdyxLogo } from "@/components/verdyx-logo";
+import { TextRoll } from "@/components/motion/text-roll";
+import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -31,6 +33,7 @@ export function Navigation() {
   const [location] = useLocation();
   const { user, isAuthenticated, logout, connectWallet } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const tucked = useHideOnScroll();
   const [hash, setHash] = useState(() =>
     typeof window === "undefined" ? "" : window.location.hash,
   );
@@ -70,13 +73,21 @@ export function Navigation() {
         Skip to main content
       </a>
 
-      <header className="mark-neon sticky top-0 z-50 border-b border-[#32342C] bg-[#141513] text-[#F3F1EA]">
-        <nav className="mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Link href="/" data-testid="link-home" className="flex items-center gap-2.5">
-            <VerdyxLogo size={28} textClassName="text-[15px]" />
+      <header className="mark-neon pointer-events-none sticky top-0 z-50 flex justify-center px-3 pt-3 sm:px-4">
+        <nav
+          aria-label="Main"
+          data-tucked={tucked && !mobileOpen}
+          className="pointer-events-auto flex transition-transform duration-300 ease-expo-out focus-within:!translate-y-0 data-[tucked=true]:-translate-y-[150%] h-11 w-full max-w-fit items-center justify-between gap-1 rounded-full bg-[#141513] py-1.5 pl-2 pr-1.5 text-[#F3F1EA] shadow-[0_8px_30px_rgba(0,0,0,0.35),0_0_0_1px_rgba(243,241,234,0.12)] sm:gap-2"
+        >
+          <Link
+            href="/"
+            data-testid="link-home"
+            className="flex shrink-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-2 outline-none transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#F0D83A]"
+          >
+            <VerdyxLogo size={28} look textClassName="text-[14px]" />
           </Link>
 
-          <div className="hidden items-center gap-5 xl:flex">
+          <div className="hidden items-center xl:flex">
             {navItems.map((item) => {
               const isActive = isCurrent(item.href);
               return (
@@ -84,13 +95,14 @@ export function Navigation() {
                   key={item.href}
                   href={item.href}
                   data-testid={`link-${item.label.toLowerCase()}`}
-                  className={`text-[13px] transition-colors duration-150 ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={`group whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#F0D83A] ${
                     isActive
-                      ? "text-[#F3F1EA] underline decoration-mark decoration-2 underline-offset-8"
-                      : "text-[#F3F1EA]/70 hover:text-[#F3F1EA]"
+                      ? "bg-white/10 text-[#F3F1EA]"
+                      : "text-[#F3F1EA]/70 hover:bg-white/10 hover:text-[#F3F1EA]"
                   }`}
                 >
-                  {item.label}
+                  <TextRoll>{item.label}</TextRoll>
                 </Link>
               );
             })}
@@ -101,12 +113,12 @@ export function Navigation() {
               type="button"
               onClick={triggerCommandPalette}
               data-testid="button-command-palette"
-              className="inline-flex h-8 items-center gap-2 rounded-[2px] border border-[#32342C] bg-[#23251F] px-2.5 text-xs text-[#F3F1EA]/80 transition-colors hover:border-[#F0D83A] hover:text-[#F3F1EA]"
+              className="inline-flex h-8 items-center gap-2 rounded-full bg-white/10 px-3 text-xs text-[#F3F1EA]/80 outline-none transition-colors hover:bg-white/15 hover:text-[#F3F1EA] focus-visible:ring-2 focus-visible:ring-[#F0D83A]"
               title="Open Analyst Command Palette (⌘K / Ctrl+K)"
             >
               <Search className="h-3.5 w-3.5 text-[#F0D83A]" />
               <span className="hidden lg:inline">Search / Scan…</span>
-              <kbd className="ml-1 rounded-[2px] border border-[#32342C] bg-[#141513] px-1.5 py-0.5 font-mono text-[11px] text-[#F3F1EA]/70">
+              <kbd className="ml-1 rounded-full bg-[#141513] px-1.5 py-0.5 font-mono text-xs text-[#F3F1EA]/70">
                 ⌘K
               </kbd>
             </button>
@@ -119,7 +131,7 @@ export function Navigation() {
                     aria-label="Account menu"
                   >
                     <Avatar className="h-8 w-8">
-                      <AvatarFallback className="bg-[#F3F1EA] text-[11px] font-medium text-[#141513]">
+                      <AvatarFallback className="bg-[#F3F1EA] text-xs font-medium text-[#141513]">
                         {userInitials}
                       </AvatarFallback>
                     </Avatar>
@@ -174,7 +186,7 @@ export function Navigation() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-[#F3F1EA] hover:bg-[#23251F] hover:text-[#F3F1EA]"
+                    className="rounded-full text-[#F3F1EA] hover:bg-white/10 hover:text-[#F3F1EA]"
                     data-testid="button-login"
                   >
                     Sign In
@@ -184,6 +196,7 @@ export function Navigation() {
                   <Button
                     size="sm"
                     variant="mark"
+                    className="rounded-full"
                     data-testid="button-register"
                   >
                     Get Started
@@ -199,7 +212,7 @@ export function Navigation() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 text-[#F3F1EA] hover:bg-[#23251F] hover:text-[#F3F1EA]"
+                  className="h-8 w-8 rounded-full text-[#F3F1EA] hover:bg-white/10 hover:text-[#F3F1EA]"
                   aria-label="Open menu"
                   data-testid="button-menu"
                 >

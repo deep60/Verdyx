@@ -60,7 +60,7 @@ export default function Home() {
         <section className="border-b border-border">
           <div className="mx-auto grid max-w-7xl items-start gap-10 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-16">
             <div className="animate-fade-up lg:col-span-5 lg:pt-2">
-              <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                 <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
                 File, link and email threat analysis
               </p>
@@ -90,7 +90,7 @@ export default function Home() {
                     {voting !== null ? (
                       voting
                     ) : enginesFailed ? (
-                      <a href="#capabilities" className="text-base underline underline-offset-4">
+                      <a href="#capabilities" className="hit-area text-base underline underline-offset-4">
                         See list
                       </a>
                     ) : (
@@ -116,7 +116,8 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="border-b border-border" aria-label="How a case moves">
+        <section className="border-b border-border">
+          <h2 className="sr-only">How a case moves</h2>
           <ol className="mx-auto grid max-w-7xl sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((step) => (
               <li
@@ -155,7 +156,7 @@ export default function Home() {
                         />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{engine.name}</span>
                         {state && state !== "voting" && (
-                          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+                          <span className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
                             {ENGINE_STATE_LABEL[state]}
                           </span>
                         )}
@@ -183,7 +184,7 @@ export default function Home() {
               </ul>
               <Link
                 href="/dashboard"
-                className="mt-5 inline-block text-sm underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground"
+                className="hit-area mt-5 inline-block text-sm underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground"
               >
                 Run a URL in the console
               </Link>
@@ -210,7 +211,7 @@ export default function Home() {
               </ul>
               <Link
                 href="/api"
-                className="mt-5 inline-block text-sm underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground"
+                className="hit-area mt-5 inline-block text-sm underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground"
               >
                 Read the quickstart
               </Link>
@@ -221,7 +222,7 @@ export default function Home() {
                   <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/25" />
                   <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/25" />
                   <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/25" />
-                  <span className="ml-2 font-mono text-[11px] text-muted-foreground">terminal</span>
+                  <span className="ml-2 font-mono text-xs text-muted-foreground">terminal</span>
                 </div>
                 <pre className="overflow-x-auto p-5 text-[12.5px] leading-relaxed sm:text-[13px]">
                   <code className="font-mono text-foreground">{DEV_SNIPPET}</code>
@@ -242,10 +243,9 @@ export default function Home() {
               </div>
               <Link
                 href="/architecture"
-                className="inline-flex items-center gap-1.5 text-sm font-medium underline decoration-mark decoration-2 underline-offset-4 hover:decoration-foreground"
+                className="hit-area inline-flex items-center text-sm font-medium underline decoration-mark decoration-2 underline-offset-4 hover:decoration-foreground"
               >
                 Full architecture
-                <span aria-hidden>→</span>
               </Link>
             </div>
             <div className="mt-8">

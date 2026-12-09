@@ -26,7 +26,7 @@ const data = rawData as BenchmarkData;
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="border border-border bg-card/50 p-6">
-      <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
+      <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
       <p className="mt-2 text-4xl font-medium tracking-[-0.03em] text-foreground sm:text-5xl">{value}</p>
       <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
     </div>

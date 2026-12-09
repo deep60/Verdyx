@@ -1,11 +1,19 @@
+import { useRef } from "react";
+import { useCursorLook } from "@/hooks/use-cursor-look";
+
 interface VerdyxMarkProps {
   size?: number;
   className?: string;
+  /** The yellow verdict dot follows the mouse. Header use only. */
+  look?: boolean;
 }
 
-export function VerdyxMark({ size = 28, className = "" }: VerdyxMarkProps) {
+export function VerdyxMark({ size = 28, className = "", look = false }: VerdyxMarkProps) {
+  const ref = useRef<SVGSVGElement>(null);
+  useCursorLook(ref, look ? 11 : 0);
   return (
     <svg
+      ref={ref}
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 240 240"
       width={size}
@@ -55,13 +63,27 @@ export function VerdyxMark({ size = 28, className = "" }: VerdyxMarkProps) {
         <path d="M92 128L106 111" />
         <path d="M148 128L134 111" />
       </g>
-      <circle cx="120" cy="186" r="10.5" fill="#F0D83A" />
+      <circle
+        cx="120"
+        cy="186"
+        r="10.5"
+        fill="#F0D83A"
+        style={
+          look
+            ? {
+                transform: "translate(calc(var(--look-x, 0) * 1px), calc(var(--look-y, 0) * 1px))",
+                transition: "transform 120ms ease-out",
+              }
+            : undefined
+        }
+      />
     </svg>
   );
 }
 
 interface VerdyxLogoProps {
   size?: number;
+  look?: boolean;
   showSubtitle?: boolean;
   textClassName?: string;
   className?: string;
@@ -69,19 +91,18 @@ interface VerdyxLogoProps {
 
 export function VerdyxLogo({
   size = 28,
+  look = false,
   showSubtitle = false,
   textClassName = "text-[15px]",
   className = "",
 }: VerdyxLogoProps) {
   return (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <VerdyxMark size={size} />
+      <VerdyxMark size={size} look={look} />
       <span className="flex flex-col leading-none">
-        <span className={`font-semibold tracking-[0.08em] uppercase ${textClassName}`}>
-          VERDYX
-        </span>
+        <span className={`font-semibold tracking-[0.08em] uppercase ${textClassName}`}>VERDYX</span>
         {showSubtitle && (
-          <span className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] opacity-70">
+          <span className="mt-1 font-mono text-xs uppercase tracking-[0.16em] opacity-70">
             Multi-engine threat analysis
           </span>
         )}

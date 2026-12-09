@@ -103,7 +103,7 @@ export default function Architecture() {
         <section className="border-b border-border">
           <div className="mx-auto grid max-w-7xl gap-8 px-4 pb-10 pt-12 sm:px-6 lg:grid-cols-12 lg:items-end lg:px-8 lg:pb-12 lg:pt-16">
             <div className="animate-fade-up lg:col-span-8">
-              <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                 <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
                 Architecture · live
               </p>
@@ -173,7 +173,7 @@ export default function Architecture() {
                     <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-foreground text-background transition-colors group-hover:bg-mark group-hover:text-mark-foreground">
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
-                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <span className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">
                       {s.role}
                     </span>
                   </div>
@@ -183,7 +183,7 @@ export default function Architecture() {
                     {s.stack.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                        className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
                       >
                         {tag}
                       </span>

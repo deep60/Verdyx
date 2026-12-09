@@ -247,6 +247,27 @@
     }
   }
 
+  /* Grows a small link's tap area to ~44px without moving anything. */
+  .hit-area {
+    position: relative;
+  }
+
+  .hit-area::after {
+    content: "";
+    position: absolute;
+    inset: -0.75rem -0.25rem;
+  }
+
+  /* Site cursor: hides the system pointer when a real mouse is in use (see SiteCursor). */
+  html.site-cursor,
+  html.site-cursor * {
+    cursor: none !important;
+  }
+
+  html.site-cursor :is(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"]), textarea, [contenteditable="true"]) {
+    cursor: text !important;
+  }
+
   .plate-chapters {
     scroll-snap-type: y proximity;
   }
