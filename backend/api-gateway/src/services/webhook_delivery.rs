@@ -1161,4 +1161,147 @@ mod tests {
             .await
             .unwrap();
     }
+
+    /// Chat destinations get only bad news; team destinations get their
+    /// team's events and never their creator's personal ones. Runs only when
+    /// API_GATEWAY_DATABASE_URL is set; cleans up after itself.
+    #[tokio::test]
+    async fn chat_and_team_destinations_against_a_database() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+
+        let (alice, bob, carol, org) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        sqlx::query(
+            "INSERT INTO organizations (id, name, created_by) VALUES ($1, 'Chat test', $2)",
+        )
+        .bind(org)
+        .bind(alice)
+        .execute(&db)
+        .await
+        .unwrap();
+        let mk = |user: Uuid, kind: &'static str, team: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO webhooks (id, user_id, url, events, is_active, kind, organization_id) \
+                     VALUES ($1, $2, 'https://hooks.example.com/x', ARRAY['*'], TRUE, $3, $4)",
+                )
+                .bind(id)
+                .bind(user)
+                .bind(kind)
+                .bind(team)
+                .execute(&db)
+                .await
+                .unwrap();
+                id
+            }
+        };
+        let a_slack = mk(alice, "slack", None).await;
+        let team_slack = mk(alice, "slack", Some(org)).await;
+        let a_plain = mk(alice, "webhook", None).await;
+        let team_teams = mk(bob, "teams", Some(org)).await;
+        let ours = vec![a_slack, team_slack, a_plain, team_teams];
+        let kind_of = |id: Uuid| {
+            if id == a_plain {
+                "webhook"
+            } else if id == team_teams {
+                "teams"
+            } else {
+                "slack"
+            }
+        };
+
+        let cases: Vec<(Uuid, &str, Value, Vec<Uuid>)> = vec![
+            (
+                alice,
+                "analysis.completed",
+                json!({"isMalicious": false, "teamId": null}),
+                vec![a_plain],
+            ),
+            (
+                carol,
+                "analysis.completed",
+                json!({"isMalicious": true, "teamId": org}),
+                vec![team_slack, team_teams],
+            ),
+            (
+                alice,
+                "analysis.updated",
+                json!({"isMalicious": true, "wasMalicious": true, "teamId": null}),
+                vec![a_plain],
+            ),
+            (
+                alice,
+                "livehunt.match",
+                json!({"teamId": null}),
+                vec![a_slack, a_plain],
+            ),
+        ];
+        for (user, event, data, want) in cases {
+            sqlx::query("DELETE FROM webhook_deliveries WHERE webhook_id = ANY($1)")
+                .bind(&ours)
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query(shared::webhooks::ENQUEUE_SQL)
+                .bind(user)
+                .bind(event)
+                .bind(&data)
+                .execute(&db)
+                .await
+                .unwrap();
+            let mut got: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT webhook_id FROM webhook_deliveries WHERE webhook_id = ANY($1)",
+            )
+            .bind(&ours)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+            let mut want = want;
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{event} {data}");
+            // The Rust rule agrees with the SQL for every chat destination
+            // this event could reach.
+            for id in [a_slack, team_slack, team_teams] {
+                let reachable = if id == a_slack {
+                    user == alice
+                } else {
+                    data["teamId"] == json!(org)
+                };
+                if reachable {
+                    assert_eq!(
+                        shared::webhooks::should_post(kind_of(id), event, &data),
+                        want.contains(&id),
+                        "{event} {data} {id}"
+                    );
+                }
+            }
+        }
+
+        sqlx::query("DELETE FROM webhooks WHERE id = ANY($1)")
+            .bind(&ours)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM organizations WHERE id = $1")
+            .bind(org)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
 }

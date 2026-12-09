@@ -40,18 +40,71 @@ pub fn is_known_event(name: &str) -> bool {
     name == ALL || EVENTS.iter().any(|(e, _)| *e == name)
 }
 
-/// Queue an event for every active webhook of a user that subscribes to it
-/// (by name, or with `*`).
+/// Chat destinations: they post only bad news (see [`should_post`]) and
+/// may belong to a team.
+pub const KIND_SLACK: &str = "slack";
+pub const KIND_TEAMS: &str = "teams";
+
+/// True for Slack and Teams.
+pub fn is_chat_kind(kind: &str) -> bool {
+    kind == KIND_SLACK || kind == KIND_TEAMS
+}
+
+/// Whether a destination of `kind` gets `event`. Chat destinations get only
+/// bad news: a malicious scan, an app graded D or F, a verdict that turned
+/// malicious, a live hunt match, a monitored domain's change, and tests.
+/// Every other kind gets every event it subscribes to.
 ///
-/// `$1` the user, `$2` the event name, `$3` the event's data (JSONB). The
-/// delivery id is the row id, which receivers can use to drop duplicates.
+/// Kept in step with the last condition of [`ENQUEUE_SQL`].
+pub fn should_post(kind: &str, event: &str, data: &serde_json::Value) -> bool {
+    if !is_chat_kind(kind) {
+        return true;
+    }
+    let flag = |k: &str| data.get(k).and_then(serde_json::Value::as_bool) == Some(true);
+    match event {
+        LIVEHUNT_MATCH | MONITOR_CHANGED | TEST => true,
+        ANALYSIS_COMPLETED => {
+            flag("isMalicious")
+                || matches!(
+                    data.get("auditGrade").and_then(serde_json::Value::as_str),
+                    Some("D" | "F")
+                )
+        }
+        ANALYSIS_UPDATED => flag("isMalicious") && !flag("wasMalicious"),
+        _ => false,
+    }
+}
+
+/// Queue an event for every active webhook subscribed to it (by name, or
+/// with `*`).
+///
+/// `$1` the user, `$2` the event name, `$3` the event's data (JSONB). A
+/// personal destination matches its owner's events; a team destination
+/// matches events whose data has its team as `teamId`, whoever caused them,
+/// and never its creator's personal events. Chat destinations also need
+/// [`should_post`] to hold. The delivery id is the row id, which receivers
+/// can use to drop duplicates.
 pub const ENQUEUE_SQL: &str = r#"
 INSERT INTO webhook_deliveries (id, webhook_id, event_type, payload, status, attempt_number, next_attempt_at)
 SELECT gen_random_uuid(), w.id, $2, $3, 'pending', 1, NOW()
 FROM webhooks w
-WHERE w.user_id = $1
-  AND COALESCE(w.is_active, TRUE)
+WHERE COALESCE(w.is_active, TRUE)
   AND ($2 = ANY(w.events) OR '*' = ANY(w.events))
+  AND (
+        (w.organization_id IS NULL AND w.user_id = $1)
+     OR (w.organization_id IS NOT NULL
+         AND w.organization_id::text = NULLIF($3->>'teamId', ''))
+  )
+  AND (
+        w.kind NOT IN ('slack', 'teams')
+     OR $2 IN ('livehunt.match', 'monitor.changed', 'webhook.test')
+     OR ($2 = 'analysis.completed'
+         AND (COALESCE(($3->>'isMalicious')::boolean, FALSE)
+              OR $3->>'auditGrade' IN ('D', 'F')))
+     OR ($2 = 'analysis.updated'
+         AND COALESCE(($3->>'isMalicious')::boolean, FALSE)
+         AND NOT COALESCE(($3->>'wasMalicious')::boolean, FALSE))
+  )
 "#;
 
 #[cfg(test)]
@@ -66,5 +119,68 @@ mod tests {
         assert!(is_known_event("*"));
         assert!(!is_known_event("bounty.created"));
         assert!(!is_known_event(""));
+    }
+
+    #[test]
+    fn chat_kinds_post_only_bad_news() {
+        use serde_json::json;
+        for kind in ["slack", "teams"] {
+            assert!(should_post(
+                kind,
+                "analysis.completed",
+                &json!({"isMalicious": true})
+            ));
+            assert!(should_post(
+                kind,
+                "analysis.completed",
+                &json!({"isMalicious": false, "auditGrade": "D"})
+            ));
+            assert!(should_post(
+                kind,
+                "analysis.completed",
+                &json!({"isMalicious": false, "auditGrade": "F"})
+            ));
+            assert!(!should_post(
+                kind,
+                "analysis.completed",
+                &json!({"isMalicious": false, "auditGrade": "C"})
+            ));
+            assert!(!should_post(
+                kind,
+                "analysis.completed",
+                &json!({"isMalicious": false})
+            ));
+            assert!(should_post(
+                kind,
+                "analysis.updated",
+                &json!({"isMalicious": true, "wasMalicious": false})
+            ));
+            assert!(should_post(
+                kind,
+                "analysis.updated",
+                &json!({"isMalicious": true})
+            ));
+            assert!(!should_post(
+                kind,
+                "analysis.updated",
+                &json!({"isMalicious": true, "wasMalicious": true})
+            ));
+            assert!(!should_post(
+                kind,
+                "analysis.updated",
+                &json!({"isMalicious": false, "wasMalicious": true})
+            ));
+            for always in ["livehunt.match", "monitor.changed", "webhook.test"] {
+                assert!(should_post(kind, always, &json!({})));
+            }
+        }
+        for other in ["webhook", "splunk", "sentinel", ""] {
+            assert!(should_post(
+                other,
+                "analysis.completed",
+                &json!({"isMalicious": false})
+            ));
+        }
+        assert!(is_chat_kind(KIND_SLACK) && is_chat_kind(KIND_TEAMS) && !is_chat_kind("splunk"));
     }
 }
