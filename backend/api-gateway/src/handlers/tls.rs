@@ -396,7 +396,7 @@ impl ServerCertVerifier for Recording {
 }
 
 /// A public address for `host` on port 443.
-async fn public_address(host: &str) -> Result<SocketAddr, String> {
+pub(crate) async fn public_address(host: &str) -> Result<SocketAddr, String> {
     check_url(&format!("https://{host}/")).map_err(str::to_string)?;
     let found = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, 443)))
         .await

@@ -105,7 +105,7 @@ marketplace moved on-chain. They are read-only:
 - `GET /analysis/by-hash/:file_hash`
 - `POST /analysis/submit`
 - `POST /analysis/:analysis_id/dispute`
-- `GET /analysis/web-intel?url=…`: website checks (DNS, mail, TLS, headers, ports, WHOIS, the page).
+- `GET /analysis/web-intel?url=…`: website checks (DNS, mail, TLS, headers, ports, WHOIS, the page). `securityGrade` is the site's A–F security grade with a fix for each finding, and `attackSurface` is how much there is to test and where to start; see [design/site-grade.md](design/site-grade.md).
 - `GET /analysis/web-recon?url=…`: recon for bug bounty work, from public sources:
   - `subdomains`: from certificate transparency logs (Cert Spotter, with crt.sh as a backup); the first 150 are resolved, each with `status` `live`, `no-address`, `nxdomain`, `error` or `unchecked`, and any CNAME.
   - `takeovers.candidates`: a CNAME to a service such as GitHub Pages, Heroku or S3 where nothing is claimed, with `level` `likely` or `check` and the evidence.
