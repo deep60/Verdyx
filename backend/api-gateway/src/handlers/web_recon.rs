@@ -1051,7 +1051,7 @@ fn script_hosts(html: &str, page_url: &str) -> Vec<String> {
     out
 }
 
-fn first_party_scripts(html: &str, page_url: &str, root: &str) -> Vec<String> {
+pub(crate) fn first_party_scripts(html: &str, page_url: &str, root: &str) -> Vec<String> {
     let Ok(base) = url::Url::parse(page_url) else {
         return Vec::new();
     };

@@ -251,6 +251,25 @@ pub async fn run_full_web_intel(raw_url: &str) -> Result<Value, StatusCode> {
     let robots_fut = fetch_text(&client, format!("{origin}/robots.txt"), 3);
     let sitemap_fut = fetch_text(&client, format!("{origin}/sitemap.xml"), 3);
     let sectxt_fut = fetch_text(&client, format!("{origin}/.well-known/security.txt"), 3);
+    // For the security grade: the certificate the site really serves, and
+    // whether its domain can be used to spoof email (the findings scan's checks).
+    let tls_fut = async {
+        if parsed_url.scheme() == "https" {
+            super::tls::tls_section(&host).await
+        } else {
+            Value::Null
+        }
+    };
+    let email_fut = super::exposure::email_section(&root_domain);
+    let legacy_tls_fut = async {
+        if parsed_url.scheme() == "https" {
+            super::site_probes::legacy_tls(&host).await
+        } else {
+            Value::Null
+        }
+    };
+    let cors_fut = super::site_probes::cors(&client, &full_url_str);
+    let email_extras_fut = super::site_probes::email_extras(&root_domain);
 
     let (
         redirect_chain,
@@ -273,6 +292,11 @@ pub async fn run_full_web_intel(raw_url: &str) -> Result<Value, StatusCode> {
         robots_txt,
         sitemap_xml,
         security_txt,
+        tls_report,
+        email_report,
+        legacy_tls_report,
+        cors_report,
+        email_extras_report,
     ) = tokio::join!(
         redirect_fut,
         page_fut,
@@ -294,6 +318,11 @@ pub async fn run_full_web_intel(raw_url: &str) -> Result<Value, StatusCode> {
         robots_fut,
         sitemap_fut,
         sectxt_fut,
+        tls_fut,
+        email_fut,
+        legacy_tls_fut,
+        cors_fut,
+        email_extras_fut,
     );
 
     // A lookup that failed is reported as unavailable, never as "nothing found".
@@ -675,13 +704,82 @@ pub async fn run_full_web_intel(raw_url: &str) -> Result<Value, StatusCode> {
     let encoded_shot_url = urlencoding::encode(&full_url_str);
     let screenshot_url = format!("https://s0.wp.com/mshots/v1/{encoded_shot_url}?w=1280");
 
-    Ok(json!({
+    // A site first reached over http:// that redirects to https:// is graded
+    // on the HTTPS page; the TLS handshake follows it there.
+    let https_host = reqwest::Url::parse(&final_url)
+        .ok()
+        .filter(|u| u.scheme() == "https")
+        .and_then(|u| u.host_str().map(str::to_string));
+    let tls_report = match https_host {
+        Some(h) if tls_report.is_null() => super::tls::tls_section(&h).await,
+        _ => tls_report,
+    };
+    // Probes that need the page: its own scripts' source maps, and the
+    // software versions it shows (the findings scan's CVE check).
+    let scripts = super::web_recon::first_party_scripts(&html_body, &final_url, &root_domain);
+    let (source_maps_report, components_report) =
+        tokio::join!(super::site_probes::source_maps(&client, &scripts), async {
+            if is_up && status_code < 400 {
+                super::cve::cve_section(&final_url, &host).await
+            } else {
+                Value::Null
+            }
+        });
+
+    let security_grade = super::site_grade::grade_site(&super::site_grade::SiteFacts {
+        reachable: is_up,
+        status: status_code,
+        final_url: final_url.clone(),
+        headers: headers_map.clone(),
+        cookies: set_cookies.clone(),
+        mixed_content: html_analysis["mixedContentSri"]["mixedContentUrls"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        tls: tls_report.clone(),
+        email: email_report.clone(),
+        open_ports: shodan_available.then(|| open_ports.clone()),
+        host_cves: shodan_available.then(|| vulns.clone()),
+        dnssec: dnssec_ad,
+        caa: !caa_records.is_empty(),
+        security_txt: security_txt_info
+            .get("present")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        legacy_tls: legacy_tls_report.clone(),
+        cors: cors_report.clone(),
+        source_maps: source_maps_report.clone(),
+        email_extras: email_extras_report.clone(),
+        has_mx: !mx_records.is_empty(),
+        components: components_report.clone(),
+        forms: html_analysis["forms"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+    });
+
+    let mut report = json!({
         "targetUrl": full_url_str,
         "finalUrl": final_url,
         "host": host,
         "rootDomain": root_domain,
         "scanDurationMs": started.elapsed().as_millis() as u64,
         "scannedAt": chrono::Utc::now().to_rfc3339(),
+
+        // Security grade, A to F, with a fix for every finding.
+        "securityGrade": security_grade,
+        // The certificate as actually served, and email spoofing protection.
+        "tlsHandshake": tls_report,
+        "emailSecurity": email_report,
+        "legacyTls": legacy_tls_report,
+        "cors": cors_report,
+        "sourceMaps": source_maps_report,
+        "emailExtras": email_extras_report,
+        "components": components_report,
 
         // 1. IP Info
         "ipInfo": {
@@ -967,7 +1065,21 @@ pub async fn run_full_web_intel(raw_url: &str) -> Result<Value, StatusCode> {
             "source": "WordPress mShots",
             "note": "External thumbnail rendered by WordPress mShots. The safe snapshot is domInspector.previewHtml."
         }
-    }))
+    });
+    // The tester's view of the same observations. Read after the grade,
+    // which it draws on.
+    // Only for a page that loaded: an error page or bot wall isn't the site.
+    report["attackSurface"] = if is_up && status_code < 400 {
+        serde_json::to_value(super::attack_surface::assess(
+            &report,
+            &html_body,
+            &set_cookies,
+        ))
+        .unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    Ok(report)
 }
 
 /// The JSON body, `{}` when the service says it has no record (404), or

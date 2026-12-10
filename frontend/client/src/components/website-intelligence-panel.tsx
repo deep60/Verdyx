@@ -1,5 +1,7 @@
 import { fetchLiveWebsiteIntel } from "@/lib/browser-osint";
 import { ReconPanel } from "@/components/recon-panel";
+import { SiteGradeCard } from "@/components/site-grade-card";
+import { AttackSurfaceCard } from "@/components/attack-surface-card";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -260,9 +262,13 @@ export function WebsiteIntelligencePanel({ submissionId, initialUrl = "" }: Webs
               </div>
             </div>
             <div className="rounded-lg border border-border/60 bg-card/50 p-3">
-              <div className="text-xs text-muted-foreground">HTTP Security</div>
+              <div className="text-xs text-muted-foreground">Security grade</div>
               <div className="text-sm font-bold text-primary">
-                Grade {intel.httpSecurity?.grade} ({intel.httpSecurity?.score}/100)
+                {intel.securityGrade
+                  ? intel.securityGrade.grade
+                    ? `${intel.securityGrade.grade} (${intel.securityGrade.score}/100)`
+                    : "Not graded"
+                  : `Headers ${intel.httpSecurity?.grade} (${intel.httpSecurity?.score}/100)`}
               </div>
             </div>
             <div className="rounded-lg border border-border/60 bg-card/50 p-3">
@@ -272,6 +278,9 @@ export function WebsiteIntelligencePanel({ submissionId, initialUrl = "" }: Webs
               </div>
             </div>
           </div>
+
+          <SiteGradeCard report={intel} />
+          <AttackSurfaceCard report={intel} />
 
           {showCategory("recon", "Recon subdomains takeover wayback endpoints keys") && (
             <ReconPanel url={intel.finalUrl || intel.targetUrl || intel.host} />
