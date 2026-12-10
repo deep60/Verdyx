@@ -19,6 +19,7 @@ import {
   TermsIntro,
 } from "@/components/legal-content";
 import { SLA_META, SLA_UPDATED, SlaContent, SlaIntro } from "@/components/sla-content";
+import { TRUST_META, TRUST_UPDATED, TrustContent, TrustIntro } from "@/components/trust-content";
 import rawBenchmark from "@/data/benchmark.json";
 import { BENCHMARK_DIR, benchmarkDescription, fileTypeLabel, ofTotal, pct, runDate, type BenchmarkData } from "@/lib/benchmark";
 import { TEAM_PRICE, YEARLY_SAVING, usd } from "@/lib/billing";
@@ -61,6 +62,7 @@ const LINKS: [string, string][] = [
   ["/benchmark", "Benchmark"],
   ["/architecture", "Architecture"],
   ["/status", "Status"],
+  ["/trust", "Trust and security"],
   ["/register", "Create a free account"],
 ];
 
@@ -260,6 +262,14 @@ export function renderLegalPages(): PrerenderedPage[] {
         <SlaContent />
       </LegalArticle>,
       { sources: ["client/src/components/sla-content.tsx"] },
+    ),
+    page(
+      "trust",
+      TRUST_META,
+      <LegalArticle title={TRUST_META.title} intro={<TrustIntro />} updated={TRUST_UPDATED}>
+        <TrustContent />
+      </LegalArticle>,
+      { sources: ["client/src/components/trust-content.tsx"] },
     ),
   ];
 }
