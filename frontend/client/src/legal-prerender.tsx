@@ -21,7 +21,17 @@ import {
 import { SLA_META, SLA_UPDATED, SlaContent, SlaIntro } from "@/components/sla-content";
 import { TRUST_META, TRUST_UPDATED, TrustContent, TrustIntro } from "@/components/trust-content";
 import rawBenchmark from "@/data/benchmark.json";
-import { BENCHMARK_DIR, benchmarkDescription, fileTypeLabel, ofTotal, pct, runDate, type BenchmarkData } from "@/lib/benchmark";
+import {
+  BENCHMARK_DIR,
+  benchmarkDescription,
+  fileTypeLabel,
+  isSmallSample,
+  ofTotal,
+  pct,
+  runDate,
+  SMALL_SAMPLE,
+  type BenchmarkData,
+} from "@/lib/benchmark";
 import { TEAM_PRICE, YEARLY_SAVING, usd } from "@/lib/billing";
 import { DEV_SURFACES, FALLBACK_ENGINES, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
 import {
@@ -432,7 +442,8 @@ export function renderMarketingPages(): PrerenderedPage[] {
                   items={byType.map((g) => (
                     <>
                       <strong>{fileTypeLabel(g.name)}</strong>: {pct(g.consensus.flagged, g.consensus.total)} of{" "}
-                      {g.consensus.total.toLocaleString("en-US")} flagged.
+                      {g.consensus.total.toLocaleString("en-US")} flagged
+                      {isSmallSample(g.consensus) && ` (small sample: fewer than ${SMALL_SAMPLE} files)`}.
                     </>
                   ))}
                 />

@@ -16,6 +16,8 @@ set -euo pipefail
 
 target="${1:?usage: run_on_server.sh user@host [ssh options...]}"
 shift
+# Keepalives: the sample download prints little, and an idle link gets cut.
+set -- -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 remote=/opt/verdyx-benchmark
 image="${BENCHMARK_IMAGE:-ghcr.io/deep60/verdyx-analysis-engine:latest}"

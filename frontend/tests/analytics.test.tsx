@@ -78,7 +78,7 @@ describe("analytics", () => {
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1].caughtPct).toBeGreaterThanOrEqual(rows[i].caughtPct);
     expect(rows.every((r) => !r.name.startsWith("Verdyx "))).toBe(true);
     const clam = rows.find((r) => r.name === "ClamAV");
-    expect(clam?.samples).toBe(197);
+    expect(clam?.samples).toBe((data as BenchmarkData).consensus.malware.total);
   });
 
   it("shows one scope, honest labels and the benchmark per engine", () => {

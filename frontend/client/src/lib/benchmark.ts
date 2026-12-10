@@ -74,15 +74,35 @@ const FILE_TYPES: Record<string, string> = {
   apk: "Android apps",
   lnk: "Windows shortcuts",
   pdf: "PDF",
+  archive: "Archives (zip, 7z, RAR, gzip)",
 };
+
+/**
+ * Below this many files, one file moves the rate by 5 points or more, so the
+ * page marks the group as a small sample instead of letting it read as a
+ * measured rate.
+ */
+export const SMALL_SAMPLE = 20;
+
+export function isSmallSample(t: Tally): boolean {
+  return t.total > 0 && t.total < SMALL_SAMPLE;
+}
 
 export function fileTypeLabel(group: string): string {
   return FILE_TYPES[group] ?? group;
 }
 
 /** Display names for clean-software sources. */
+/** Clean groups made of single files rather than one software release. */
+const SOURCE_GROUPS: Record<string, string> = {
+  "system-usr-bin": "Debian /usr/bin",
+  "android-apps": "Android apps",
+  "pdf-documents": "PDF documents",
+  archives: "Archives, kept whole",
+};
+
 export function sourceLabel(source: string): string {
-  if (source === "system-usr-bin") return "Debian /usr/bin";
+  if (SOURCE_GROUPS[source]) return SOURCE_GROUPS[source];
   return source
     .replace(/-(dist|portable|embed)(-[a-z0-9]+)*$/i, "")
     .replace(/-(w64|64-bit)$/i, "")

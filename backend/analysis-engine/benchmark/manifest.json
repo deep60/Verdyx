@@ -1,6 +1,7 @@
 {
   "version": 1,
   "created": "2026-11-04",
+  "extended": "2026-12-10",
   "malicious": [
     {
       "sha256": "349c5de12537405b7c8c52785777cda9bdda2ce9022ed8c8e22061943f6a9ac0",
@@ -1971,6 +1972,1466 @@
       "size": 13102853,
       "first_seen": "2026-10-02 00:45:34",
       "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "7e382791e2f54eec64a1cf4ca5dfcb87297f4ad989066c4e4fcd2e12c4f24096",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 934400,
+      "first_seen": "2026-12-10 07:30:29",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e932f54ab4b0289721bfbf2af3616b14a53b69aefe0e8c0d6c14561d16a4b4a4",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 638976,
+      "first_seen": "2026-12-10 07:18:23",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e181cecbf058015b5a2553e771f9aecd8188b622f2aef5783d9bc8ad177867ca",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 7172096,
+      "first_seen": "2026-12-10 06:37:01",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "bea15cc634befb73c345d170754ce75b620561c9387b71912349bc1529fedbbb",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 5044224,
+      "first_seen": "2026-12-10 06:15:17",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "8f9203ec41e5b92649e907efb83eca7dc1a5547271c916c23c4c9548b91ae9f2",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 1847416,
+      "first_seen": "2026-12-10 03:15:31",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "8160e5e45dc943317d67e6cba1d15e43820ee2bed305ac3462c50779c9531c75",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 504832,
+      "first_seen": "2026-12-10 02:56:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "655625365add4280b46c8e6ec7b847315d9229d7b0c3e96673d7837c823d816a",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "ConnectWise",
+      "size": 12846648,
+      "first_seen": "2026-12-10 02:51:07",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "b5739016106846a280658db2d8b4612dec79c9f4c542faaca80274032ee6ca2c",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 12443136,
+      "first_seen": "2026-12-10 02:48:17",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "97b3a54bb3438a7b634e7353cd2fc56db54aa2a82afb82c6dcb4944da81cef65",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 4180056,
+      "first_seen": "2026-12-10 02:46:16",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "618bb31d7e92dd34b6ed504cecfa5d2f8e92525fbfb3dd0dddacd69c34c3d6c4",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 2661376,
+      "first_seen": "2026-12-10 02:42:14",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a642b0cd91a4e85c4700df49cc9ba847d87b9b7dfbfbd9e9adae0ae84d1c0a02",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 288256,
+      "first_seen": "2026-12-10 02:41:09",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "718d11b94c05dca3398604e8fe21cb117c7666d80ab211160beb7cb7e3a33fd3",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 314368,
+      "first_seen": "2026-12-10 02:33:08",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4639602ae90396afa8d66050f6f819b715d2a1095fa8c26789aae0fe55ce5837",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 11390440,
+      "first_seen": "2026-12-10 02:32:43",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "b8ff556cc2e62590cec219b43c2da7bf5dbb5cddc2bda04cd6812d0c47bd8dbb",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "Adware.OfferCore",
+      "size": 5474592,
+      "first_seen": "2026-12-10 02:23:06",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "17d61159d62abfb516c44e4f0119811b209c2985184a9011837b3bf4d7b4662e",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 376320,
+      "first_seen": "2026-12-10 02:22:10",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4595868ef253dc64a55cc88998639efad55c14695ae6aff1786b627de54dcbec",
+      "label": "malicious",
+      "category": "pe",
+      "file_type": "exe",
+      "family": "unknown",
+      "size": 535184,
+      "first_seen": "2026-12-10 02:16:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "f33b7ce788da8d8eba5e1233c426ac1c8c8885232b8052fb66fc1ee19a67b3aa",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 65536,
+      "first_seen": "2026-12-10 08:54:13",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d28e49bf58c3e7b01eb301af02249e67d7bf2f547f18f55ce4bf8c099ab72049",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 226160,
+      "first_seen": "2026-12-10 08:15:14",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "05a249b00088ba605f7fee1014cd9279f480ebc2dccff317e95ebc65b84fce57",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 118944,
+      "first_seen": "2026-12-10 08:05:02",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "c45640d98c958b0d5b477d38bb2f69881a7c7aed027e61258e0d38383f9de5d2",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 134732,
+      "first_seen": "2026-12-10 08:04:54",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "7bbcbe804ba4abd1504ecae9579a5c5b708d4a7144fe79684cc2137f8efb8260",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "Gafgyt",
+      "size": 1154648,
+      "first_seen": "2026-12-10 08:04:46",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6f6bfaf2be599fd171597e61462cf4dfe4f2b87966539ce305e135045cccb6aa",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 170224,
+      "first_seen": "2026-12-10 08:04:37",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "83c0d55cd973250c9b34cf80bde856fbc69855b9db71497c9bf56c8b8a62419e",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 122592,
+      "first_seen": "2026-12-10 08:04:28",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "7c1e5f20180a736bcf269bb32e39f5a6c6dee8b870e440de3bb8be019eafe413",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "unknown",
+      "size": 118896,
+      "first_seen": "2026-12-10 08:04:20",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "8eeed4e8409dbb37a50b1f8a9ee02ed5b55a7e119625945e7c50759891299b4c",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 6377656,
+      "first_seen": "2026-12-10 07:27:20",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "c41e94856a5fa225688a4bb380d211b08883894d5d45c93daf32208510c2c6e0",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 1952484,
+      "first_seen": "2026-12-10 07:27:03",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0ff01efc2619692d496d64d2e4b735d07dfbe6f8322e08e0617d7653726949ec",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 6488248,
+      "first_seen": "2026-12-10 07:24:11",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "2eebdf201e72c91645818484ad6832c7a9b281561e56ce95a49e86157f82182d",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 7274680,
+      "first_seen": "2026-12-10 07:24:08",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5d4fc3968a7cc95db98ca212d6f870f8396039dc57947f233c3379615322f0d7",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 7274680,
+      "first_seen": "2026-12-10 07:24:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "7099a7ec783fa5fca29dea06a21091475855fef040d629c72a45c3e964660585",
+      "label": "malicious",
+      "category": "elf",
+      "file_type": "elf",
+      "family": "VisionBot",
+      "size": 6488248,
+      "first_seen": "2026-12-10 07:22:19",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6fbbae717180964496d762f3da42358ebde6a34554b24d9fa3aaf37c61ab6529",
+      "label": "malicious",
+      "category": "script",
+      "file_type": "bat",
+      "family": "unknown",
+      "size": 20927509,
+      "first_seen": "2026-12-09 14:44:12",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6f61f738d6b3a0bdb00144cef0871f78869e4849d0a037c83f47b41894998de9",
+      "label": "malicious",
+      "category": "script",
+      "file_type": "bat",
+      "family": "unknown",
+      "size": 30,
+      "first_seen": "2026-12-08 12:21:54",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4b0c988f8a763706f12e487443c767b88c6d9033300ecf1d7cc7c4468a396eaf",
+      "label": "malicious",
+      "category": "script",
+      "file_type": "bat",
+      "family": "ChromElevator",
+      "size": 4711,
+      "first_seen": "2026-12-08 00:38:35",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a54b14d6635c50286f6a9b2cfb52b912b2ab44b9efb69d4da844871a98e4d708",
+      "label": "malicious",
+      "category": "script",
+      "file_type": "hta",
+      "family": "unknown",
+      "size": 7663,
+      "first_seen": "2026-12-08 01:12:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0ae7ff82aa66c4be11d1db33cff62bd76692b6ef6060f59284a39c2f2f343a68",
+      "label": "malicious",
+      "category": "script",
+      "file_type": "hta",
+      "family": "unknown",
+      "size": 12116,
+      "first_seen": "2026-12-07 15:51:03",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "30f70aff08c856d470933a9d1f0d8387723ebd7141c0131e85808ba22ed7e633",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 519279,
+      "first_seen": "2026-11-16 22:09:55",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ece249202609ac40f5bb35a70d9ddfe8eed005fb5a7941f37a783929bbcb318f",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 64903,
+      "first_seen": "2026-11-11 23:33:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6a17153d5412d8c6401aafa1f2d296581ef96b37e8fa149c690470e46b34ad41",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 265657,
+      "first_seen": "2026-11-09 07:44:06",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6ee17554545ebe2c31f1462e2758e1e16b0b5aacef1274ff6c57345b79eab1e2",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 543825,
+      "first_seen": "2026-11-05 19:56:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "bfd69f147244a45b47e4cf9bc56222548f6fdd55af7cdf00bfe31967f6048c92",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 100289,
+      "first_seen": "2026-10-27 11:56:36",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "30c22eaa93689bf88ac176a088122a9bbfa590d98a1070535bbce172e889f669",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 190697,
+      "first_seen": "2026-10-11 06:19:01",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "245f16270bf0dfece1ac13f06e2554d059f82b6bc53b1f19b0d835f409b5d80f",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 182397,
+      "first_seen": "2026-10-02 22:00:10",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5e04528161c66e8c0ef5661b6e0402c8476642dee59db8ca4c2ad2865f2b653e",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 61741,
+      "first_seen": "2026-09-03 12:29:47",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "64375e8cc6e97e127494bc6b738fcc6b8837868b8375cb9acc58cc2beee4bef1",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 113950,
+      "first_seen": "2026-08-27 14:41:50",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "82bb90e27bfa33e74e9f0f4871e2ef16799a71f07d038d4a7ec7e82ff132cc40",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 1011669,
+      "first_seen": "2026-08-25 20:51:00",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "f077cc7061c6c9f0c280ec6507a74b00887f1ebe1047d58ddd0160f7de4fc70c",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 52222,
+      "first_seen": "2026-08-24 19:55:17",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0ee2eb5659a3fe9ff41b0b80d8dc0f5f85b2127111f60860d024f74d9719ca77",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 913904,
+      "first_seen": "2026-08-19 19:11:34",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "b87caf1be3de637e3e0a11b18d34ffeda7ef46f44e43d77f39c99c60772f9b42",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 1607684,
+      "first_seen": "2026-08-12 08:39:49",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0e3317df95f6c236bdb7f7761b1b3c839100c89797f9ae52eedc9daed96f7bbb",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 40420,
+      "first_seen": "2026-06-26 05:49:08",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5a2c5ecfaa6a582055f07fc292f602c39c59d5ae6bacf711acacc60f7ed3d8a6",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 80446,
+      "first_seen": "2026-06-22 15:09:55",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "9de83df25771c7e960da425a66db55f4d668b7af5ad89faf52d0f317dc3b0126",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 445281,
+      "first_seen": "2026-05-22 08:30:16",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "19d460ac7c87aa76f579db0634a5b83b71f71200d587b2b1f63e5d79f671001c",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 33072,
+      "first_seen": "2026-05-22 08:26:58",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4ecef53e8427827609cbf579de6bdddc9998bbd962502f613716aa0f49d09374",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 260136,
+      "first_seen": "2026-05-22 07:44:14",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4f9ac8583ee9a70206f9c4a4085665323087b68b44641883b6dbe76bd0d47b12",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 1100138,
+      "first_seen": "2026-05-20 09:20:07",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "9fc5dd07289e10a3437f63a8579bf7f96e0c950e8ce8cdcbd87e37740c341d96",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 273073,
+      "first_seen": "2026-05-20 09:18:53",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "b56e4522e6cfea25a70594907997cb246a24bd1d9302450b42a21803cca1a07b",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 510007,
+      "first_seen": "2026-05-01 10:01:03",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6f267fbd4ac2ec09001acf5f05bf771f2aec57a3b9fa446754dc88a9c13fb5d5",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 75321,
+      "first_seen": "2026-05-01 09:59:59",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d75d839aee53a5afeaf7fdd8db7f8e2b828042c9ca058cd280f8a509e0776b46",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 40420,
+      "first_seen": "2026-04-27 06:30:50",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5d3a6340691840d1a87bfab543faec77b4a9d457991dd938834de820a99685f7",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 771395,
+      "first_seen": "2026-04-23 11:41:32",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "26151e6df5ac089a79eecf4032e375e51d50b319ed671c1dadec522a945c9264",
+      "label": "malicious",
+      "category": "pdf",
+      "file_type": "pdf",
+      "family": "unknown",
+      "size": 53710,
+      "first_seen": "2026-04-23 06:27:47",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "8840d6acf26c2bace61ca595d07bd52cfd0f5ab4134352108193efde05b41bf2",
+      "label": "malicious",
+      "category": "lnk",
+      "file_type": "lnk",
+      "family": "Guildma",
+      "size": 1545,
+      "first_seen": "2026-12-09 12:12:08",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "2ab47fa1acf12965e5d470d3cd3cae1a432382d3bb5cd5d6c18346aee1da1c34",
+      "label": "malicious",
+      "category": "lnk",
+      "file_type": "lnk",
+      "family": "unknown",
+      "size": 1950,
+      "first_seen": "2026-12-08 20:59:31",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5d893fb48fa99badfea499cc85394e5eba408f65e200197199d8a7170f9c8165",
+      "label": "malicious",
+      "category": "lnk",
+      "file_type": "lnk",
+      "family": "unknown",
+      "size": 1241,
+      "first_seen": "2026-12-08 20:11:20",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5f34b290546233f5a0b0404ecae85065c14d1f6cf7b64d3e831f2c3abd961921",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 4672535,
+      "first_seen": "2026-12-10 05:46:08",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "c7e2992683068bb7a009a171ce153230d0765aa67f80b1b5131ea393dd331a97",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620522,
+      "first_seen": "2026-12-10 05:46:00",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "08e3acedf73c4afb4f892247ba8aa6e509536da21041b7dac27ecb34055100df",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1628706,
+      "first_seen": "2026-12-10 05:45:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "1b26798b1f24efebb25ee3aada6b2fe839092cf1446590126fc9d7f2aef859a8",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 3173176,
+      "first_seen": "2026-12-10 05:45:45",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "63adb18eedc45d7b86b27d8c6528f434694067f95c9e147908b32f86a5f5b1b8",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620528,
+      "first_seen": "2026-12-10 05:45:36",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a3f34d065042eafca5d65d33067690ef9778703839afac0d6051d2015764ad18",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1628718,
+      "first_seen": "2026-12-10 05:45:29",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "72e823720de7729df6012279c218efa63e2284c0a6782508dd778cd8f598cf06",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 3226408,
+      "first_seen": "2026-12-10 05:45:21",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a9adf32908ad3af3364f96f3867875fb3a61cc34f05e74e3d154cacd4294aac1",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 3169080,
+      "first_seen": "2026-12-10 00:14:36",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "09c601191bea682658038cc4744f778d171b41a94b904db00b88f807833a174f",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1594879,
+      "first_seen": "2026-12-10 00:14:13",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "89af30d453290f5cb65c17ffead76e9d5f29ffeabee14d55176c660d7e54d58b",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1561137,
+      "first_seen": "2026-12-10 00:13:51",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "96156aa2bef8e169120b4679f2a7b97d18970d28470b8dd54bfc2b5898f18c90",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 19176397,
+      "first_seen": "2026-12-09 18:27:06",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a6085e59a590cad9f29ee7fe63aa3c1f6a86a0907a5cd1c471ace7deb3dd1607",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1624622,
+      "first_seen": "2026-12-09 17:50:23",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "34ce416c6ba5c713f6dd27582a904f253c2f17b214bae05cfccb20ae4ca2f9e0",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620528,
+      "first_seen": "2026-12-09 17:44:22",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "376081baca43d41c57bac3c32f4526b503345060a915781547d0f6702eeab21f",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1624610,
+      "first_seen": "2026-12-09 17:44:11",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5a7462bc4b5bb98fc1b008f934b3aff3b8f618c99c5d77f382a74f442b2cafa6",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620522,
+      "first_seen": "2026-12-09 17:44:02",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "87547dd64276010cb82dd08ec096b02c95a58d48c404117e878912bda269b40b",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 3226408,
+      "first_seen": "2026-12-09 17:43:54",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4303380ba579a91c4e96529dea973887dff06547d9ad37d893cdee682dd3edd3",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 4672535,
+      "first_seen": "2026-12-09 17:43:45",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5aff69ab509ee373c8806b17d5bf17c1d06b256dc509c2ec23f7f225bd30ee53",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 4415138,
+      "first_seen": "2026-12-09 17:43:36",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5099fe0d3cf3abad4eb5f216d8f46408dcf45a91cbe0477e2d9ded2f388408f9",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 4415138,
+      "first_seen": "2026-12-09 17:43:27",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "27d4dd70bcb720d0ecf171f1434d37d80035a9413eccd84164d26be155bc7733",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 2495155,
+      "first_seen": "2026-12-09 17:42:55",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "71c4785260ff6b5a4015dae0eb8d9a893a1d8969b2ad96c3474a00bc66819be9",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1624622,
+      "first_seen": "2026-12-09 16:12:47",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "284a3b72d6404b65c386c0fd20726e791757b74bbaa0b8ab0cdcee57569a2483",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620528,
+      "first_seen": "2026-12-09 16:12:39",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "7f30a6421ee8a75d87add37e53583b101a332d234ac03c58281fa4adb8e8faf9",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1624610,
+      "first_seen": "2026-12-09 16:12:30",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "71f51de9416c10af28c9d16caa0d4005402c8a44590949bd0bd2128521c84b6e",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 1620522,
+      "first_seen": "2026-12-09 16:12:22",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "af09da8f3b498445172a772ccf7c772a6c4e1f7d2cea2aaa9b3305b4af9ee1f3",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "unknown",
+      "size": 3230504,
+      "first_seen": "2026-12-09 16:12:14",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "b2cd41cbc894edbec76463b46210552b741c69f24eede49e802f05edc28e9824",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AndroidBanker",
+      "size": 5218622,
+      "first_seen": "2026-12-09 11:06:03",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ed0d34c0d8a5d0296580c9c4e18644b12d91c7739ea57a1408eb3cd944bbda83",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AndroidBanker",
+      "size": 2973501,
+      "first_seen": "2026-12-09 11:03:02",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a5827e34fef0301cf0b5b3486ca9e9ff53cb6e0e61a4e003a0e3205f564c1526",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AndroidBanker",
+      "size": 107458,
+      "first_seen": "2026-12-09 11:02:06",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "49e94f45d76167630284c02d66b188e860780c32af060014d6487aa96ae35044",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AndroidBanker",
+      "size": 107458,
+      "first_seen": "2026-12-09 11:01:10",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e33e0e623528c21c0e8271495b03c3e730943765167e3a8e261c489e99086897",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AetherC2",
+      "size": 8526212,
+      "first_seen": "2026-12-06 19:53:19",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "9fd75097d8dd66f0a421d2e7130c8474e31ae811aa5bdaff03eebcde277f0a15",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AetherC2",
+      "size": 13094472,
+      "first_seen": "2026-12-06 19:52:48",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "799636d72b0b0d09b41c971754d248b55045a4cdd14bf903737e95d1a959b52f",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AetherC2",
+      "size": 108866,
+      "first_seen": "2026-12-06 19:52:34",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d0dd92b217a827c00935475de878c38419f0e90fee51da336d5ad7ee5a5a4811",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "CoralCobra",
+      "size": 627818,
+      "first_seen": "2026-12-06 15:16:20",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4fc57cbb6911f63cbaac72624078e10fa7f6c940485f3bcb92aad289a1798ab4",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "ShadowSVM1",
+      "size": 1069014,
+      "first_seen": "2026-12-06 15:15:46",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0079f40f2b299cfc479f2f1f3a351503d4710fa7e692a28b61660ae5556042e5",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "ShadowSVM1",
+      "size": 1837918,
+      "first_seen": "2026-12-06 15:15:39",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a2ca87cf4506cb624e66e3c89574b41ce7e59c4ee103e46c6006fa148fc4da1b",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "ShadowSVM1",
+      "size": 996443,
+      "first_seen": "2026-12-06 15:15:32",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "99800101105de2f9620f7370df1c58556bef707f0a24bcb2aa08290daef4a62f",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "ShadowSVM1",
+      "size": 1087587,
+      "first_seen": "2026-12-06 15:15:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "816b10d7a92f614960eb5d2a9ffd78c9a2343a4b5af6fc44b4e59fb585cc13c1",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "Ajina",
+      "size": 2656019,
+      "first_seen": "2026-12-06 15:14:30",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "df42eaeee45948203ce98de827d05374645f220adc63e1c9854d3fe2b603d6c7",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "Ajina",
+      "size": 2110492,
+      "first_seen": "2026-12-06 15:14:23",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "8292c7ee91ac5233901895aa95e1bf3d2c28d71704194b6a66fdd0ef6a28fc59",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "CoralCobra",
+      "size": 672596,
+      "first_seen": "2026-12-06 15:13:59",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4e1e5af3170e1d47435d6f6352169e885e7401e9fb42f601fda5ffec36c05be5",
+      "label": "malicious",
+      "category": "apk",
+      "file_type": "apk",
+      "family": "AetherC2",
+      "size": 4535489,
+      "first_seen": "2026-12-05 16:33:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0839b92ac72489200112a333bdba10fa7042d7067e50a0db3b38dfc0733d2b7f",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 1238255,
+      "first_seen": "2026-12-09 21:45:02",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "1ab66b10d4c50d643b97f7b44d998e7ec6a5727e1c8378cc0233b2526e1c1a3d",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 1278,
+      "first_seen": "2026-12-09 20:35:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "f6c6e3be91fd6e8b7332ebd3dd40d6d7a1257e0de26fe336619835f5c10b31fc",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 2122,
+      "first_seen": "2026-12-09 20:35:48",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ebd544f865d241cb89bef845382a0623019dbb65ebe0ac821dac850f78432c1e",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 3774766,
+      "first_seen": "2026-12-09 17:43:12",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "4108e75db0768ca0a26832683ac3b4e040bed1d2b04d43920a47a7563a69e043",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 3773263,
+      "first_seen": "2026-12-09 17:42:47",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6afd499289a44f441d5353d4e02f7e1f95c274abf1e6c1a063c520f71ca8ea96",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 8768218,
+      "first_seen": "2026-12-09 12:53:24",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ee0658ecd0d2d3a0bd0e8b4854e46ba03a88eb501dd000fe00168c47ccad47ae",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 247273,
+      "first_seen": "2026-12-09 10:06:45",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d9566cc69a7f0f6edd7ff332a629b2020b4fcb4aa6dbd4abc09ff2585b582886",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 2127,
+      "first_seen": "2026-12-09 03:51:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "fdfcdc941c71043b375afe3586fdb6adc676b0550c20816c46c3cf0c961b4937",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 1279,
+      "first_seen": "2026-12-09 03:51:49",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e02814df961385da2dbaebc3b7cc71751dbe96106b383f0fd39244b05524d47b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "unknown",
+      "size": 12701078,
+      "first_seen": "2026-12-08 20:56:20",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6d476ffacf641f22bc7a7d4622d961b91571f35f19a1134d93f12c28a0e9b1ef",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "RustyStealer",
+      "size": 3072388,
+      "first_seen": "2026-12-08 19:25:27",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6ca2d57ef7ee1ad5b3863712a5a211a53ffbd0f8bb0439035118556076be728b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "RustyStealer",
+      "size": 2913404,
+      "first_seen": "2026-12-08 19:24:55",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "1d30e6fef7316a91a8b20a79793a4c28754e37930066bfc389d72aadd31ed6f5",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "RemusStealer",
+      "size": 63937,
+      "first_seen": "2026-12-07 09:44:31",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "c2cdb19c49d11a18d390d33ababf778793e0e0b1042f1d18cba3551ac6a9533e",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "SmartLoader",
+      "size": 541353,
+      "first_seen": "2026-12-06 18:35:43",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "fdc6a2e19ec108f90e83f81aff5943fca4cd65ba7c88e284dfa3449f73c30af8",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "PavinLoader",
+      "size": 741,
+      "first_seen": "2026-12-06 15:46:01",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "86841ad261020ef15140aaf646495c9ae7168a0770cb209a913a4bb2e13e41f2",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "PavinLoader",
+      "size": 108747,
+      "first_seen": "2026-12-06 15:36:58",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ca04825fb006277886d594249fb2798f8d442293431460c4a6468d6f7361ae9a",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "SmartLoader",
+      "size": 493748,
+      "first_seen": "2026-12-06 02:32:58",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "3df6da7be521f5c9a7c296cdda640f26c471c7d2cb2c19200eb22f7c5245f3a2",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "Gh0stRAT",
+      "size": 16564640,
+      "first_seen": "2026-12-05 21:12:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e8835af9a93ef3682caaeb578dbcfe96644447eeac4c188766e9c545fb3358b6",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "SmartLoader",
+      "size": 1394781,
+      "first_seen": "2026-12-05 09:33:05",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "5bcc0f223ddd0e0858fe38c862fe82c5425d61b99881a8b8d5bf1d80be728fbe",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "zip",
+      "family": "SmartLoader",
+      "size": 487691,
+      "first_seen": "2026-12-05 05:51:57",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "1dd14d248c2624bece4d9dc5f0aa61150511d1f9375bede3a338215a4f1309fb",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "NetSupport",
+      "size": 1524016,
+      "first_seen": "2026-11-13 13:21:57",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d1c8802f142e81bfce348f12fdc835321eea4476db475925e81689b3a45ef142",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "RemusStealer",
+      "size": 18495171,
+      "first_seen": "2026-09-04 10:22:17",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "6e7b5a9d400b328dc41b8e4adfce4ff12de3a11a744616049dfee06acfec09e3",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "njrat",
+      "size": 17499827,
+      "first_seen": "2026-09-03 12:20:59",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "475f2403f34f88a45c2d7506f505d68b0092eec8404348a2634a77fedb72bfea",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "RemusStealer",
+      "size": 17989059,
+      "first_seen": "2026-08-27 17:45:24",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "f2049b7b8b9677fe80a01eb65c3b014e453ba53ce53b031899e70e5aafdedd23",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "RemusStealer",
+      "size": 4126339,
+      "first_seen": "2026-08-25 19:26:00",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "9adeb7f0c133c3890d17b6770bc5918ab3ab7a9595de9326ca9e08727bfb5a0b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "LegionLoader",
+      "size": 842970,
+      "first_seen": "2026-08-13 23:40:58",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "ab35b275e57f84b05a653a92303f751ceb8ca9065a0022bc2a8081b50445dd97",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "a310Logger",
+      "size": 1176269,
+      "first_seen": "2026-08-12 17:04:36",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "9dfbe92313bc0d309a0fb07cb6461d6c17f18b9b66842b101593373c1bf9fff7",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "LegionLoader",
+      "size": 1624642,
+      "first_seen": "2026-08-04 17:53:18",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "96da185331e1daaac8bf43071c290ebc03cae73e968930d25ec7b63df7b5f27d",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "Vidar",
+      "size": 2262179,
+      "first_seen": "2026-07-09 19:10:29",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e24a6177f71ee4d453a874dc2ab73168b7e432257183df54a146d9a8ea995c6b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "7z",
+      "family": "RCSBotnet",
+      "size": 8073379,
+      "first_seen": "2026-07-05 15:49:32",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "2f92778b5e428283b8dc0411624bf44003afc5895e7259f4460789d784903740",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "Draftor",
+      "size": 7704672,
+      "first_seen": "2026-12-04 15:19:24",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "64c2b6a5852a8508fc31ac2b189e8630f7601e830c37b3c8d4b33225cc24288b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "Draftor",
+      "size": 6225461,
+      "first_seen": "2026-12-04 15:19:01",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e3b3599d9efcaea3fd2c4835c31144b883b4858a9d17d8c1b3bd9a65e31181c5",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "MustangPanda",
+      "size": 350592,
+      "first_seen": "2026-11-11 23:53:16",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "e46130f4f592923bd8b66ef54bd4ae67fc211e174bcdd0269d8630cde79a8069",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "AkumaStealer",
+      "size": 193148,
+      "first_seen": "2026-10-28 10:48:13",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "3e10ec7a9b12014abd1d3424c59102f4328450c2af80458e06ec564d0b8429e8",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "AkumaStealer",
+      "size": 618930,
+      "first_seen": "2026-10-28 10:47:58",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "dfce3c4bf252e0900b076e3448b7708312d233eaf32767643829e1ea82e06334",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "PhantomStealer",
+      "size": 47602,
+      "first_seen": "2026-10-21 21:24:24",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "19bc44604a825ba3bfcdda3312e45e592e7320df386421e0e7d426e8dd039ee4",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "rar",
+      "family": "PhantomStealer",
+      "size": 4098844,
+      "first_seen": "2026-10-14 15:37:37",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "2152f7fb20b6adbb52539905cf0552a2638718431dec01df88debfc072ac4f99",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "gz",
+      "family": "CoinMiner",
+      "size": 2127963,
+      "first_seen": "2026-12-06 12:40:52",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "0a088b76324b3c2248fae06c21edb8c16806edeccabd1fbca7a2c441bab5a70e",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "gz",
+      "family": "CoinMiner",
+      "size": 3931575,
+      "first_seen": "2026-12-06 12:40:38",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "17d88098cb8fd3814c4b14c86608ed2cf173da1787e6cda7cbc6cf5cac53516b",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "gz",
+      "family": "CoinMiner",
+      "size": 3166320,
+      "first_seen": "2026-12-01 12:40:32",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "a44bcae9c0080226fc526ea997afbeadb567bdac26b8bf4b3c91f0c82750d6d7",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "gz",
+      "family": "Panchan",
+      "size": 3203072,
+      "first_seen": "2026-11-29 11:19:17",
+      "source": "MalwareBazaar"
+    },
+    {
+      "sha256": "d91701e62fc85c7bf75a29c5878a874f68af16207eae3dff8f3e771a6b7ac297",
+      "label": "malicious",
+      "category": "archive",
+      "file_type": "gz",
+      "family": "Tsunami",
+      "size": 35688,
+      "first_seen": "2026-06-21 17:13:47",
+      "source": "MalwareBazaar"
     }
   ],
   "clean_sources": [
@@ -2069,6 +3530,280 @@
       "name": "shizuku-13.6.0",
       "url": "https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk",
       "into": "android-apps"
+    },
+    {
+      "name": "fossify-contacts-1.6.0",
+      "url": "https://github.com/FossifyOrg/Contacts/releases/download/1.6.0/contacts-13-foss-release.apk",
+      "into": "android-apps",
+      "sha256": "6a89be96b5ec39f5e2b11bd61dc7031f4b88261b324ab13af5743fbc62f0cddb"
+    },
+    {
+      "name": "fossify-calendar-1.12.2",
+      "url": "https://github.com/FossifyOrg/Calendar/releases/download/1.12.2/calendar-25-foss-release.apk",
+      "into": "android-apps",
+      "sha256": "2825816d0a972bd85eb289e556221293fadecfd3179a4a2531bde6f89c6f0238"
+    },
+    {
+      "name": "fossify-file-manager-1.6.5",
+      "url": "https://github.com/FossifyOrg/File-Manager/releases/download/1.6.5/file-manager-17-foss-release.apk",
+      "into": "android-apps",
+      "sha256": "ba653eade09420992b7d0168febf2bf2b7c0b5392c0c1199a5c2a752d20dc9f4"
+    },
+    {
+      "name": "fossify-gallery-1.14.3-arm64",
+      "url": "https://github.com/FossifyOrg/Gallery/releases/download/1.14.3/gallery-52-foss-arm64-v8a-release.apk",
+      "into": "android-apps",
+      "sha256": "9fd3e3ba6843825728872cc9e7ca236450fb207c69fe7423b7aeb83dca42da67"
+    },
+    {
+      "name": "florisboard-0.5.2",
+      "url": "https://github.com/florisboard/florisboard/releases/download/v0.5.2/florisboard-0.5.2-stable.apk",
+      "into": "android-apps",
+      "sha256": "139624e579018e7fb28fc946cd7740096d964d4b97d88f65ffd37e1b23d20de0"
+    },
+    {
+      "name": "heliboard-4.2",
+      "url": "https://github.com/HeliBorg/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk",
+      "into": "android-apps",
+      "sha256": "69b2b2fb349934371b1ed2d3569541cc0bda987f8aaf5eb5f5b157961f76de86"
+    },
+    {
+      "name": "netguard-2.337",
+      "url": "https://github.com/M66B/NetGuard/releases/download/2.337/NetGuard-v2.337-release.apk",
+      "into": "android-apps",
+      "sha256": "150a0362f04408c2d3cc7fb38d7e126445019d523489c8d82df6fb456c4e6ad2"
+    },
+    {
+      "name": "rethink-0.5.8-arm64",
+      "url": "https://github.com/celzero/rethink-app/releases/download/v0.5.8/rethink-70-arm64-v8a.apk",
+      "into": "android-apps",
+      "sha256": "2eb2c79f3c3e87dcaf42f5c43d307fe3665c7e1c8a25c6f966212ee49fb53eeb"
+    },
+    {
+      "name": "appmanager-4.1.1",
+      "url": "https://github.com/MuntashirAkon/AppManager/releases/download/v4.1.1/AppManager_v4.1.1.apk",
+      "into": "android-apps",
+      "sha256": "2540d6d9352acd8b04d6210140630a380abb1bc46ad4745c89ad97603dee3c40"
+    },
+    {
+      "name": "sms-import-export-2.13.0",
+      "url": "https://github.com/tmo1/sms-ie/releases/download/v2.13.0/com.github.tmo1.sms_ie-v2.13.0-standard-release.apk",
+      "into": "android-apps",
+      "sha256": "b8c884db781b03c1dcdcf497ee5af7151a5ad27d041c519aa31db58058a5e6e6"
+    },
+    {
+      "name": "aegis-3.4.3",
+      "url": "https://github.com/beemdevelopment/Aegis/releases/download/v3.4.3/aegis-v3.4.3.apk",
+      "into": "android-apps",
+      "sha256": "fa091c91912c0d56ec3553394fac4158f9a9d178e93bcbb35419601d788cb528"
+    },
+    {
+      "name": "libretube-32.1",
+      "url": "https://github.com/libre-tube/LibreTube/releases/download/v32.1/app-release.apk",
+      "into": "android-apps",
+      "sha256": "437dbb55540ac573f864938fc3595f69fc13df5d568b237aded9935559fe1353"
+    },
+    {
+      "name": "trackercontrol-2026110101",
+      "url": "https://github.com/TrackerControl/tracker-control-android/releases/download/2026110101/TrackerControl-githubRelease-latest.apk",
+      "into": "android-apps",
+      "sha256": "e12262fb1a60c5658ea8c39ca71fa8969a94768e44e981a76b65312fe636a239"
+    },
+    {
+      "name": "arxiv-1706.03762v7",
+      "url": "https://arxiv.org/pdf/1706.03762v7",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697"
+    },
+    {
+      "name": "arxiv-1512.03385v1",
+      "url": "https://arxiv.org/pdf/1512.03385v1",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "1e0651b6810ecba34a3dbc5b5b0209226f889004607c1f203540a48d64e5a93a"
+    },
+    {
+      "name": "arxiv-2005.14165v4",
+      "url": "https://arxiv.org/pdf/2005.14165v4",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "97fd272f1fdfc18677462d0292f5fbf26ca86b4d1b485c2dba03269b643a0e83"
+    },
+    {
+      "name": "nist-sp-800-53r5",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "fc63bcd61715d0181dd8e85998b1e6201ae3515fc6626102101cab1841e11ec6"
+    },
+    {
+      "name": "nist-cswp-29-csf2",
+      "url": "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "3c31f46fee98cac0c4323453e5109291a213b4de7fef8c058af9bf67f717433c"
+    },
+    {
+      "name": "nist-sp-800-63b",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63b.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "ccfce7510a1267933f912d023306c6e7d485f21be63d271108b61aad6139127e"
+    },
+    {
+      "name": "nist-sp-800-61r2",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r2.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "b1c5ead0632dcfb979c59d8c462b094ad2465ddaf62d5c246289d6d9b4419df1"
+    },
+    {
+      "name": "irs-f1040-2023",
+      "url": "https://www.irs.gov/pub/irs-prior/f1040--2023.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "a410ce39e1f9b75ab3ddd8c314b9e7dce022ed6e3aebde5418a58b88f1e0213c"
+    },
+    {
+      "name": "irs-f1040sc-2023",
+      "url": "https://www.irs.gov/pub/irs-prior/f1040sc--2023.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "d475d0c135c0ebc599eadd1a228cbb124a60b0b6ca69a32ae0d355f5708755ff"
+    },
+    {
+      "name": "irs-fw4-2024",
+      "url": "https://www.irs.gov/pub/irs-prior/fw4--2024.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "e60e3af7512073bffbd7ef3c4f3a2fc9593d2aed2e420718d4ccf17659e2c3ed"
+    },
+    {
+      "name": "irs-fw9-2018",
+      "url": "https://www.irs.gov/pub/irs-prior/fw9--2018.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "78366390cd4e3db89e06009fce54df272bee0d3b34003f3a786c4835239bfdff"
+    },
+    {
+      "name": "irs-fw8ben-2021",
+      "url": "https://www.irs.gov/pub/irs-prior/fw8ben--2021.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "b821dc1172c91b348a65675529cc792782f11fc1ae8579df92d627113203f918"
+    },
+    {
+      "name": "irs-f4868-2023",
+      "url": "https://www.irs.gov/pub/irs-prior/f4868--2023.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "6cdb7bb2c840a679e4f5ff7b0f7869f633615b0b919f2a9b961d95c8a48e1d86"
+    },
+    {
+      "name": "irs-p17-2023",
+      "url": "https://www.irs.gov/pub/irs-prior/p17--2023.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "01b4e7a90a5c7031bb8ef66036a13af75117658f4c94b0157fc360fb33cf425e"
+    },
+    {
+      "name": "pdf32000-2008",
+      "url": "https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "9de0ca9e8570d6209e8bd48a355be8eb6ec376acfc3fc3ae97cd8730351417ff"
+    },
+    {
+      "name": "bitcoin-whitepaper",
+      "url": "https://bitcoin.org/bitcoin.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553"
+    },
+    {
+      "name": "archive-python-3.12.7-embed-amd64",
+      "url": "https://www.python.org/ftp/python/3.12.7/python-3.12.7-embed-amd64.zip",
+      "into": "archives",
+      "ext": "zip",
+      "sha256": "0d57bb6cb078b74d23dbfe91f77d6780d45bed328911609f1f7ee2ba1606bf44"
+    },
+    {
+      "name": "archive-MinGit-2.47.0-64-bit",
+      "url": "https://github.com/git-for-windows/git/releases/download/v2.47.0.windows.1/MinGit-2.47.0-64-bit.zip",
+      "into": "archives",
+      "ext": "zip",
+      "sha256": "6b175d4675bfa7014ba649e3c0976da2a281d89bd9a096f1f41437f9995497a8"
+    },
+    {
+      "name": "archive-putty-0.81-w64",
+      "url": "https://the.earth.li/~sgtatham/putty/0.81/w64/putty.zip",
+      "into": "archives",
+      "ext": "zip",
+      "sha256": "7778a9457f089852d4f531554952739f126000cbd61a504f65f168904f5c50f2"
+    },
+    {
+      "name": "archive-notepad++-8.7-portable-x64",
+      "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.portable.x64.zip",
+      "into": "archives",
+      "ext": "zip",
+      "sha256": "1955191d7fe07d2a1cb10ceb6f6c2c55b6c2fef07623dcef72efbd5417c334fa"
+    },
+    {
+      "name": "archive-python-3.12.7-source",
+      "url": "https://www.python.org/ftp/python/3.12.7/Python-3.12.7.tgz",
+      "into": "archives",
+      "ext": "tgz",
+      "sha256": "73ac8fe780227bf371add8373c3079f42a0dc62deff8d612cd15a618082ab623"
+    },
+    {
+      "name": "archive-gnu-hello-2.12.1",
+      "url": "https://ftp.gnu.org/gnu/hello/hello-2.12.1.tar.gz",
+      "into": "archives",
+      "ext": "tar.gz",
+      "sha256": "8d99142afd92576f30b0cd7cb42a8dc6809998bc5d607d88761f512e26c7db20"
+    },
+    {
+      "name": "archive-node-v20.18.0-win-x64",
+      "url": "https://nodejs.org/dist/v20.18.0/node-v20.18.0-win-x64.zip",
+      "into": "archives",
+      "ext": "zip",
+      "sha256": "f5cea43414cc33024bbe5867f208d1c9c915d6a38e92abeee07ed9e563662297"
+    },
+    {
+      "name": "rfc9110-http-semantics",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89"
+    },
+    {
+      "name": "ecma-262-15th-2024",
+      "url": "https://ecma-international.org/wp-content/uploads/ECMA-262_15th_edition_june_2024.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "c7558ec49d7b6ed7fdc2b375655cbfb1fb0e0f30f64a26c2f29811401fd19853"
+    },
+    {
+      "name": "irs-fw2-2023",
+      "url": "https://www.irs.gov/pub/irs-prior/fw2--2023.pdf",
+      "into": "pdf-documents",
+      "ext": "pdf",
+      "sha256": "c8cc09949241ef1c3e6154bdbf82d0a4eff6a56588a7f1836ce967240d326a83"
+    },
+    {
+      "name": "archive-7zip-26.06-extra",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z",
+      "into": "archives",
+      "ext": "7z",
+      "sha256": "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104"
+    },
+    {
+      "name": "archive-lzma-26.06-sdk",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/lzma2606.7z",
+      "into": "archives",
+      "ext": "7z",
+      "sha256": "1d9da340870b12712e9068be178a4436fbad785486b62aed6e2aa88ea1e3bb65"
     }
   ]
 }
