@@ -21,7 +21,9 @@ engines ran, the app's grade when there is one, the first 12 characters of the
 SHA-256, and a **View report** button. It never carries file contents, keys
 found in the file, or other evidence. Scanned URLs are shown defanged
 (`hxxps://evil[.]example[.]com/login`), so nobody clicks one from the
-channel by accident.
+channel by accident. The same goes for a domain name inside a file name, such
+as `micros0ft-login[.]com` or `invoice[.]zip`; ordinary names like
+`invoice.exe` are left as they are.
 
 A sample:
 

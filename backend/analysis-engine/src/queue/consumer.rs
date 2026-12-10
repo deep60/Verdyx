@@ -711,15 +711,14 @@ async fn follow_up_sandbox(
     ));
     let (is_malicious, confidence) = calculate_verdict(&result);
     // The verdict before this report, so chat alerts post only a change to
-    // malicious. Unknown counts as not malicious.
-    let was_malicious: Option<bool> =
-        sqlx::query_scalar("SELECT is_malicious FROM submissions WHERE id = $1")
+    // malicious.
+    let was_malicious = previous_verdict(
+        sqlx::query_scalar::<_, Option<bool>>("SELECT is_malicious FROM submissions WHERE id = $1")
             .bind(submission_id)
             .fetch_optional(&db_pool)
-            .await
-            .ok()
-            .flatten()
-            .flatten();
+            .await,
+        submission_id,
+    );
     if let Err(e) =
         store_analysis_results(&db_pool, submission_id, is_malicious, confidence, &result).await
     {
@@ -742,7 +741,7 @@ async fn follow_up_sandbox(
                 result.detections.len(),
                 sub.organization_id,
                 super::webhooks::audit_grade(&result.detections),
-                Some(was_malicious.unwrap_or(false)),
+                Some(was_malicious),
             ),
         )
         .await;
@@ -1343,5 +1342,44 @@ mod upload_tests {
     async fn without_a_sandbox_client_nothing_is_sent() {
         let out = sandbox_step(None, "ab", "a.exe", Ok(vec![1])).await;
         assert!(matches!(out, SandboxOutcome::Skipped(_)));
+    }
+}
+
+/// Whether a scan was already malicious before a new report. No row or no
+/// verdict yet means it wasn't. A failed lookup counts as malicious: that
+/// skips one chat alert rather than risk posting the same one twice.
+fn previous_verdict<E: std::fmt::Display>(
+    lookup: Result<Option<Option<bool>>, E>,
+    id: Uuid,
+) -> bool {
+    match lookup {
+        Ok(v) => v.flatten().unwrap_or(false),
+        Err(e) => {
+            warn!(
+                "previous verdict of {id} unknown ({e}); not posting a chat alert for this update"
+            );
+            true
+        }
+    }
+}
+
+#[cfg(test)]
+mod verdict_tests {
+    use super::previous_verdict;
+
+    #[test]
+    fn an_unknown_old_verdict_skips_the_alert() {
+        let id = uuid::Uuid::nil();
+        assert!(previous_verdict(Ok::<_, &str>(Some(Some(true))), id));
+        assert!(!previous_verdict(Ok::<_, &str>(Some(Some(false))), id));
+        // No row, or no verdict stored yet: nothing was malicious before.
+        assert!(!previous_verdict(Ok::<_, &str>(Some(None)), id));
+        assert!(!previous_verdict(Ok::<_, &str>(None), id));
+        // The lookup failed: treat it as already malicious, so a re-run of a
+        // malicious scan can't post the same alert twice.
+        assert!(previous_verdict(
+            Err::<Option<Option<bool>>, _>("pool timed out"),
+            id
+        ));
     }
 }

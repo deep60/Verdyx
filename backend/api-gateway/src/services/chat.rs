@@ -110,10 +110,46 @@ fn text<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn target(data: &Value) -> String {
-    defang(&cut(
+    defang_hosts(&defang(&cut(
         text(data, "target").unwrap_or("an upload"),
         MAX_TARGET,
-    ))
+    )))
+}
+
+/// File extensions that are not top-level domains. A name ending in one of
+/// these is a file; any other `name.letters` could be a domain that Slack and
+/// Teams would turn into a link (including .zip, .mov and .app).
+const FILE_EXTENSIONS: &[&str] = &[
+    "apk", "bat", "bin", "cmd", "cpl", "csv", "dat", "dll", "dmg", "doc", "docm", "docx", "elf",
+    "eml", "exe", "gif", "gz", "hta", "htm", "html", "img", "ipa", "iso", "jar", "jpeg", "jpg",
+    "js", "json", "lnk", "msg", "msi", "ocx", "odt", "pdf", "pif", "png", "ppt", "pptm", "pptx",
+    "rar", "rtf", "scr", "svg", "sys", "tar", "tmp", "txt", "vbs", "wsf", "xls", "xlsm", "xlsx",
+    "xml",
+];
+
+/// `name.tld`-shaped words with their dots bracketed, so a bare domain in a
+/// file name or URL-less target can't be clicked from the channel.
+fn defang_hosts(s: &str) -> String {
+    let host_like = |w: &str| {
+        let Some((_, last)) = w.rsplit_once('.') else {
+            return false;
+        };
+        w.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@'))
+            && (2..=24).contains(&last.len())
+            && last.chars().all(|c| c.is_ascii_alphabetic())
+            && !FILE_EXTENSIONS.contains(&last.to_ascii_lowercase().as_str())
+    };
+    s.split(' ')
+        .map(|w| {
+            if host_like(w) {
+                w.replace('.', "[.]")
+            } else {
+                w.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn count(v: Option<&Value>) -> u64 {
@@ -545,6 +581,39 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("high"), "{s}");
+    }
+
+    #[test]
+    fn domain_like_names_are_defanged() {
+        let title_of = |target: &str| {
+            title(&env(
+                "analysis.completed",
+                json!({"isMalicious": true, "target": target}),
+            ))
+        };
+        assert_eq!(
+            title_of("micros0ft-login.com"),
+            "Malicious: micros0ft-login[.]com"
+        );
+        assert_eq!(title_of("Invoice.ZIP"), "Malicious: Invoice[.]ZIP");
+        assert_eq!(
+            title_of("see evil.ru now.exe"),
+            "Malicious: see evil[.]ru now.exe"
+        );
+        assert_eq!(
+            title_of("billing@pay-portal.net"),
+            "Malicious: billing@pay-portal[.]net"
+        );
+        // Ordinary file names stay as they are.
+        for name in [
+            "invoice.exe",
+            "Q3 report.pdf",
+            "app-release.apk",
+            "payload.tar.gz",
+            "no_dots",
+        ] {
+            assert_eq!(title_of(name), format!("Malicious: {name}"));
+        }
     }
 
     #[test]
