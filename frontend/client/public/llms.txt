@@ -23,6 +23,7 @@
 
 ## Legal
 
+- [Trust and security](https://verdyx.dev/trust): where data is stored, how long it's kept, who else sees it, how the service is secured, and what isn't in place yet
 - [Privacy policy](https://verdyx.dev/privacy)
 - [Terms of service](https://verdyx.dev/terms)
 - [Service level agreement](https://verdyx.dev/sla)
