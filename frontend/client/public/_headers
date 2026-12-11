@@ -11,3 +11,6 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  # Pages Verdyx opens, or that open Verdyx, get no handle on this window.
+  # Sign-in uses full-page redirects, not pop-ups, so nothing relies on one.
+  Cross-Origin-Opener-Policy: same-origin
