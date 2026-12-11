@@ -39,7 +39,6 @@ describe("tally", () => {
 const PRODUCTION = [
   { id: "79617261-5f65", name: "YARA Engine", status: "online" },
   { id: "636c616d-6176", name: "ClamAV Scanner", status: "online" },
-  { id: "6d6c5f65-6e67", name: "Machine Learning Classifier", status: "advisory" },
   { id: "70655f6d-6f64", name: "Windows Program Model (EMBER2024)", status: "online" },
 ];
 
@@ -47,19 +46,18 @@ describe("findLiveEngine", () => {
   it("matches engines by name, not by id", () => {
     expect(findLiveEngine("clamav", PRODUCTION)?.name).toBe("ClamAV Scanner");
     expect(findLiveEngine("pe_model", PRODUCTION)?.name).toBe("Windows Program Model (EMBER2024)");
-    expect(findLiveEngine("ml", PRODUCTION)?.name).toBe("Machine Learning Classifier");
     expect(findLiveEngine("hash", PRODUCTION)).toBeUndefined();
   });
 });
 
 describe("withLiveEngines", () => {
-  it("matches production: ClamAV and EMBER2024 vote, the untrained classifier advises", () => {
+  it("matches production: ClamAV and EMBER2024 vote", () => {
     const s = withLiveEngines(SCENARIOS.file, PRODUCTION);
     const by = (id: string) => s.engines.find((e) => e.id === id)!;
     expect(by("clamav")).toMatchObject({ vote: "malicious" });
     expect(by("clamav").advisory).toBeFalsy();
     expect(by("pe_model").advisory).toBeFalsy();
-    expect(by("ml")).toMatchObject({ advisory: true, vote: "none" });
+    expect(s.engines.some((e) => e.advisory)).toBe(false);
   });
 
   it("shows an engine that is off right now as not voting", () => {
@@ -67,9 +65,9 @@ describe("withLiveEngines", () => {
     expect(s.engines.find((e) => e.id === "clamav")).toMatchObject({ advisory: true, vote: "none" });
   });
 
-  it("lets the classifier vote once it is trained", () => {
-    const s = withLiveEngines(SCENARIOS.file, [{ id: "x", name: "Machine Learning Classifier", status: "online" }]);
-    expect(s.engines.find((e) => e.id === "ml")).toMatchObject({ advisory: false, vote: "malicious" });
+  it("shows the EMBER2024 model as advisory when its model missed the quality gate", () => {
+    const s = withLiveEngines(SCENARIOS.file, [{ id: "x", name: "Windows Program Model (EMBER2024)", status: "advisory" }]);
+    expect(s.engines.find((e) => e.id === "pe_model")).toMatchObject({ advisory: true, vote: "none" });
   });
 
   it("leaves URL and email examples alone", () => {
@@ -88,17 +86,17 @@ describe("CasePreview", () => {
     );
   };
 
-  it("counts ClamAV and EMBER2024, and leaves only the untrained classifier out", () => {
+  it("counts every engine production runs, ClamAV and EMBER2024 included", () => {
     const html = render(PRODUCTION);
-    expect(html).toContain("7 of 8 · 5 malicious · 1 suspicious · 1 benign");
-    expect(html).toContain("ML advisory");
+    expect(html).toContain("7 of 7 · 5 malicious · 1 suspicious · 1 benign");
+    expect(html).not.toContain("advisory");
     expect(html).not.toContain("ClamAV off");
   });
 
   it("shows an engine as off when production says so", () => {
     const html = render([{ id: "x", name: "ClamAV Scanner", status: "unavailable" }]);
     expect(html).toContain("ClamAV off");
-    expect(html).toContain("6 of 8");
+    expect(html).toContain("6 of 7");
   });
 });
 

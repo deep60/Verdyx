@@ -85,7 +85,6 @@ struct EngineStatus {
     // Native engines, gated behind cargo features at build time.
     yara_engine: bool,
     clamav: bool,
-    ml_engine: bool,
 }
 
 impl EngineStatus {
@@ -99,7 +98,6 @@ impl EngineStatus {
             signature_matcher: true,
             yara_engine: cfg!(feature = "yara-engine"),
             clamav: cfg!(feature = "clamav"),
-            ml_engine: cfg!(feature = "ml-engine"),
         }
     }
 }

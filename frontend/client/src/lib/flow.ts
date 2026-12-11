@@ -63,14 +63,6 @@ export const SCENARIOS: Record<FlowMode, FlowScenario> = {
         work: 540,
         note: "Trained on EMBER2024 features, scores it 0.97",
       },
-      {
-        id: "ml",
-        name: "ML classifier",
-        vote: "none",
-        work: 380,
-        note: "Not trained yet, so shown but not counted",
-        advisory: true,
-      },
     ],
   },
   url: {
@@ -139,7 +131,6 @@ const LIVE_NAME: Record<string, RegExp> = {
   heuristic: /heuristic/i,
   clamav: /clamav/i,
   pe_model: /ember|windows program model/i,
-  ml: /machine learning|^ml\b/i,
 };
 
 /** The live engine an example engine stands for, if the API lists it. */
@@ -169,7 +160,7 @@ export function withLiveEngines(scenario: FlowScenario, live: ApiEngine[] | unde
           note: step.advisory ? step.note : `${step.note}, advisory only`,
         };
       }
-      // Voting. The untrained classifier only votes once it has been trained.
+      // Voting. An example step shown as advisory counts once production says it votes.
       if (step.advisory) return { ...step, advisory: false, vote: "malicious", note: "Predicts malicious (0.91)" };
       return step;
     }),

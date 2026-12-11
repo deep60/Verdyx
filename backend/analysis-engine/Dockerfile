@@ -2,10 +2,7 @@
 FROM rust:1.94-slim-trixie AS builder
 
 # Install build dependencies. Debian trixie ships YARA 4.5.x (libyara-dev) in
-# main, so no backports are needed. It also provides a GCC 14 toolchain, whose
-# newer libstdc++ is REQUIRED to statically link the prebuilt ONNX Runtime
-# pulled in by `ort` (ml-engine): those objects reference libstdc++ symbols
-# (__cxa_call_terminate, _M_replace_cold) that Debian bookworm's GCC 12 lacks.
+# main, so no backports are needed.
 RUN apt-get update && \
     apt-get install -y \
     pkg-config \
@@ -41,7 +38,7 @@ COPY proptest ./proptest
 # Build analysis-engine with locked BuildKit cache mounts to prevent OOM
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/app/target,sharing=locked \
-    cargo build --release --bin analysis-engine --bin verdyx-benchmark --features clamav,yara-engine,ml-engine && \
+    cargo build --release --bin analysis-engine --bin verdyx-benchmark --features clamav,yara-engine && \
     cp /app/target/release/analysis-engine /app/app-bin && \
     cp /app/target/release/verdyx-benchmark /app/benchmark-bin
 
@@ -82,11 +79,10 @@ COPY --from=builder /app/app-bin /usr/local/bin/app
 # Detection benchmark (benchmark/README.md). Not run by the service itself.
 COPY --from=builder /app/benchmark-bin /usr/local/bin/verdyx-benchmark
 
-# Ship the signature/YARA rules, ONNX ML models, and writable working dirs
+# Ship the signature/YARA rules and writable working dirs
 COPY analysis-engine/rules ./rules
 COPY --from=yara-forge /out ./rules/yara/yara-forge
-COPY analysis-engine/ml_models ./ml_models
-RUN mkdir -p ./rules/signatures ./rules/yara ./ml_models ./temp/verdyx-uploads ./models ./logs && \
+RUN mkdir -p ./rules/signatures ./rules/yara ./temp/verdyx-uploads ./models ./logs && \
     chown -R app:app /usr/local/bin/app /app
 
 USER app

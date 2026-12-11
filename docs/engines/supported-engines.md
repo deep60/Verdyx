@@ -56,15 +56,12 @@ Optional engines provide deeper detection capabilities but depend on system libr
   - If the daemon does not respond with `PONG` or the socket times out, the engine status reports `unavailable` (`"clamd daemon unreachable on host:port"`).
   - During file analysis, if ClamAV cannot be contacted, an explicit `Unavailable` detection is logged; it does **not** generate a fake "clean" verdict.
 
-### 2.3 Machine Learning ONNX Engine (`ml-engine`)
-- **Cargo Feature**: `--features ml-engine`
-- **System Dependencies**:
-  - ONNX Runtime (`ort = "=2.0.0-rc.13"`).
-  - Downloaded or pre-trained ONNX model files.
-- **Model Path**: Configurable via `ML_MODEL_PATH` (default: `./ml_models/model.onnx`).
+### 2.3 Windows Program Model (`pe_model`)
+- **No Cargo feature**: the model runs in the separate ML service (`ml/`), a LightGBM classifier trained on EMBER2024.
+- **Configuration**: `PE_MODEL_URL` points the engine at the service; unset means the engine is absent. `PE_MODEL_VOTE` (`auto`, `always`, `never`) decides whether it votes.
 - **Health Detection**:
-  - Probes existence and readability of the model artifact file.
-  - If the model file is absent, reports status `unavailable` (`"Model artifact missing at path"`).
+  - Reports `online` when the deployed model passed its quality gate, and `advisory` when it did not.
+  - Only Windows programs (`.exe`, `.dll`) are sent to it.
 
 ---
 
@@ -91,7 +88,7 @@ Returns a comprehensive capability report:
   "optionalEngines": [
     "yara_engine",
     "clamav",
-    "ml_engine"
+    "pe_model"
   ],
   "engines": [
     {

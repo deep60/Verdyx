@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn advisory_engine_is_listed_but_not_active() {
         let ml: AnalyzerStatus = serde_json::from_value(serde_json::json!({
-            "id": "ml_engine", "name": "Machine Learning Classifier", "engineType": "ml",
+            "id": "pe_model", "name": "Windows Program Model (EMBER2024)", "engineType": "ml",
             "status": "advisory", "details": "Advisory only"
         }))
         .unwrap();

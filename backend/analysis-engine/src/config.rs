@@ -535,12 +535,6 @@ impl Default for SandboxConfig {
 }
 
 /// Analyzers configuration
-///
-/// NOTE: the ML analyzer is **not** configured here. It owns its own settings
-/// in [`crate::analyzers::MlAnalyzerConfig`], read from `ENABLE_ML_ENGINE`,
-/// `ML_CLASSIFIER_MODEL`, `ML_ANOMALY_MODEL`, `ML_FEATURE_SIZE` and
-/// `ML_ANOMALY_THRESHOLD`. Duplicate `ENABLE_ML_ANALYZER` / `ML_MODEL_PATH`
-/// fields used to live here and were read by nothing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalyzersConfig {
     pub enable_static_analyzer: bool,

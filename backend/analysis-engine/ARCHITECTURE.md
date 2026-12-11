@@ -54,10 +54,9 @@ The system distinguishes between *Scanners* (artifact-type specific parsing) and
     -   Manages compilation and execution of YARA rules.
     -   Supports rule namespaces, tags, and metadata.
     -   *Current State*: Compilation logic is simulated/placeholder.
--   **`MlAnalyzer`** (`ml_analyzer.rs`):
-    -   **Runtime**: ONNX Runtime (`ort` crate).
-    -   **Models**: `ThreatClassifier` (multi-class) and `AnomalyDetector`.
-    -   **Features**: Extracts file properties, PE characteristics, and static features for inference.
+-   **`PeModelAnalyzer`** (`pe_model_analyzer.rs`):
+    -   Sends Windows programs to the Verdyx ML service (`ml/`), a LightGBM model trained on EMBER2024.
+    -   Votes only if the deployed model passed its quality gate; otherwise advisory.
 -   **`HeuristicEngine`** (`heuristic_engine.rs`):
     -   Regex-based behavioral heuristics.
     -   **Categories**: Malware, Exploit (ROP/Shellcode), Network (C2), Obfuscation (Base64/XOR), Ransomware, Cryptomining.
