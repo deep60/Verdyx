@@ -42,6 +42,8 @@ if [[ -n "${SUDO_USER:-}" ]]; then usermod -aG docker "$SUDO_USER"; fi
 
 echo "== Files in $dest"
 mkdir -p "$dest/ml-models/pe"
+# The URL collector runs as uid 10001 (the image's user) and writes here.
+install -d -o 10001 -g 10001 -m 0755 "$dest/url-data"
 install -m 0644 "$here/docker-compose.yml" "$dest/docker-compose.yml"
 if [[ ! -f "$dest/.env" ]]; then
   token="$(openssl rand -hex 32)"

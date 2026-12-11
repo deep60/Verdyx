@@ -127,9 +127,55 @@ cd /opt/verdyx && sudo docker compose -f docker-compose.gcp.yml up -d --force-re
 `https://api.verdyx.dev/api/v1/engines` should now list ClamAV as online and
 **Windows Program Model (EMBER2024)**.
 
+## 7. Collect pages for the URL model
+
+The `url-collector` container gathers the data the URL model trains on (see
+[`ml/README.md`](../../ml/README.md#stage-3-the-url-and-phishing-model)).
+It fetches new links from public phishing feeds every hour and about 500 benign
+pages a day. It has no ports, and it refuses to fetch private or internal
+addresses.
+
+The data goes to `/opt/verdyx-worker/url-data` as one gzip file per day. It's
+capped at 10 GB, with the oldest day deleted first. The boot volume has room
+for it.
+
+On a worker set up before the collector existed, copy the new compose file and
+create the data folder (the container runs as uid 10001):
+
+```bash
+scp -i ~/.ssh/verdyx-oracle deploy/worker/docker-compose.yml ubuntu@<WORKER_PUBLIC_IP>:/tmp/
+```
+
+```bash
+ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'sudo mv /tmp/docker-compose.yml /opt/verdyx-worker/ && sudo install -d -o 10001 -g 10001 /opt/verdyx-worker/url-data'
+```
+
+**Optional keys.** Add `ABUSE_CH_API_KEY=` and `GOOGLE_SAFE_BROWSING_API_KEY=`
+to `/opt/verdyx-worker/.env`, with the same values as on the main VM. With
+both set, each phishing link is looked up in URLhaus and Safe Browsing when
+it's collected. The training report can then say how many links the feeds
+missed, and how many of those the model catches. Without them, collection
+still works and that section of the report is empty.
+
+Start it:
+
+```bash
+ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'cd /opt/verdyx-worker && sudo docker compose up -d url-collector'
+```
+
+Check it after an hour:
+
+```bash
+ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'sudo docker logs --tail 20 verdyx-url-collector; ls -lh /opt/verdyx-worker/url-data'
+```
+
+The log shows how many new links each feed gave, and a file for today's date
+appears. After about 4 weeks there's enough data to train; `ml/README.md` has
+the steps.
+
 ## Updates
 
-Watchtower on the worker pulls new `ml-service` and ClamAV images. clamd also
+Watchtower on the worker pulls new `ml-service` (which the collector also runs) and ClamAV images. clamd also
 updates its own signatures several times a day. To install a newly trained
 model, replace the files in `/opt/verdyx-worker/ml-models/pe` and run
 `sudo docker restart verdyx-ml-service`.

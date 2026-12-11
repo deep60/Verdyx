@@ -109,6 +109,116 @@ Settings on the engine side, in `.env`:
 | `ML_SERVICE_TOKEN` | unset | Shared secret, sent as `X-Verdyx-ML-Token` |
 | `PE_MODEL_TIMEOUT_SECS` | 20 | Per-file timeout |
 
+## Stage 3: the URL and phishing model
+
+The goal is to catch new phishing links that the feeds miss. The model is
+LightGBM on two kinds of features, both built by `url_features.py`:
+
+- **The address:** its shape, sign-in words, a brand's name on a site that
+  isn't the brand's, cloud storage or free hosting, and redirects.
+- **The page the engine already fetched:** password forms and where they
+  send data, Telegram and Discord drop points, brand names in the title,
+  obfuscated scripts, and title and form-label words.
+
+When the page is down, the model scores the address alone. Feed results and
+domain age are not features, so it can't learn to copy the feeds.
+
+There is no good public dataset of dated phishing pages, so the worker
+collects one. Testing on the newest weeks needs about **4 weeks** of data
+before the first real training run.
+
+### 1. Collect (on the worker)
+
+The `url-collector` container runs from the same image as the ML service. It's
+in `deploy/worker/docker-compose.yml`, and
+[`deploy/worker/README.md`](../deploy/worker/README.md#7-collect-pages-for-the-url-model)
+explains how to start it. Every hour it:
+
+- **Fetches new phishing links** from the OpenPhish community feed and
+  Phishing.Database. Verdyx doesn't vote with either feed, so the test stays
+  honest.
+- **Fetches about 500 benign pages a day**, split evenly between two sources:
+  - real sign-in pages of the brands phishing copies, from
+    `verdyx_ml/data/login_pages.txt`;
+  - random sites from the Tranco top 100,000, with their home page and one
+    deeper page each.
+
+It writes daily shards to `/opt/verdyx-worker/url-data`, capped at 10 GB with
+the oldest deleted first.
+
+The fetch rules:
+
+- It refuses any address that isn't public.
+- It runs no JavaScript.
+- It reads at most 512 KB per page.
+
+A phishing link that now redirects to the real brand is kept without the page.
+
+With `ABUSE_CH_API_KEY` and `GOOGLE_SAFE_BROWSING_API_KEY` set on the worker,
+each phishing link is also looked up in URLhaus and Safe Browsing when it's
+collected. The report uses that to show how much the model catches of what
+the feeds missed.
+
+### 2. Copy the data to your Mac
+
+```bash
+rsync -a -e "ssh -i ~/.ssh/verdyx-oracle" ubuntu@<WORKER_PUBLIC_IP>:/opt/verdyx-worker/url-data/ ~/verdyx-url-data/
+```
+
+### 3. Optional: the Phishpedia bootstrap
+
+[Phishpedia](https://github.com/lindsey98/Phishpedia)'s datasets add about
+30,000 older phishing and 30,000 benign pages. They only ever train, never
+test. Download `phish_sample_30k` and `benign_sample_30k` from the project's
+dataset page and unpack both into one folder, such as `~/phishpedia`. Each site
+is a folder with `info.txt` (its URL) and `html.txt`.
+
+### 4. Train
+
+```bash
+python -m verdyx_ml.train_url --data-dir ~/verdyx-url-data --out-dir ./url-bundle --bootstrap ~/phishpedia
+```
+
+The data is split by time, oldest first:
+
+- the newest ~40% is the test set;
+- the ~30% before it sets the thresholds and the calibration;
+- the rest trains the model.
+
+No registered domain and no page appears on both sides of a split, so copies
+of one kit can't inflate the score. Real login pages are split by brand
+instead of by date.
+
+The bundle has the same four files as the PE model, and the command exits 2 if
+the gate fails. The gate, on the test weeks:
+
+- AUC ≥ 0.97;
+- detection ≥ 60% at the malicious threshold;
+- false positives ≤ 0.3% at the malicious threshold;
+- calibration error ≤ 0.05;
+- at least 5,000 benign test pages, so the false-positive rate means something.
+
+### 5. Read `report.md`
+
+Its sections, in order:
+
+- **Gate:** each check and its value.
+- **Test:** detection and false positives at both thresholds.
+- **Missed by feeds:** detection on test links that neither URLhaus nor Safe
+  Browsing listed. This is the number that answers "does it catch what feeds
+  miss".
+- **Real login pages:** false positives on real brands' sign-in pages the
+  model never trained on.
+- **Address only:** how it does when the page is down.
+- **Data:** the splits, their dates, and what was dropped and why.
+
+### 6. Retrain monthly
+
+Copy the newest data and train again. The newest weeks become the test set
+each time, so the report shows how the model holds up on phishing it has
+never seen. A model that fails the gate is still installed as advisory and
+doesn't vote.
+
 ## Develop
 
 ```bash
@@ -138,6 +248,6 @@ the features are identical to 0.7.1's, value for value.
 |---|---|---|
 | 1 | PE model: LightGBM on EMBER2024, time-split testing, calibration, SHAP, quality gate | **done** (needs your training run) |
 | 2 | Byte-level deep model (MalConv2) on SOREL-20M/BODMAS for packed and new malware | next; needs a GPU to train and more RAM than the 1 GB box to serve |
-| 3 | URL and phishing: character-level URL model, plus screenshot similarity to known login pages | planned |
+| 3 | URL and phishing: LightGBM on the address and the fetched page, trained on dated pages the worker collects | collecting (this PR); serving and the engine vote next |
 | — | Family labels: EMBER2024 already has a family per sample (it's in the report) | planned, after stage 2 |
 | — | Analyst feedback: settled disputes become training labels | planned |
