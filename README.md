@@ -189,7 +189,6 @@ For development setup, tests and production deployment, see [`docs/deployment/lo
 | Windows program model | LightGBM model trained on EMBER2024 | ✅ |
 | Office, PDF, Android and script analyzers | Format-specific deep inspection | ✅ |
 | URL checks and threat-intel feeds | Redirects, TLS, look-alikes, URLhaus, ThreatFox, Safe Browsing, VirusTotal | ✅ |
-| General ML classifier | Hand-set weights, not trained yet | Advisory only |
 
 The live status of every engine is at `GET /api/v1/engines`.
 

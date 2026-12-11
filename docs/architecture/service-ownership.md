@@ -9,7 +9,7 @@ Browser traffic enters the frontend BFF (`frontend/server/routes.ts`), which rew
 1. The dashboard posts `POST /api/submissions/file` (BFF → `POST /api/v1/submissions/file`). The gateway requires a Bearer JWT. Missing or invalid tokens return `401`.
 2. The gateway persists the submission row (`analysis_status = pending`) and pushes the submission id onto the Redis list `analysis_queue`. The HTTP response returns that row. It does not wait for scanners.
 3. The analysis-engine worker takes the id with `BRPOPLPUSH` onto `analysis_queue:processing`, so a crash does not drop accepted work. On startup, anything still on the processing list is moved back to `analysis_queue`.
-4. The worker loads the submission, sets `analysis_status` to `analyzing`, downloads the object from S3/MinIO, and runs the in-process analyzers. YARA, ClamAV, and the ONNX model run only when those Cargo features are compiled and their runtime dependencies are present. Otherwise those engines are skipped and the built-in hash, static, heuristic, and signature analyzers still run.
+4. The worker loads the submission, sets `analysis_status` to `analyzing`, downloads the object from S3/MinIO, and runs the in-process analyzers. YARA and ClamAV run only when those Cargo features are compiled and their runtime dependencies are present, and the Windows program model only when `PE_MODEL_URL` is set. Otherwise those engines are skipped and the built-in hash, static, heuristic, and signature analyzers still run.
 5. Results are written back to the same submission row (`is_malicious`, `confidence_score`, `analysis_status = completed`) and to `analysis_results`. A retry deletes that submission's previous `analysis_results` rows before inserting, so retries do not create a second result set or a second payout. This worker does not pay bounties.
 6. A Redis pub/sub event (`events:analysis_completed`) notifies websocket listeners. The client reads status with `GET /api/submissions` or `GET /api/submissions/:id`. `metadata.last_error` is the last worker diagnostic; an empty string means the last attempt succeeded.
 7. Consensus, bounty payouts, and reputation are separate later steps. They are not part of this queue. A scan completing does not by itself move ETH.
@@ -43,7 +43,7 @@ Failure on the worker: the id is acknowledged off the processing list, `analysis
 ### Analysis engine (`backend/analysis-engine`, port 8082)
 
 - Owns: running scanners and the analysis queue worker. Direct HTTP: `POST /analyze/file`, `/analyze/url`, `/analyze/hash`, `GET /analysis/:id`.
-- Dependencies: PostgreSQL, Redis, S3/MinIO. Optional: libyara, clamd, ONNX models. URL fetches are restricted to public HTTP(S) addresses; redirects are re-checked.
+- Dependencies: PostgreSQL, Redis, S3/MinIO. Optional: libyara, clamd, the ML service. URL fetches are restricted to public HTTP(S) addresses; redirects are re-checked.
 - Failure: scanner errors are recorded per engine and do not abort the other engines. Queue behavior is above. Health `/health` reports which native engines were compiled in.
 
 ### Submission service (port 8084)
@@ -93,7 +93,7 @@ Failure on the worker: the id is acknowledged off the processing list, `analysis
 | Redis | Gateway blacklist, user sessions, analysis queue, pub/sub | Queue pop errors back off 5 seconds. Login/logout still attempt the database. |
 | S3/MinIO | Analysis engine, avatar uploads | Scan fails, job retries, then dead-letters. Avatar upload returns 500 if storage is unset. |
 | Chain RPC | Gateway blockchain service, bounty manager, payment service | Chain calls fail closed. Scans do not depend on the chain. |
-| ClamAV / libyara / ONNX | Analysis engine, feature-gated | Reported unavailable. Other engines still run. |
+| ClamAV / libyara / ML service | Analysis engine, feature-gated or configured | Reported unavailable. Other engines still run. |
 
 ## API versioning and errors
 

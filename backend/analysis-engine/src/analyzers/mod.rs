@@ -50,8 +50,6 @@ pub mod static_analyzer;
 
 #[cfg(feature = "clamav")]
 pub mod clamav_analyzer;
-#[cfg(feature = "ml-engine")]
-pub mod ml_analyzer;
 #[cfg(feature = "yara-engine")]
 pub mod yara_engine;
 
@@ -66,9 +64,6 @@ pub use static_analyzer::{StaticAnalyzer, StaticAnalyzerConfig};
 
 #[cfg(feature = "clamav")]
 pub use clamav_analyzer::{ClamAvAnalyzer, ClamAvAnalyzerConfig};
-#[cfg(feature = "ml-engine")]
-#[allow(unused_imports)]
-pub use ml_analyzer::{MlAnalyzer, MlAnalyzerConfig};
 #[cfg(feature = "yara-engine")]
 #[allow(unused_imports)]
 pub use yara_engine::{YaraEngine, YaraEngineConfig, YaraEngineError, YaraMatch, YaraRule};
@@ -183,190 +178,6 @@ pub mod clamav_stub {
 #[cfg(not(feature = "clamav"))]
 pub use clamav_stub::*;
 
-#[cfg(not(feature = "ml-engine"))]
-pub mod ml_stub {
-    use crate::models::analysis_result::{
-        DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
-    };
-    use anyhow::Result;
-    use chrono::Utc;
-    use std::collections::HashMap;
-    use uuid::Uuid;
-
-    #[derive(Debug, Clone)]
-    pub struct MlAnalyzerConfig {
-        pub enabled: bool,
-        pub feature_size: usize,
-        pub counts_toward_verdict: bool,
-    }
-    impl Default for MlAnalyzerConfig {
-        fn default() -> Self {
-            Self {
-                enabled: true,
-                feature_size: 256,
-                counts_toward_verdict: false,
-            }
-        }
-    }
-
-    pub struct MlAnalyzer {
-        _config: MlAnalyzerConfig,
-    }
-    impl MlAnalyzer {
-        pub fn new(config: MlAnalyzerConfig) -> Self {
-            Self { _config: config }
-        }
-        pub fn is_available(&self) -> bool {
-            true
-        }
-        pub async fn analyze_file_data(
-            &self,
-            data: &[u8],
-            filename: &str,
-        ) -> Result<DetectionResult> {
-            let start = std::time::Instant::now();
-
-            // Compute 256-bin byte frequency histogram & Shannon entropy
-            let mut freq = [0u64; 256];
-            for &b in data {
-                freq[b as usize] += 1;
-            }
-            let len = data.len().max(1) as f64;
-            let mut entropy = 0.0_f64;
-            let mut printable_count = 0u64;
-            let mut null_count = 0u64;
-            let mut high_byte_count = 0u64;
-
-            for (byte_val, &count) in freq.iter().enumerate() {
-                if count > 0 {
-                    let p = count as f64 / len;
-                    entropy -= p * p.log2();
-                }
-                if (0x20..=0x7E).contains(&byte_val)
-                    || byte_val == 0x0A
-                    || byte_val == 0x0D
-                    || byte_val == 0x09
-                {
-                    printable_count += count;
-                }
-                if byte_val == 0 {
-                    null_count += count;
-                }
-                if byte_val >= 0x80 {
-                    high_byte_count += count;
-                }
-            }
-
-            let printable_ratio = printable_count as f64 / len;
-            let null_ratio = null_count as f64 / len;
-            let high_byte_ratio = high_byte_count as f64 / len;
-
-            let sample_text =
-                String::from_utf8_lossy(&data[..data.len().min(65536)]).to_lowercase();
-            let mut suspicious_indicators = Vec::new();
-            let mut risk_score = 0.0_f64;
-
-            if entropy > 7.4 && data.len() > 512 {
-                risk_score += 0.35;
-                suspicious_indicators.push("high_shannon_entropy_packed");
-            }
-            for kw in [
-                "eval(",
-                "fromcharcode",
-                "powershell",
-                "-enc",
-                "cmd.exe",
-                "virtualallocex",
-                "createremotethread",
-                "mimikatz",
-                "shellcode",
-                "xmrig",
-                "stratum+tcp",
-                "eicar-standard-antivirus-test-file",
-            ] {
-                if sample_text.contains(kw) {
-                    risk_score += 0.30;
-                    suspicious_indicators.push(kw);
-                }
-            }
-
-            let (verdict, confidence, severity) = if risk_score >= 0.60 {
-                (
-                    ThreatVerdict::Malicious,
-                    (0.85 + (risk_score * 0.12)).clamp(0.85, 0.99) as f32,
-                    SeverityLevel::High,
-                )
-            } else if risk_score >= 0.25 {
-                (
-                    ThreatVerdict::Suspicious,
-                    (0.72 + (risk_score * 0.20)).clamp(0.70, 0.90) as f32,
-                    SeverityLevel::Medium,
-                )
-            } else {
-                (
-                    ThreatVerdict::Benign,
-                    (0.94 - (risk_score * 0.15)).clamp(0.88, 0.97) as f32,
-                    SeverityLevel::Low,
-                )
-            };
-
-            let mut metadata = HashMap::new();
-            // Not a trained model: fixed entropy and keyword rules, used only
-            // in builds without the `ml-engine` feature.
-            metadata.insert(
-                "model".to_string(),
-                serde_json::json!("byte-profile-rules (not machine learning)"),
-            );
-            metadata.insert(
-                "shannon_entropy".to_string(),
-                serde_json::json!(format!("{:.3}", entropy)),
-            );
-            metadata.insert(
-                "printable_ascii_ratio".to_string(),
-                serde_json::json!(format!("{:.3}", printable_ratio)),
-            );
-            metadata.insert(
-                "null_byte_ratio".to_string(),
-                serde_json::json!(format!("{:.3}", null_ratio)),
-            );
-            metadata.insert(
-                "high_byte_ratio".to_string(),
-                serde_json::json!(format!("{:.3}", high_byte_ratio)),
-            );
-            metadata.insert(
-                "anomaly_score".to_string(),
-                serde_json::json!(format!("{:.3}", risk_score)),
-            );
-            metadata.insert("artifact".to_string(), serde_json::json!(filename));
-            metadata.insert(
-                "indicators".to_string(),
-                serde_json::json!(suspicious_indicators),
-            );
-
-            Ok(DetectionResult {
-                detection_id: Uuid::new_v4(),
-                engine_name: "Byte Profile Rules".to_string(),
-                engine_version: "fallback".to_string(),
-                engine_type: EngineType::Ml,
-                verdict,
-                confidence,
-                severity,
-                categories: if risk_score >= 0.25 {
-                    vec![ThreatCategory::Malware]
-                } else {
-                    vec![]
-                },
-                metadata,
-                detected_at: Utc::now(),
-                processing_time_ms: start.elapsed().as_millis().max(1) as u64,
-                error_message: None,
-            })
-        }
-    }
-}
-#[cfg(not(feature = "ml-engine"))]
-pub use ml_stub::*;
-
 use crate::models::analysis_result::{
     AnalysisResult, DetectionResult, EngineType, FileMetadata, SeverityLevel, ThreatCategory,
     ThreatVerdict, STRONG_SIGNAL_KEY,
@@ -381,7 +192,6 @@ pub struct AnalysisEngineConfig {
     pub static_analyzer: StaticAnalyzerConfig,
     pub yara_engine: YaraEngineConfig,
     pub clamav_analyzer: ClamAvAnalyzerConfig,
-    pub ml_analyzer: MlAnalyzerConfig,
     pub pe_model: PeModelConfig,
     pub signature_matcher: SignatureMatcherConfig,
     pub enable_parallel_analysis: bool,
@@ -396,7 +206,6 @@ impl Default for AnalysisEngineConfig {
             static_analyzer: StaticAnalyzerConfig::default(),
             yara_engine: YaraEngineConfig::default(),
             clamav_analyzer: ClamAvAnalyzerConfig::default(),
-            ml_analyzer: MlAnalyzerConfig::default(),
             pe_model: PeModelConfig::default(),
             signature_matcher: SignatureMatcherConfig::default(),
             enable_parallel_analysis: true,
@@ -500,7 +309,6 @@ pub struct AnalysisEngine {
     static_analyzer: StaticAnalyzer,
     yara_engine: YaraEngine,
     clamav_analyzer: ClamAvAnalyzer,
-    ml_analyzer: MlAnalyzer,
     pe_model: PeModelAnalyzer,
     heuristic_engine: HeuristicEngine,
     signature_matcher: SignatureMatcher,
@@ -526,7 +334,6 @@ impl AnalysisEngine {
             .map_err(|e| anyhow!("Failed to initialize YARA engine: {e}"))?;
 
         let clamav_analyzer = ClamAvAnalyzer::new(config.clamav_analyzer.clone());
-        let ml_analyzer = MlAnalyzer::new(config.ml_analyzer.clone());
         let pe_model = PeModelAnalyzer::new(config.pe_model.clone());
         let heuristic_engine = HeuristicEngine::new();
         let signature_matcher = SignatureMatcher::new(config.signature_matcher.clone())
@@ -539,7 +346,6 @@ impl AnalysisEngine {
             static_analyzer,
             yara_engine,
             clamav_analyzer,
-            ml_analyzer,
             pe_model,
             heuristic_engine,
             signature_matcher,
@@ -604,7 +410,6 @@ impl AnalysisEngine {
             let static_future = self.run_static_analysis(request);
             let yara_future = self.run_yara_analysis(request);
             let clamav_future = self.run_clamav_analysis(request);
-            let ml_future = self.run_ml_analysis(request);
             let pe_model_future = self.run_pe_model_analysis(request);
             let heuristic_future = self.run_heuristic_analysis(request);
             let signature_future = self.run_signature_analysis(request);
@@ -614,7 +419,6 @@ impl AnalysisEngine {
                 static_res,
                 yara_res,
                 clamav_res,
-                ml_res,
                 pe_model_res,
                 heuristic_res,
                 signature_res,
@@ -623,7 +427,6 @@ impl AnalysisEngine {
                 static_future,
                 yara_future,
                 clamav_future,
-                ml_future,
                 pe_model_future,
                 heuristic_future,
                 signature_future
@@ -692,25 +495,6 @@ impl AnalysisEngine {
                     analysis_errors.push(format!("ClamAV: {e}"));
                 }
             }
-            match ml_res {
-                // Switched off for this kind of target, so it took no part.
-                Err(_) if !opts.enable_ml_analysis => {}
-                Ok(det) => detections.push(det),
-                Err(e) => {
-                    warn!("ML analysis unavailable: {}", e);
-                    detections.push(Self::create_unavailable_detection(
-                        "ML Engine",
-                        if cfg!(feature = "ml-engine") {
-                            "ort"
-                        } else {
-                            "not compiled"
-                        },
-                        EngineType::Ml,
-                        e.to_string(),
-                    ));
-                    analysis_errors.push(format!("ML: {e}"));
-                }
-            }
             match heuristic_res {
                 // Switched off for this kind of target, so it took no part.
                 Err(_) if !opts.enable_heuristic_analysis => {}
@@ -763,21 +547,6 @@ impl AnalysisEngine {
                             "not compiled"
                         },
                         EngineType::Antivirus,
-                        e.to_string(),
-                    ));
-                }
-            }
-            match self.run_ml_analysis(request).await {
-                Ok(det) => detections.push(det),
-                Err(e) => {
-                    detections.push(Self::create_unavailable_detection(
-                        "ML Engine",
-                        if cfg!(feature = "ml-engine") {
-                            "ort"
-                        } else {
-                            "not compiled"
-                        },
-                        EngineType::Ml,
                         e.to_string(),
                     ));
                 }
@@ -968,17 +737,7 @@ impl AnalysisEngine {
         }
     }
 
-    async fn run_ml_analysis(&self, request: &FileAnalysisRequest) -> Result<DetectionResult> {
-        if request.analysis_options.enable_ml_analysis {
-            self.ml_analyzer
-                .analyze_file_data(&request.file_data, &request.filename)
-                .await
-        } else {
-            Err(anyhow!("ML analysis disabled"))
-        }
-    }
-
-    /// The EMBER2024-trained PE model. Shares the ML on/off switch.
+    /// The EMBER2024-trained PE model, switched by `enable_ml_analysis`.
     async fn run_pe_model_analysis(
         &self,
         request: &FileAnalysisRequest,
@@ -1643,50 +1402,7 @@ impl AnalysisEngine {
             error: clam_error,
         });
 
-        // 7. ML Engine (Optional)
-        let ml_compiled = cfg!(feature = "ml-engine");
-        let (ml_status, ml_version, ml_details, ml_error) = if ml_compiled {
-            if !self.config.ml_analyzer.enabled {
-                (
-                    "disabled",
-                    "ort",
-                    "ML analyzer disabled via configuration".to_string(),
-                    None,
-                )
-            } else if self.ml_analyzer.is_available() {
-                (
-                    // Advisory: running, but its prediction doesn't vote.
-                    if self.config.ml_analyzer.counts_toward_verdict {
-                        "online"
-                    } else {
-                        "advisory"
-                    },
-                    "ort 2.0.0-rc.13",
-                    if self.config.ml_analyzer.counts_toward_verdict {
-                        "ONNX threat classifier and anomaly detector models loaded".to_string()
-                    } else {
-                        "Advisory only: hand-set model weights, not trained on data; predictions are shown but do not vote".to_string()
-                    },
-                    None,
-                )
-            } else {
-                ("unavailable", "ort 2.0.0-rc.13", "ONNX model artifacts missing or empty".to_string(), Some("ONNX model files (threat_classifier.onnx, anomaly_detector.onnx) are empty or not found in ml_models/".to_string()))
-            }
-        } else {
-            ("unavailable", "not compiled", "Native ML feature disabled".to_string(), Some("ML engine not compiled (enable cargo feature 'ml-engine', requires ONNX Runtime)".to_string()))
-        };
-        engines.push(EngineStatusItem {
-            id: "ml_engine".to_string(),
-            name: "Machine Learning Classifier".to_string(),
-            engine_type: "ml".to_string(),
-            is_optional: true,
-            status: ml_status.to_string(),
-            version: ml_version.to_string(),
-            details: ml_details,
-            error: ml_error,
-        });
-
-        // 8. PE model (Optional; off until PE_MODEL_URL points at the ML service)
+        // 7. PE model (Optional; off until PE_MODEL_URL points at the ML service)
         let (pe_status, pe_version, pe_details, pe_error) = self.pe_model.status().await;
         engines.push(EngineStatusItem {
             id: "pe_model".to_string(),
@@ -1720,7 +1436,6 @@ impl AnalysisEngine {
             optional_engines: vec![
                 "yara_engine".to_string(),
                 "clamav".to_string(),
-                "ml_engine".to_string(),
                 "pe_model".to_string(),
             ],
         }

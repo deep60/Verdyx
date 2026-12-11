@@ -23,14 +23,6 @@ const ROWS: Row[] = [
   { id: "heuristic", engine: "Heuristic Engine", vote: "malicious", confidence: 0.84 },
   { id: "static", engine: "Static Analyzer", vote: "suspicious", confidence: 0.78 },
   { id: "signature", engine: "Signature Matcher", vote: "benign", confidence: 0.88 },
-  {
-    id: "ml",
-    engine: "ML Classifier",
-    vote: "advisory",
-    prediction: "malicious",
-    confidence: 0.71,
-    note: "not trained yet",
-  },
 ];
 
 /** Show an engine the way production runs it right now. */

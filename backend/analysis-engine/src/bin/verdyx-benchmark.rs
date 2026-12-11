@@ -30,8 +30,6 @@ use sha2::{Digest, Sha256};
 
 /// Files above this size are skipped, matching the upload limit.
 const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
-/// Name used for the ML engine's prediction while it's advisory-only.
-const ML_ADVISORY: &str = "ML Engine (advisory)";
 /// Row in the timing table for a file's whole analysis.
 const WHOLE_FILE: &str = "Whole file";
 
@@ -388,12 +386,7 @@ async fn run_sample(engine: &mut AnalysisEngine, sample: &Sample) -> Result<Opti
         })
         .await?;
 
-    let mut votes: Vec<Vote> = result.detections.iter().map(vote_from).collect();
-    // While the ML engine is advisory its own detection carries no verdict;
-    // score the prediction it would have made as a separate row.
-    if let Some(advisory) = result.detections.iter().find_map(advisory_ml_vote) {
-        votes.push(advisory);
-    }
+    let votes: Vec<Vote> = result.detections.iter().map(vote_from).collect();
 
     Ok(Some(SampleResult {
         label: sample.label,
@@ -451,31 +444,6 @@ fn vote_from(d: &DetectionResult) -> Vote {
         yara_rules,
         ms: d.processing_time_ms,
     }
-}
-
-fn advisory_ml_vote(d: &DetectionResult) -> Option<Vote> {
-    let verdict = d.metadata.get("advisory_verdict")?.as_str()?;
-    let verdict = match verdict.to_ascii_lowercase().as_str() {
-        "malicious" => ThreatVerdict::Malicious,
-        "suspicious" => ThreatVerdict::Suspicious,
-        "benign" => ThreatVerdict::Benign,
-        _ => ThreatVerdict::Unknown,
-    };
-    let confidence = d
-        .metadata
-        .get("advisory_confidence")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0) as f32;
-    Some(Vote {
-        engine: ML_ADVISORY.to_string(),
-        verdict: format!("{verdict:?}"),
-        outcome: outcome_of(&verdict, false),
-        confidence,
-        score: Some(confidence as f64),
-        reasons: Vec::new(),
-        yara_rules: Vec::new(),
-        ms: 0,
-    })
 }
 
 fn outcome_of(verdict: &ThreatVerdict, errored: bool) -> Outcome {
@@ -620,7 +588,7 @@ impl Report {
                     let by: Vec<String> = r
                         .votes
                         .iter()
-                        .filter(|v| v.outcome == Outcome::Flagged && v.engine != ML_ADVISORY)
+                        .filter(|v| v.outcome == Outcome::Flagged)
                         .map(|v| v.engine.clone())
                         .collect();
                     consensus_fps.push((r.file.clone(), by));

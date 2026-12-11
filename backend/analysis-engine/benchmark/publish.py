@@ -23,9 +23,8 @@ REPO = HERE.parents[2]
 DEFAULT_OUT = REPO / "frontend" / "client" / "src" / "data" / "benchmark.json"
 
 CONSENSUS = "Consensus"
-# The generic ML engine runs placeholder models that were never trained (see
-# analyzers/ml_analyzer.rs). It doesn't vote, and its prediction would read as
-# a real engine's score, so neither of its rows is published.
+# The old generic ML engine ran hand-set models that were never trained, and
+# has been removed. Older reports still carry its rows; they're never published.
 HIDDEN = {"ML Engine", "ML Engine (advisory)"}
 # Engines that run in production and should be named when a run lacks them.
 EXPECTED = ["ClamAV", "Verdyx PE Model"]

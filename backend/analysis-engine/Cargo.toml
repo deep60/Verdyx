@@ -17,9 +17,8 @@ default = []
 # Enable native analysis engines (require system libraries)
 yara-engine = ["dep:yara"]          # Requires libyara installed
 clamav = ["dep:clamav-client"]      # Requires clamd running
-ml-engine = ["dep:ort", "dep:ndarray"]  # Requires ONNX Runtime
 # Convenience: enable all native engines
-native-engines = ["yara-engine", "clamav", "ml-engine"]
+native-engines = ["yara-engine", "clamav"]
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
@@ -60,8 +59,6 @@ sha3 = "0.10"
 # Pinned exactly: a caret range spans pre-releases, so "2.0.0-rc.10" silently
 # resolved to rc.13, whose Session::builder API changed and broke the build.
 # Bump this deliberately, not by resolution drift.
-ort = { version = "=2.0.0-rc.13", optional = true }
-ndarray = { version = "0.17.2", optional = true }
 futures = "0.3"
 tempfile = "3"
 url = "2"

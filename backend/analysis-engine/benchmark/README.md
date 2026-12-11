@@ -110,9 +110,6 @@ Tests: `python3 -m unittest backend/analysis-engine/benchmark/test_publish.py`.
   MalwareBazaar, so a MalwareBazaar lookup would find every sample and make the
   score meaningless. The report measures what the engines see in the file
   itself. Use `--with-feeds` to include them anyway.
-- The ML engine is advisory-only, so it never votes. Its prediction is scored
-  separately as **ML Engine (advisory)**, which shows whether it has earned a
-  vote.
 - The **what it reacts to** tables list each engine's indicators by how often
   they fire on clean files versus malware. That is the data for tuning
   thresholds: drop or down-weight indicators that are common on both.
@@ -149,7 +146,7 @@ files only (the malicious entries are skipped when absent):
 
 ```bash
 cd backend/analysis-engine
-cargo run --release --bin verdyx-benchmark --features yara-engine,ml-engine -- \
+cargo run --release --bin verdyx-benchmark --features yara-engine -- \
   --manifest benchmark/manifest.json --samples /path/to/samples \
   --clean-dir /usr/bin --rules /path/to/rules --out /tmp/bench
 ```

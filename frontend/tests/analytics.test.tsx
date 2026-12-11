@@ -88,7 +88,7 @@ describe("analytics", () => {
       ["/api/engines"],
       [
         { id: "1", name: "YARA Engine", status: "online" },
-        { id: "2", name: "Machine Learning Classifier", status: "advisory" },
+        { id: "2", name: "Windows Program Model (EMBER2024)", status: "advisory" },
       ],
     );
     const html = renderToStaticMarkup(

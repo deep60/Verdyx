@@ -25,7 +25,7 @@ $$\text{Weight}(i) = \text{base\_weight}_i \times \text{reputation\_factor}_i$$
 | **YARA / Signature Matcher** | $1.0$ | Exact pattern or cryptographic hash match with minimal false positive variance. |
 | **Heuristic Engine** | $0.8$ | Behavioral regex indicators with potential environmental overlap. |
 | **ClamAV Antivirus** | $0.9$ | Multi-vendor signature catalog. |
-| **Machine Learning (ONNX)** | $0.75$ | Statistical model classification requiring threshold gating. |
+| **Machine Learning (Windows program model)** | $0.75$ | Trained model with calibrated scores; votes only after passing its quality gate. |
 | **Static Binary Analyzer** | $0.7$ | Structural inspection of sections, imports, and entropy. |
 
 ### 2.2 Aggregation Formula
