@@ -1475,6 +1475,22 @@ fn assess(r: &ApkReport, caps: &Capabilities, f: &HashMap<&'static str, bool>) -
         };
     }
 
+    // Rooting droppers: use root, load code that isn't in the app and install
+    // apps. Suspicious, not Malicious: apps that only check for root (banking
+    // apps using root-detection libraries) carry the same su paths.
+    if on("root") && on("dynamic_code") && on("install") {
+        return Assessment {
+            verdict: ThreatVerdict::Suspicious,
+            severity: SeverityLevel::Medium,
+            confidence: 0.65,
+            strong: false,
+            reasons: vec![
+                "rooting-dropper pattern: uses root, loads code that isn't part of the app and installs other apps"
+                    .to_string(),
+            ],
+        };
+    }
+
     if caps.score >= 5.0 {
         let top: Vec<&str> = caps.found.iter().map(|i| i.description).take(4).collect();
         return Assessment {
@@ -2474,6 +2490,25 @@ pub(crate) mod tests {
             det.metadata["embeddedPayloads"].as_array().unwrap().len(),
             1
         );
+    }
+
+    #[test]
+    fn rooting_dropper_is_suspicious() {
+        let m = axml(
+            &manifest(&["android.permission.REQUEST_INSTALL_PACKAGES"], launcher()),
+            false,
+        );
+        let det = analyze(&apk(
+            &m,
+            b"Ldalvik/system/DexClassLoader;\0/system/xbin/su\0",
+            &[SIGNED],
+        ))
+        .unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Suspicious, "{:?}", det.metadata);
+
+        // Root and installing alone (an app store with root installs) isn't.
+        let det = analyze(&apk(&m, b"/system/xbin/su\0", &[SIGNED])).unwrap();
+        assert_eq!(det.verdict, ThreatVerdict::Benign, "{:?}", det.metadata);
     }
 
     #[test]
