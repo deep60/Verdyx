@@ -416,6 +416,15 @@ impl HeuristicEngine {
             ANY_SCRIPT,
         );
 
+        add(
+            "SCRIPT_303",
+            "Script disguised as a text or data file",
+            "Runs a script interpreter on a file named like text, a log or an image, so the real script isn't recognised",
+            r#"(?i)\b(luajit|luau|lua\d*|pythonw?[\d.]*|node|wscript|cscript|autoit3(_x64)?|autohotkey\w*)(\.exe)?["']?\s+["']?[^\s"'&|<>]+\.(txt|log|dat|tmp|ini|cfg|jpg|jpeg|png|gif|bmp)\b"#,
+            HeuristicSeverity::Medium,
+            &["bat", "cmd", "lnk"],
+        );
+
         // ── Shortcuts ──────────────────────────────────────────────────
         add(
             "SCRIPT_401",
@@ -997,6 +1006,30 @@ mod tests {
         assert!(ids("schtasks /create /sc minute /tn x /tr a.exe", "a.cmd")
             .await
             .contains(&"SCRIPT_302".to_string()));
+        for launcher in [
+            "start luajit.exe cdef.txt",
+            "@echo off\r\n\"luau.exe\" asm.txt",
+        ] {
+            assert!(
+                ids(launcher, "Launcher.cmd")
+                    .await
+                    .contains(&"SCRIPT_303".to_string()),
+                "{launcher}"
+            );
+        }
+        // Running a real script, or opening a text file in an editor, is ordinary.
+        for fine in [
+            "python.exe setup.py install",
+            "notepad.exe readme.txt",
+            "node build.js",
+        ] {
+            assert!(
+                !ids(fine, "build.bat")
+                    .await
+                    .contains(&"SCRIPT_303".to_string()),
+                "{fine}"
+            );
+        }
     }
 
     #[tokio::test]
