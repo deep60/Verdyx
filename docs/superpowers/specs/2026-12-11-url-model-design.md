@@ -1,6 +1,6 @@
 # URL and phishing model: design
 
-Status: draft for approval. Date: 2026-12-11.
+Status: approved. Date: 2026-12-11.
 
 ## Why
 
@@ -90,7 +90,7 @@ One function, `extract(url, final_url, html) -> UrlFeatures`, returns a fixed-le
 
 ### 2. Data
 
-**a. Bootstrap (training only, never testing).** The Phishpedia and PhishIntention datasets: about 30,000 phishing and 30,000 benign pages, each with URL and HTML. They're a few years old, so they only seed training; all testing uses collected data. Their research licence needs your OK (see Open questions).
+**a. Bootstrap (training only, never testing).** The Phishpedia and PhishIntention datasets: about 30,000 phishing and 30,000 benign pages, each with URL and HTML. They're a few years old, so they only seed training; all testing uses collected data. Approved for use (see Decisions).
 
 **b. Collector: `ml/verdyx_ml/collect_urls.py`**, run on the worker as its own small container on a schedule.
 
@@ -182,8 +182,8 @@ The engine appears through the live engine list automatically. Its reasons show 
 - How the collector is scheduled: a loop with a sleep, or cron inside the container.
 - The test fixtures: small synthetic phishing and benign HTML pages. **No real phishing kits go in the repo.**
 
-## Open questions for you
+## Decisions (2026-12-11)
 
-1. **Data licences.** Phishpedia/PhishIntention is a research dataset, and the OpenPhish community feed may limit commercial use. Can Verdyx use them? If not, the collector uses only openly licensed feeds (Phishing.Database, PhishStats), and training waits for about 4 to 6 weeks of collected data.
-2. **Collector on the worker.** It will fetch live phishing pages from the worker's IP and use up to 10 GB of disk.
-3. **Keys on the worker.** The "missed by feeds" number needs the abuse.ch and Safe Browsing keys in the worker's `.env`. You'd add them yourself.
+1. **Data licences: yes.** Phishpedia/PhishIntention seed training, and the OpenPhish community feed is a collector source alongside Phishing.Database and PhishStats.
+2. **Collector on the worker: yes.** It fetches live phishing pages from the worker and uses up to 10 GB of disk.
+3. **Keys on the worker: yes.** You add the abuse.ch and Safe Browsing keys to the worker's `.env`, so the report can measure "missed by feeds".
