@@ -29,6 +29,8 @@ from typing import Any
 import numpy as np
 from sklearn.utils import murmurhash3_32
 
+from .featureset import FeatureInfo, FeatureSet
+
 FEATURE_DIM = 2568
 FEATURE_VERSION = "ember-v3"
 
@@ -151,13 +153,7 @@ def vectorize_raw(raw: dict) -> np.ndarray:
 # ── Feature names ─────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
-class FeatureInfo:
-    index: int
-    group: str
-    name: str
-    # For hashing-trick buckets: (kind, bucket, n_buckets). None otherwise.
-    hashed: tuple[str, int, int] | None = None
+# FeatureInfo lives in featureset.py; it is re-exported here for old imports.
 
 
 def _strings_regex_names() -> list[str]:
@@ -332,3 +328,55 @@ def bucket_tokens(raw: dict, info: FeatureInfo, limit: int = 5) -> list[str]:
     seen: set[str] = set()
     uniq = [t for t in hits if not (t in seen or seen.add(t))]
     return uniq[:limit]
+
+
+# ── Reasons in words ─────────────────────────────────────────────────────────
+
+PE_GROUP_LABELS = {
+    "general": "file size and entropy",
+    "histogram": "byte distribution",
+    "byteentropy": "byte entropy profile",
+    "strings": "embedded strings",
+    "header": "PE header",
+    "section": "sections",
+    "imports": "imported functions",
+    "exports": "exported functions",
+    "datadirectories": "data directories",
+    "richheader": "Rich header (build toolchain)",
+    "authenticode": "code signature",
+    "pefilewarnings": "malformed-structure warnings",
+}
+
+
+def _value_text(info: FeatureInfo, value: float) -> str:
+    if info.hashed is not None:
+        return ""
+    if "entropy" in info.name and "local entropy" not in info.name:
+        return f"{value:.2f} bits"
+    if info.name.startswith(("share of", "max section size", "min section size")) or "ratio" in info.name:
+        return f"{value:.3f}"
+    if float(value).is_integer():
+        return f"{int(value)}"
+    return f"{value:.3g}"
+
+
+def describe_feature(info: FeatureInfo, value: float, raw: dict) -> str:
+    if info.hashed is not None:
+        tokens = bucket_tokens(raw, info)
+        if tokens:
+            kind = info.name.rsplit(" bucket ", 1)[0]
+            return f"{kind}: {', '.join(tokens)}"
+        # No name from this file hashes here: the bucket being empty is the signal.
+        return f"{info.name} (absent in this file)"
+    v = _value_text(info, value)
+    return f"{info.name} = {v}" if v else info.name
+
+
+PE_FEATURES = FeatureSet(
+    name="pe",
+    version=FEATURE_VERSION,
+    dim=FEATURE_DIM,
+    infos=feature_infos,
+    describe=describe_feature,
+    group_labels=PE_GROUP_LABELS,
+)
