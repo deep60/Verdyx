@@ -22,3 +22,8 @@ scikit-learn==1.9.1
 lightgbm==4.7.0
 numpy==2.4.6
 scipy==1.17.1
+
+# The URL model's registered-domain split. Used with its bundled public-suffix
+# snapshot only (suffix_list_urls=()), so it never fetches the list and a
+# domain splits the same way in training and in serving.
+tldextract==5.4.0
