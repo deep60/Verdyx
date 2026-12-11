@@ -183,6 +183,7 @@ use crate::models::analysis_result::{
     ThreatVerdict, STRONG_SIGNAL_KEY,
 };
 use crate::scanners::email_scanner::{AuthResult, EmailScanner, EmailScannerConfig};
+use crate::scanners::url_model::{UrlModelClient, UrlModelConfig};
 use crate::scanners::Scanner;
 
 /// Configuration for the combined analysis engine
@@ -193,6 +194,7 @@ pub struct AnalysisEngineConfig {
     pub yara_engine: YaraEngineConfig,
     pub clamav_analyzer: ClamAvAnalyzerConfig,
     pub pe_model: PeModelConfig,
+    pub url_model: UrlModelConfig,
     pub signature_matcher: SignatureMatcherConfig,
     pub enable_parallel_analysis: bool,
     pub analysis_timeout_seconds: u64,
@@ -207,6 +209,7 @@ impl Default for AnalysisEngineConfig {
             yara_engine: YaraEngineConfig::default(),
             clamav_analyzer: ClamAvAnalyzerConfig::default(),
             pe_model: PeModelConfig::default(),
+            url_model: UrlModelConfig::default(),
             signature_matcher: SignatureMatcherConfig::default(),
             enable_parallel_analysis: true,
             analysis_timeout_seconds: 120,
@@ -310,6 +313,8 @@ pub struct AnalysisEngine {
     yara_engine: YaraEngine,
     clamav_analyzer: ClamAvAnalyzer,
     pe_model: PeModelAnalyzer,
+    /// Only for the status page; the URL scanner holds its own client.
+    url_model: UrlModelClient,
     heuristic_engine: HeuristicEngine,
     signature_matcher: SignatureMatcher,
     /// When the current analysis must be done by, so unpacking an archive
@@ -335,6 +340,7 @@ impl AnalysisEngine {
 
         let clamav_analyzer = ClamAvAnalyzer::new(config.clamav_analyzer.clone());
         let pe_model = PeModelAnalyzer::new(config.pe_model.clone());
+        let url_model = UrlModelClient::new(config.url_model.clone());
         let heuristic_engine = HeuristicEngine::new();
         let signature_matcher = SignatureMatcher::new(config.signature_matcher.clone())
             .await
@@ -347,6 +353,7 @@ impl AnalysisEngine {
             yara_engine,
             clamav_analyzer,
             pe_model,
+            url_model,
             heuristic_engine,
             signature_matcher,
             deadline: None,
@@ -1415,6 +1422,19 @@ impl AnalysisEngine {
             error: pe_error,
         });
 
+        // 8. URL model (Optional; off until URL_MODEL_URL points at the ML service)
+        let (url_status, url_version, url_details, url_error) = self.url_model.status().await;
+        engines.push(EngineStatusItem {
+            id: "url_model".to_string(),
+            name: crate::scanners::url_model::ENGINE_NAME.to_string(),
+            engine_type: "ml".to_string(),
+            is_optional: true,
+            status: url_status,
+            version: url_version,
+            details: url_details,
+            error: url_error,
+        });
+
         let total_engines = engines.len();
         let active_engines = engines.iter().filter(|e| e.status == "online").count();
         let unavailable_engines = engines.iter().filter(|e| e.status == "unavailable").count();
@@ -1437,6 +1457,7 @@ impl AnalysisEngine {
                 "yara_engine".to_string(),
                 "clamav".to_string(),
                 "pe_model".to_string(),
+                "url_model".to_string(),
             ],
         }
     }

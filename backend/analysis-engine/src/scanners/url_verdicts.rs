@@ -218,6 +218,12 @@ pub fn url_detections(scan: &UrlScanResult, host_is_trusted: bool) -> Vec<Detect
         }
     }
     out.push(url_checks_detection(scan));
+    if let Some(outcome) = &scan.url_model {
+        out.push(super::url_model::url_model_detection(
+            outcome,
+            host_is_trusted,
+        ));
+    }
     out
 }
 
@@ -909,5 +915,51 @@ mod tests {
         let d = safe_browsing_detection(&SafeBrowsing::NotListed, 1);
         assert_eq!(d.verdict, ThreatVerdict::Unknown);
         assert!(d.non_vote().is_some());
+    }
+
+    async fn blocked_scan() -> UrlScanResult {
+        use crate::scanners::url_scanner::{UrlScanner, UrlScannerConfig};
+        use crate::scanners::Scanner;
+        // A private address: nothing is fetched or looked up.
+        let scanner = UrlScanner::new(UrlScannerConfig::default()).unwrap();
+        scanner.scan(b"http://10.0.0.1/login", None).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn scan_results_stored_before_the_url_model_still_load() {
+        let mut stored = serde_json::to_value(blocked_scan().await).unwrap();
+        stored.as_object_mut().unwrap().remove("url_model");
+        let old: UrlScanResult = serde_json::from_value(stored).unwrap();
+        assert!(old.url_model.is_none());
+        assert!(url_detections(&old, false)
+            .iter()
+            .all(|d| d.engine_name != super::super::url_model::ENGINE_NAME));
+    }
+
+    #[tokio::test]
+    async fn a_stored_url_model_outcome_becomes_its_detection() {
+        use super::super::url_model::{UrlModelOutcome, ENGINE_NAME};
+        let mut scan = blocked_scan().await;
+        scan.url_model = Some(UrlModelOutcome::Scored {
+            verdict: "malicious".into(),
+            probability: 0.91,
+            page_used: true,
+            model_version: "url-1".into(),
+            quality_gate_passed: true,
+            votes: true,
+            explanation: json!({"summary": "Main reasons: password fields = 1"}),
+            elapsed_ms: 4,
+        });
+        let round_trip: UrlScanResult =
+            serde_json::from_value(serde_json::to_value(&scan).unwrap()).unwrap();
+        let dets = url_detections(&round_trip, false);
+        let d = dets.iter().find(|d| d.engine_name == ENGINE_NAME).unwrap();
+        assert_eq!(d.verdict, ThreatVerdict::Malicious);
+        let trusted = url_detections(&round_trip, true);
+        let d = trusted
+            .iter()
+            .find(|d| d.engine_name == ENGINE_NAME)
+            .unwrap();
+        assert_eq!(d.verdict, ThreatVerdict::Unknown);
     }
 }
