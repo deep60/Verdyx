@@ -1295,7 +1295,7 @@ fn collect_links(p: &Parsed, report: &mut PdfReport) {
         if let Some(v) = value_of(t, "URI") {
             if let Some(u) = resolve_text(v, &p.objects) {
                 let u = u.trim().to_string();
-                if !u.is_empty() {
+                if looks_like_link(&u) {
                     uris.insert(u);
                 }
             }
@@ -1336,6 +1336,70 @@ fn collect_links(p: &Parsed, report: &mut PdfReport) {
             "points at a network share, which can leak Windows credentials",
         );
     }
+}
+
+/// Whether a /URI value reads as a link. Strings in encrypted PDFs are
+/// ciphertext here, and listing that as a link target is noise.
+fn looks_like_link(u: &str) -> bool {
+    if u.is_empty() || u.chars().any(|c| c.is_control() || c == '\u{FFFD}') {
+        return false;
+    }
+    if u.to_ascii_lowercase().starts_with("www.") {
+        return true;
+    }
+    let Some((scheme, _)) = u.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// File types a link can hand straight to Windows, macOS or Android to run
+/// or install. A document whose few links fetch one of these is a lure.
+const RUNNABLE_EXTENSIONS: &[&str] = &[
+    "exe", "msi", "msix", "appx", "scr", "com", "pif", "bat", "cmd", "ps1", "vbs", "vbe", "js",
+    "jse", "wsf", "hta", "lnk", "iso", "img", "vhd", "vhdx", "jar", "apk", "dmg", "pkg",
+];
+
+/// A lure is a document that's little more than a link. With more links
+/// than this it's a paper, manual or form whose links are references.
+const LURE_MAX_LINKS: usize = 5;
+
+/// The host of a web link, without user info or port.
+fn link_host(uri: &str) -> Option<&str> {
+    let (scheme, rest) = uri.split_once("://")?;
+    if !matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "ftp"
+    ) {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    Some(host.rsplit_once(':').map_or(host, |(h, port)| {
+        if port.chars().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            host
+        }
+    }))
+}
+
+/// Why a link looks like the payload of a lure, if it does.
+fn lure_link(uri: &str) -> Option<String> {
+    let host = link_host(uri)?;
+    let target = link_target(uri);
+    if host.parse::<std::net::Ipv4Addr>().is_ok() {
+        return Some(format!("links to a bare IP address ({target})"));
+    }
+    let path = uri.split(['?', '#']).next().unwrap_or(uri);
+    let last = path.rsplit('/').next().unwrap_or("");
+    let ext = last.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    if path.matches('/').count() > 2 && RUNNABLE_EXTENSIONS.contains(&ext.as_str()) {
+        return Some(format!("links straight to a program download ({target})"));
+    }
+    None
 }
 
 /// Where a link goes, short enough for a one-line finding: host and path
@@ -1486,6 +1550,9 @@ fn assess(r: &PdfReport) -> Assessment {
         )
     }) {
         reasons.push("opens a link or remote target by itself".to_string());
+    }
+    if r.uris.len() <= LURE_MAX_LINKS {
+        reasons.extend(r.uris.iter().filter_map(|u| lure_link(u)).take(2));
     }
     if !r.unc_paths.is_empty() {
         reasons.push("points at a network share, which can leak Windows credentials".to_string());
@@ -1809,6 +1876,47 @@ pub mod tests {
     }
 
     #[test]
+    fn lure_links_to_programs_or_bare_ips_are_suspicious() {
+        let link = |u: &str| {
+            format!("<< /Type /Annot /Subtype /Link /A << /S /URI /URI ({u}) >> >>").into_bytes()
+        };
+        for lure in [
+            "https://cdn.example.com/Bin/ScreenConnect.ClientSetup.msi",
+            "http://203.0.113.7:8080/Invoice.zip",
+        ] {
+            let l = link(lure);
+            let d = analyze(&pdf(&[CATALOG, PAGES, PAGE, &l])).unwrap();
+            assert_eq!(
+                d.verdict,
+                ThreatVerdict::Suspicious,
+                "{lure}: {:?}",
+                d.metadata
+            );
+        }
+        assert_eq!(
+            lure_link("https://cdn.example.com/Bin/ScreenConnect.ClientSetup.msi").unwrap(),
+            "links straight to a program download (cdn.example.com/Bin/ScreenConnect.ClientSetup.msi)"
+        );
+        // Ordinary links, a .com host and a downloadable paper aren't lures.
+        for fine in [
+            "https://example.com",
+            "https://www.example.com/",
+            "https://example.org/papers/attention.pdf",
+            "https://github.com/org/repo/archive/v1.zip",
+        ] {
+            assert_eq!(lure_link(fine), None, "{fine}");
+        }
+        // A reference list that happens to include a program isn't a lure.
+        let many: Vec<Vec<u8>> = (0..6)
+            .map(|i| link(&format!("https://example.org/ref{i}")))
+            .chain([link("https://example.org/tools/setup.exe")])
+            .collect();
+        let mut objs: Vec<&[u8]> = vec![CATALOG, PAGES, PAGE];
+        objs.extend(many.iter().map(|v| v.as_slice()));
+        assert_eq!(verdict(&pdf(&objs)), ThreatVerdict::Benign);
+    }
+
+    #[test]
     fn links_are_listed_and_unc_paths_flagged() {
         let link =
             b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (https://example.com/login) >> >>";
@@ -1825,6 +1933,12 @@ pub mod tests {
             "a".repeat(80)
         );
         assert_eq!(link_target(&long), "files.example.net/…/Invoice_2026.msi");
+
+        // Ciphertext from an encrypted PDF isn't listed as a link.
+        assert!(!looks_like_link("AB,k\u{c2}\u{ff}\u{bb}2=\\x"));
+        assert!(!looks_like_link("m\u{b4}I~Z\t/x"));
+        assert!(looks_like_link("mailto:finance@example.com"));
+        assert!(looks_like_link("www.example.com"));
 
         let unc = b"<< /S /GoToR /F (\\\\\\\\203.0.113.5\\\\share\\\\x.pdf) /D [0 /Fit] >>";
         let d = analyze(&pdf(&[CATALOG, PAGES, PAGE, unc])).unwrap();
