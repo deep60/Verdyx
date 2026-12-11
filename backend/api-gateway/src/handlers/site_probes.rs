@@ -250,6 +250,17 @@ const DKIM_SELECTORS: &[&str] = &[
     "everlytickey1",
     "mandrill",
     "sendgrid",
+    // Brevo, Cloudflare Email Routing, Resend, Postmark, Mailjet, Mailchimp,
+    // Mailgun and iCloud Mail.
+    "brevo1",
+    "brevo2",
+    "cf2024-1",
+    "resend",
+    "pm",
+    "mailjet",
+    "k3",
+    "mx",
+    "sig1",
 ];
 
 /// The `emailExtras` section for a domain that receives mail.

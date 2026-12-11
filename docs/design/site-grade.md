@@ -28,7 +28,7 @@ graded:
   - the page requested with an `Origin` header for a made-up site and for
     `null`, reading only the CORS response headers
   - `<script>.map` for up to three of the site's own scripts
-  - DNS lookups for DKIM (18 common selectors), MTA-STS, TLS-RPT and BIMI
+  - DNS lookups for DKIM (27 common selectors), MTA-STS, TLS-RPT and BIMI
 
 ## Checks
 
