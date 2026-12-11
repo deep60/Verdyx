@@ -16,6 +16,7 @@
 #   ENABLE_CLAMAV=true
 #   CLAMAV_HOST=<WORKER_PRIVATE_IP>:3310
 #   PE_MODEL_URL=http://<WORKER_PRIVATE_IP>:8090
+#   URL_MODEL_URL=http://<WORKER_PRIVATE_IP>:8090   (once a URL bundle is installed)
 #   ML_SERVICE_TOKEN=<same token as here>
 
 services:
