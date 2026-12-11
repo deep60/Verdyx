@@ -1511,9 +1511,8 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../../../../ml/verdyx_ml/data/url_lists.json"))
                 .expect("url_lists.json parses");
-        let strings = |key: &str| -> Vec<String> {
-            serde_json::from_value(json[key].clone()).expect(key)
-        };
+        let strings =
+            |key: &str| -> Vec<String> { serde_json::from_value(json[key].clone()).expect(key) };
         let pairs = |key: &str| -> Vec<(String, String)> {
             serde_json::from_value(json[key].clone()).expect(key)
         };
