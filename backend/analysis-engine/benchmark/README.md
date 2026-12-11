@@ -17,7 +17,9 @@ tuning) should be checked against it before it ships.
 | Clean, Windows | Official releases of Python 3.12.7 (embeddable), MinGit 2.47.0, PuTTY 0.81, Notepad++ 8.7 | ~700 files |
 | Clean, scripts | Pester 5.6.1 and PSScriptAnalyzer 1.23.0 (PowerShell), jQuery 3.7.1 and Bootstrap 5.3.3 (JavaScript) | ~1,200 files |
 | Clean, Linux | `/usr/bin` of the analysis-engine image (Debian trixie) | a few hundred files |
-| Clean, Android | 11 open-source apps from their GitHub releases, chosen because they legitimately do what Android malware does: Bitwarden and KeePassDX (accessibility autofill, overlays), Key Mapper (accessibility gestures), Fossify Messages (reads and sends SMS), Fossify Phone (calls, contacts), Obtainium (installs apps), Termux and Shizuku (shells; Termux is debug-signed), Orbot (native programs), NewPipe, Thunderbird. Dual-use tools, such as apps that forward every SMS to a server, are left out: Verdyx is right to flag those | 11 files |
+| Clean, Android | 24 open-source apps from their GitHub releases, chosen because they legitimately do what Android malware does: Bitwarden and KeePassDX (accessibility autofill, overlays), Key Mapper (accessibility gestures), FlorisBoard and HeliBoard (keyboards), Fossify Messages and SMS Import/Export (read and send SMS), Fossify Phone and Contacts (calls, contacts), NetGuard, Rethink and TrackerControl (VPN services), Obtainium and App Manager (install apps), Termux and Shizuku (shells; Termux is debug-signed), Orbot (native programs), and everyday apps (NewPipe, Thunderbird, Aegis, LibreTube, Fossify Calendar, Files and Gallery). Dual-use tools, such as apps that forward every SMS to a server, are left out: Verdyx is right to flag those | 24 files |
+| Clean, PDF | IRS prior-year forms (fillable, with embedded files), NIST and Ecma standards, RFC 9110, the PDF 1.7 specification, and papers from arXiv, some with JavaScript actions | 19 files |
+| Clean, archives | Release archives kept whole: the four Windows releases above, Node.js 20.18.0 for Windows (zip), the Python 3.12.7 and GNU Hello 2.12.1 sources (tar.gz), and 7-Zip 26.06 extra and the LZMA SDK (7z) | 9 files |
 
 The malicious half covers Windows executables and DLLs (94), scripts (42:
 PowerShell, JavaScript, VBScript, batch, HTA), Office documents (24), Linux ELF
@@ -25,8 +27,29 @@ PowerShell, JavaScript, VBScript, batch, HTA), Office documents (24), Linux ELF
 4 samples (10 for Linux, where a few botnet families dominate) so one family
 can't skew the result.
 
+Clean PDFs, archives and Android apps are pinned by SHA-256 in
+`build_manifest.py` (`CLEAN_SOURCES`), so a changed download fails instead of
+being counted.
+
 `manifest.json` holds the hashes, not the files. It is committed, so every run
 measures the same samples.
+
+## Growing the set
+
+`build_manifest.py` asks for 50 PDFs, 50 Android apps and 45 archives (zip,
+7z, RAR, gzip), but the committed set was picked before those quotas. To add
+samples without replacing the ones already measured:
+
+```bash
+ABUSE_CH_API_KEY=... python3 backend/analysis-engine/benchmark/build_manifest.py \
+  --extend backend/analysis-engine/benchmark/manifest.json > /tmp/manifest.json
+mv /tmp/manifest.json backend/analysis-engine/benchmark/manifest.json
+```
+
+This reads MalwareBazaar's metadata only (no samples are downloaded), keeps
+every existing entry, and tops each file type up to its quota. Samples with
+no family name are capped per file type, at half its quota. Commit the new
+manifest with the run that measured it.
 
 ## Running it
 
@@ -52,6 +75,16 @@ This:
 4. copies `report.md`, `report.json` and `run.json` back into `benchmark/results/`.
 
 Samples stay on the server, so later runs only download what's missing.
+
+A full run takes a couple of hours. If the ssh session drops, the scan keeps
+going on the server. Don't start `run_on_server.sh` again, because that restarts
+it. Pick it up instead:
+
+```bash
+backend/analysis-engine/benchmark/collect_results.sh ubuntu@<server> -i ~/.ssh/<key>
+```
+
+It waits for the run to finish, then copies the report back.
 
 ## Publishing the results
 

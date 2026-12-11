@@ -1495,14 +1495,18 @@ fn assess(r: &ApkReport, caps: &Capabilities, f: &HashMap<&'static str, bool>) -
         severity: SeverityLevel::Info,
         confidence: 0.7,
         strong: false,
-        reasons: vec![if caps.found.is_empty() {
-            "no risky permissions, components or APIs".to_string()
+        reasons: if caps.found.is_empty() {
+            vec!["no risky permissions, components or APIs".to_string()]
         } else {
-            format!(
+            // Name the abilities, so a reader (and the benchmark) can see
+            // what the score is made of.
+            std::iter::once(format!(
                 "some sensitive abilities (score {:.1}), no malicious pattern",
                 caps.score
-            )
-        }],
+            ))
+            .chain(caps.found.iter().map(|i| format!("has: {}", i.description)))
+            .collect()
+        },
     }
 }
 

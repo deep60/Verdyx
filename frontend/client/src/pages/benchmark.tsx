@@ -10,10 +10,12 @@ import {
   MANIFEST_URL,
   REPO,
   fileTypeLabel,
+  isSmallSample,
   ofTotal,
   parseFamily,
   pct,
   runDate,
+  SMALL_SAMPLE,
   shortEngine,
   sourceLabel,
   type BenchmarkData,
@@ -53,42 +55,56 @@ function Rate({ t }: { t: Tally | undefined }) {
 
 function GroupTable({ caption, groups, first }: { caption: string; groups: GroupResult[]; first: string }) {
   const engines = data.engines.map((e) => e.name);
+  const small = groups.some((g) => isSmallSample(g.consensus));
   return (
-    <div className="overflow-x-auto border border-border">
-      <table className="w-full min-w-[640px] text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b border-border text-left text-xs text-muted-foreground">
-            <th scope="col" className="px-4 py-2.5 font-normal">{first}</th>
-            <th scope="col" className="px-4 py-2.5 text-right font-normal">Files</th>
-            <th scope="col" className="px-4 py-2.5 text-right font-medium text-foreground">Verdyx</th>
-            {engines.map((e) => (
-              <th key={e} scope="col" className="px-4 py-2.5 text-right font-normal">
-                {shortEngine(e)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {groups.map((g) => (
-            <tr key={g.name}>
-              <th scope="row" className="px-4 py-2.5 text-left font-normal text-foreground">
-                {first === "File type" ? fileTypeLabel(g.name) : sourceLabel(g.name)}
-              </th>
-              <td className="px-4 py-2.5 text-right font-mono">{g.consensus.total.toLocaleString("en-US")}</td>
-              <td className="px-4 py-2.5 text-right font-mono font-medium text-foreground">
-                <Rate t={g.consensus} />
-              </td>
+    <>
+      <div className="overflow-x-auto border border-border">
+        <table className="w-full min-w-[640px] text-sm">
+          <caption className="sr-only">{caption}</caption>
+          <thead>
+            <tr className="border-b border-border text-left text-xs text-muted-foreground">
+              <th scope="col" className="px-4 py-2.5 font-normal">{first}</th>
+              <th scope="col" className="px-4 py-2.5 text-right font-normal">Files</th>
+              <th scope="col" className="px-4 py-2.5 text-right font-medium text-foreground">Verdyx</th>
               {engines.map((e) => (
-                <td key={e} className="px-4 py-2.5 text-right font-mono">
-                  <Rate t={g.engines[e]} />
-                </td>
+                <th key={e} scope="col" className="px-4 py-2.5 text-right font-normal">
+                  {shortEngine(e)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {groups.map((g) => (
+              <tr key={g.name}>
+                <th scope="row" className="px-4 py-2.5 text-left font-normal text-foreground">
+                  {first === "File type" ? fileTypeLabel(g.name) : sourceLabel(g.name)}
+                  {isSmallSample(g.consensus) && (
+                    <span className="ml-2 whitespace-nowrap border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                      Small sample
+                    </span>
+                  )}
+                </th>
+                <td className="px-4 py-2.5 text-right font-mono">{g.consensus.total.toLocaleString("en-US")}</td>
+                <td className="px-4 py-2.5 text-right font-mono font-medium text-foreground">
+                  <Rate t={g.consensus} />
+                </td>
+                {engines.map((e) => (
+                  <td key={e} className="px-4 py-2.5 text-right font-mono">
+                    <Rate t={g.engines[e]} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {small && (
+        <p className="mt-3 max-w-3xl text-xs leading-relaxed" data-testid="small-sample-note">
+          <span className="text-foreground">Small sample</span> marks a group of fewer than {SMALL_SAMPLE} files.
+          There, one file moves the rate by 5 points or more, so read it as a direction, not a measured rate.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -96,6 +112,10 @@ export default function Benchmark() {
   const { consensus: c, set } = data;
   const missed = data.missedFamilies.map(parseFamily);
   const commit = data.revision ? data.revision.slice(0, 7) : null;
+  const sourceTotal = (name: string) => data.bySource.find((g) => g.name === name)?.consensus.total ?? 0;
+  const androidApps = sourceTotal("android-apps");
+  const cleanPdfs = sourceTotal("pdf-documents");
+  const cleanArchives = sourceTotal("archives");
 
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
@@ -206,6 +226,12 @@ export default function Benchmark() {
                   {data.notMeasured.join(", ")}.{" "}
                 </>
               )}
+              {data.notMeasured.includes("Archive contents") && (
+                <>
+                  Verdyx unpacks zip, 7z and gzip archives on every scan and runs the engines on the files inside,
+                  but this run's set had no archives, so that isn't measured yet.{" "}
+                </>
+              )}
               The generic ML engine isn't listed: its model is a placeholder that was never trained, so it doesn't
               vote.
             </p>
@@ -222,7 +248,7 @@ export default function Benchmark() {
           <Section
             id="clean-heading"
             title="Clean files flagged, by software"
-            intro="Official releases, unpacked file by file. Any file flagged here is a false positive."
+            intro="Official releases, unpacked file by file, and single files kept whole: Android apps, and PDFs and archives where the run includes them. Any file flagged here is a false positive."
           >
             <GroupTable caption="Clean files flagged by software" groups={data.bySource} first="Software" />
             {data.falsePositives.length > 0 && (
@@ -272,8 +298,11 @@ export default function Benchmark() {
                 <p>
                   <span className="text-foreground">Clean files:</span> {set.clean.toLocaleString("en-US")} files
                   from official releases of Python, Git, PuTTY, Notepad++, Pester, PSScriptAnalyzer, jQuery and
-                  Bootstrap, 11 open-source Android apps (Bitwarden, Thunderbird, Termux, Orbot and others), plus the
-                  Linux system programs in the engine's own image.
+                  Bootstrap
+                  {androidApps > 0 && <>, {androidApps} open-source Android apps (Bitwarden, Thunderbird, Termux, Orbot and others)</>}
+                  {cleanPdfs > 0 && <>, {cleanPdfs} PDFs (fillable tax forms, standards and papers)</>}
+                  {cleanArchives > 0 && <>, {cleanArchives} release archives kept whole</>}, plus the Linux system
+                  programs in the engine's own image.
                 </p>
                 <p>
                   <span className="text-foreground">Flagged</span> means a Malicious or Suspicious verdict. Each

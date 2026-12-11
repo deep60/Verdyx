@@ -1854,7 +1854,7 @@ pub(crate) fn archive_contents_detection(
     scanned: &[(String, AnalysisResult)],
     skipped: &[String],
 ) -> DetectionResult {
-    use crate::models::analysis_result::INNER_FILE_KEY;
+    use crate::models::analysis_result::{FORMAT_SPECIALIST_KEY, INNER_FILE_KEY};
 
     let worst = scanned
         .iter()
@@ -1898,10 +1898,13 @@ pub(crate) fn archive_contents_detection(
             unpacked.format.name()
         )
     } else if flagged.is_empty() {
+        let names: Vec<&str> = scanned.iter().take(5).map(|(p, _)| p.as_str()).collect();
+        let more = if scanned.len() > 5 { ", …" } else { "" };
         format!(
-            "{} {items} inside this {} were scanned by every engine; none was flagged.{opened_with}",
+            "{} {items} inside this {} were scanned by every engine; none was flagged. Inside: {}{more}.{opened_with}",
             scanned.len(),
-            unpacked.format.name()
+            unpacked.format.name(),
+            names.join(", ")
         )
     } else {
         format!(
@@ -1951,6 +1954,12 @@ pub(crate) fn archive_contents_detection(
     if worst == ThreatVerdict::Malicious {
         metadata.insert(INNER_FILE_KEY.to_string(), serde_json::json!(true));
     }
+    // It judged the files inside, which engines reading the compressed
+    // container can't see: their clean votes don't outweigh a flagged file.
+    metadata.insert(
+        FORMAT_SPECIALIST_KEY.to_string(),
+        serde_json::json!(worst != ThreatVerdict::Unknown),
+    );
 
     let confidence = scanned
         .iter()
@@ -2538,6 +2547,10 @@ mod pdf_tests {
         assert_eq!(
             d.metadata["reasons"][0],
             "eicar.txt: Malicious (ClamAV: Eicar-Test-Signature, YARA Engine: Test_Rule)"
+        );
+        assert_eq!(
+            d.metadata[crate::models::analysis_result::FORMAT_SPECIALIST_KEY],
+            true
         );
     }
 

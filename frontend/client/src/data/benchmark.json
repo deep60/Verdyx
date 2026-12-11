@@ -1,43 +1,58 @@
 {
-  "ranAt": "2026-12-07T10:08:06Z",
-  "revision": "dd3339facb42cac3927d8bb63e374783cec408ad",
-  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:17ef37e52a276b0e25cf37f24ac7fed40a9ceb3f3c6aeaafe5aa93ffa2458d1a",
+  "ranAt": "2026-12-10T11:19:15Z",
+  "revision": "02d9fd238afda4d77d251c6522098df2132c13ca",
+  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:d1df276c1edd93ed03f521a7ccd60fc188e0cb6fb7c618d38138f6c37fa6038e",
   "clamav": true,
   "peModel": true,
   "feeds": false,
-  "seconds": 4016,
+  "seconds": 6200,
   "set": {
-    "malicious": 197,
-    "clean": 2059,
-    "families": 87,
+    "malicious": 343,
+    "clean": 2100,
+    "families": 105,
     "skipped": 0
   },
   "consensus": {
     "malware": {
-      "total": 197,
-      "flagged": 168,
-      "malicious": 30,
+      "total": 343,
+      "flagged": 227,
+      "malicious": 39,
       "noVerdict": 0
     },
     "clean": {
-      "total": 2059,
-      "flagged": 2,
+      "total": 2100,
+      "flagged": 4,
       "malicious": 0,
       "noVerdict": 0
     }
   },
   "engines": [
     {
-      "name": "Verdyx Heuristic Engine",
+      "name": "Verdyx Static Analyzer",
       "malware": {
-        "total": 197,
-        "flagged": 55,
-        "malicious": 8,
+        "total": 343,
+        "flagged": 93,
+        "malicious": 3,
         "noVerdict": 0
       },
       "clean": {
-        "total": 2059,
-        "flagged": 6,
+        "total": 2100,
+        "flagged": 32,
+        "malicious": 0,
+        "noVerdict": 0
+      }
+    },
+    {
+      "name": "Verdyx Heuristic Engine",
+      "malware": {
+        "total": 343,
+        "flagged": 65,
+        "malicious": 10,
+        "noVerdict": 0
+      },
+      "clean": {
+        "total": 2100,
+        "flagged": 7,
         "malicious": 0,
         "noVerdict": 0
       }
@@ -45,76 +60,106 @@
     {
       "name": "ClamAV",
       "malware": {
-        "total": 197,
-        "flagged": 45,
-        "malicious": 45,
-        "noVerdict": 152
+        "total": 343,
+        "flagged": 48,
+        "malicious": 48,
+        "noVerdict": 295
       },
       "clean": {
-        "total": 2059,
+        "total": 2100,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2059
-      }
-    },
-    {
-      "name": "Verdyx Static Analyzer",
-      "malware": {
-        "total": 197,
-        "flagged": 43,
-        "malicious": 3,
-        "noVerdict": 0
-      },
-      "clean": {
-        "total": 2059,
-        "flagged": 10,
-        "malicious": 0,
-        "noVerdict": 0
+        "noVerdict": 2100
       }
     },
     {
       "name": "YARA",
       "malware": {
-        "total": 197,
-        "flagged": 37,
-        "malicious": 18,
-        "noVerdict": 160
+        "total": 343,
+        "flagged": 41,
+        "malicious": 19,
+        "noVerdict": 302
       },
       "clean": {
-        "total": 2059,
+        "total": 2100,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2059
+        "noVerdict": 2100
       }
     },
     {
       "name": "Verdyx Signature Matcher",
       "malware": {
-        "total": 197,
+        "total": 343,
         "flagged": 6,
         "malicious": 2,
-        "noVerdict": 191
+        "noVerdict": 337
       },
       "clean": {
-        "total": 2059,
+        "total": 2100,
         "flagged": 0,
         "malicious": 0,
-        "noVerdict": 2059
+        "noVerdict": 2100
       }
     },
     {
       "name": "Verdyx PE Model",
       "malware": {
-        "total": 94,
-        "flagged": 80,
-        "malicious": 71,
-        "noVerdict": 0
+        "total": 110,
+        "flagged": 91,
+        "malicious": 77,
+        "noVerdict": 1
       },
       "clean": {
         "total": 229,
         "flagged": 1,
         "malicious": 0,
         "noVerdict": 1
+      }
+    },
+    {
+      "name": "Android App Analyzer",
+      "malware": {
+        "total": 48,
+        "flagged": 21,
+        "malicious": 14,
+        "noVerdict": 0
+      },
+      "clean": {
+        "total": 24,
+        "flagged": 2,
+        "malicious": 0,
+        "noVerdict": 0
+      }
+    },
+    {
+      "name": "Archive contents",
+      "malware": {
+        "total": 35,
+        "flagged": 13,
+        "malicious": 2,
+        "noVerdict": 11
+      },
+      "clean": {
+        "total": 10,
+        "flagged": 1,
+        "malicious": 0,
+        "noVerdict": 1
+      }
+    },
+    {
+      "name": "PDF Analyzer",
+      "malware": {
+        "total": 28,
+        "flagged": 5,
+        "malicious": 1,
+        "noVerdict": 0
+      },
+      "clean": {
+        "total": 22,
+        "flagged": 0,
+        "malicious": 0,
+        "noVerdict": 0
       }
     },
     {
@@ -131,82 +176,68 @@
         "malicious": 0,
         "noVerdict": 0
       }
-    },
-    {
-      "name": "Android App Analyzer",
-      "malware": {
-        "total": 9,
-        "flagged": 9,
-        "malicious": 7,
-        "noVerdict": 0
-      },
-      "clean": {
-        "total": 11,
-        "flagged": 1,
-        "malicious": 0,
-        "noVerdict": 0
-      }
-    },
-    {
-      "name": "PDF Analyzer",
-      "malware": {
-        "total": 3,
-        "flagged": 1,
-        "malicious": 0,
-        "noVerdict": 0
-      },
-      "clean": {
-        "total": 3,
-        "flagged": 0,
-        "malicious": 0,
-        "noVerdict": 0
-      }
     }
   ],
-  "notMeasured": [
-    "Archive contents"
-  ],
+  "notMeasured": [],
   "byFileType": [
     {
       "name": "apk",
       "consensus": {
-        "total": 9,
-        "flagged": 9,
-        "malicious": 7,
+        "total": 50,
+        "flagged": 21,
+        "malicious": 14,
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 50,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
-          "total": 9,
+          "total": 50,
           "flagged": 1,
           "malicious": 0,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 9,
+          "total": 50,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 9
+          "noVerdict": 50
         },
-        "Verdyx Static Analyzer": {
-          "total": 9,
+        "YARA": {
+          "total": 50,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 50
+        },
+        "Verdyx Signature Matcher": {
+          "total": 50,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 50
+        },
+        "Verdyx PE Model": {
+          "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
-        "YARA": {
-          "total": 9,
+        "Android App Analyzer": {
+          "total": 48,
+          "flagged": 21,
+          "malicious": 14,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 1,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 9
+          "noVerdict": 0
         },
-        "Verdyx Signature Matcher": {
-          "total": 9,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 9
-        },
-        "Verdyx PE Model": {
+        "PDF Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -217,14 +248,73 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
-        },
-        "Android App Analyzer": {
-          "total": 9,
-          "flagged": 9,
-          "malicious": 7,
+        }
+      }
+    },
+    {
+      "name": "archive",
+      "consensus": {
+        "total": 42,
+        "flagged": 22,
+        "malicious": 2,
+        "noVerdict": 0
+      },
+      "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 42,
+          "flagged": 22,
+          "malicious": 0,
           "noVerdict": 0
         },
+        "Verdyx Heuristic Engine": {
+          "total": 42,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "ClamAV": {
+          "total": 42,
+          "flagged": 3,
+          "malicious": 3,
+          "noVerdict": 39
+        },
+        "YARA": {
+          "total": 42,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 42
+        },
+        "Verdyx Signature Matcher": {
+          "total": 42,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 42
+        },
+        "Verdyx PE Model": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Android App Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 34,
+          "flagged": 13,
+          "malicious": 2,
+          "noVerdict": 11
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -235,49 +325,43 @@
     {
       "name": "elf",
       "consensus": {
-        "total": 16,
-        "flagged": 12,
+        "total": 30,
+        "flagged": 19,
         "malicious": 2,
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 30,
+          "flagged": 5,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
-          "total": 16,
-          "flagged": 3,
+          "total": 30,
+          "flagged": 8,
           "malicious": 1,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 16,
+          "total": 30,
           "flagged": 10,
           "malicious": 10,
-          "noVerdict": 6
-        },
-        "Verdyx Static Analyzer": {
-          "total": 16,
-          "flagged": 3,
-          "malicious": 0,
-          "noVerdict": 0
+          "noVerdict": 20
         },
         "YARA": {
-          "total": 16,
-          "flagged": 4,
+          "total": 30,
+          "flagged": 6,
           "malicious": 1,
-          "noVerdict": 12
+          "noVerdict": 24
         },
         "Verdyx Signature Matcher": {
-          "total": 16,
+          "total": 30,
           "flagged": 4,
           "malicious": 0,
-          "noVerdict": 12
+          "noVerdict": 26
         },
         "Verdyx PE Model": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
-        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -289,7 +373,19 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -300,49 +396,43 @@
     {
       "name": "lnk",
       "consensus": {
-        "total": 7,
-        "flagged": 5,
+        "total": 10,
+        "flagged": 8,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
-        "Verdyx Heuristic Engine": {
-          "total": 7,
-          "flagged": 5,
+        "Verdyx Static Analyzer": {
+          "total": 10,
+          "flagged": 1,
           "malicious": 0,
+          "noVerdict": 0
+        },
+        "Verdyx Heuristic Engine": {
+          "total": 10,
+          "flagged": 7,
+          "malicious": 1,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 7,
+          "total": 10,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 7
-        },
-        "Verdyx Static Analyzer": {
-          "total": 7,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
+          "noVerdict": 10
         },
         "YARA": {
-          "total": 7,
+          "total": 10,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 7
+          "noVerdict": 10
         },
         "Verdyx Signature Matcher": {
-          "total": 7,
+          "total": 10,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 7
+          "noVerdict": 10
         },
         "Verdyx PE Model": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
-        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -354,7 +444,19 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -371,6 +473,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 24,
+          "flagged": 4,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 24,
           "flagged": 0,
@@ -383,12 +491,6 @@
           "malicious": 2,
           "noVerdict": 22
         },
-        "Verdyx Static Analyzer": {
-          "total": 24,
-          "flagged": 4,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "YARA": {
           "total": 24,
           "flagged": 0,
@@ -402,6 +504,24 @@
           "noVerdict": 24
         },
         "Verdyx PE Model": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Android App Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "PDF Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -412,59 +532,47 @@
           "flagged": 21,
           "malicious": 20,
           "noVerdict": 0
-        },
-        "Android App Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
-        "PDF Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         }
       }
     },
     {
       "name": "pdf",
       "consensus": {
-        "total": 5,
-        "flagged": 3,
+        "total": 30,
+        "flagged": 5,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 30,
+          "flagged": 21,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
-          "total": 5,
+          "total": 30,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 5,
+          "total": 30,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 5
-        },
-        "Verdyx Static Analyzer": {
-          "total": 5,
-          "flagged": 3,
-          "malicious": 0,
-          "noVerdict": 0
+          "noVerdict": 30
         },
         "YARA": {
-          "total": 5,
+          "total": 30,
           "flagged": 2,
           "malicious": 2,
-          "noVerdict": 3
+          "noVerdict": 28
         },
         "Verdyx Signature Matcher": {
-          "total": 5,
+          "total": 30,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 5
+          "noVerdict": 30
         },
         "Verdyx PE Model": {
           "total": 0,
@@ -472,21 +580,27 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
-          "total": 3,
-          "flagged": 1,
+          "total": 28,
+          "flagged": 5,
+          "malicious": 1,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
+          "total": 0,
+          "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         }
@@ -495,53 +609,47 @@
     {
       "name": "pe",
       "consensus": {
-        "total": 94,
-        "flagged": 79,
+        "total": 110,
+        "flagged": 89,
         "malicious": 21,
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 110,
+          "flagged": 40,
+          "malicious": 3,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
-          "total": 94,
+          "total": 110,
           "flagged": 6,
           "malicious": 2,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 94,
+          "total": 110,
           "flagged": 28,
           "malicious": 28,
-          "noVerdict": 66
-        },
-        "Verdyx Static Analyzer": {
-          "total": 94,
-          "flagged": 33,
-          "malicious": 3,
-          "noVerdict": 0
+          "noVerdict": 82
         },
         "YARA": {
-          "total": 94,
-          "flagged": 30,
-          "malicious": 15,
-          "noVerdict": 64
+          "total": 110,
+          "flagged": 32,
+          "malicious": 16,
+          "noVerdict": 78
         },
         "Verdyx Signature Matcher": {
-          "total": 94,
+          "total": 110,
           "flagged": 2,
           "malicious": 2,
-          "noVerdict": 92
+          "noVerdict": 108
         },
         "Verdyx PE Model": {
-          "total": 94,
-          "flagged": 80,
-          "malicious": 71,
-          "noVerdict": 0
-        },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
+          "total": 110,
+          "flagged": 91,
+          "malicious": 77,
+          "noVerdict": 1
         },
         "Android App Analyzer": {
           "total": 0,
@@ -549,7 +657,19 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -560,49 +680,43 @@
     {
       "name": "script",
       "consensus": {
-        "total": 42,
-        "flagged": 40,
+        "total": 47,
+        "flagged": 43,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 47,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
-          "total": 42,
-          "flagged": 40,
-          "malicious": 5,
+          "total": 47,
+          "flagged": 43,
+          "malicious": 6,
           "noVerdict": 0
         },
         "ClamAV": {
-          "total": 42,
+          "total": 47,
           "flagged": 5,
           "malicious": 5,
-          "noVerdict": 37
-        },
-        "Verdyx Static Analyzer": {
-          "total": 42,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
-        "YARA": {
-          "total": 42,
-          "flagged": 1,
-          "malicious": 0,
-          "noVerdict": 41
-        },
-        "Verdyx Signature Matcher": {
-          "total": 42,
-          "flagged": 0,
-          "malicious": 0,
           "noVerdict": 42
         },
-        "Verdyx PE Model": {
-          "total": 0,
+        "YARA": {
+          "total": 47,
+          "flagged": 1,
+          "malicious": 0,
+          "noVerdict": 46
+        },
+        "Verdyx Signature Matcher": {
+          "total": 47,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 0
+          "noVerdict": 47
         },
-        "Office Document Analyzer": {
+        "Verdyx PE Model": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -614,7 +728,19 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -633,6 +759,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 347,
+          "flagged": 6,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 347,
           "flagged": 4,
@@ -644,12 +776,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 347
-        },
-        "Verdyx Static Analyzer": {
-          "total": 347,
-          "flagged": 6,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 347,
@@ -669,19 +795,25 @@
           "malicious": 0,
           "noVerdict": 1
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -692,43 +824,61 @@
     {
       "name": "android-apps",
       "consensus": {
-        "total": 11,
-        "flagged": 1,
+        "total": 24,
+        "flagged": 2,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
-        "Verdyx Heuristic Engine": {
-          "total": 11,
+        "Verdyx Static Analyzer": {
+          "total": 24,
           "flagged": 1,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Verdyx Heuristic Engine": {
+          "total": 24,
+          "flagged": 2,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "ClamAV": {
-          "total": 11,
+          "total": 24,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 11
+          "noVerdict": 24
         },
-        "Verdyx Static Analyzer": {
-          "total": 11,
+        "YARA": {
+          "total": 24,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 24
+        },
+        "Verdyx Signature Matcher": {
+          "total": 24,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 24
+        },
+        "Verdyx PE Model": {
+          "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
-        "YARA": {
-          "total": 11,
+        "Android App Analyzer": {
+          "total": 24,
+          "flagged": 2,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 0,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 11
+          "noVerdict": 0
         },
-        "Verdyx Signature Matcher": {
-          "total": 11,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 11
-        },
-        "Verdyx PE Model": {
+        "PDF Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -739,14 +889,73 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
-        },
-        "Android App Analyzer": {
-          "total": 11,
-          "flagged": 1,
+        }
+      }
+    },
+    {
+      "name": "archives",
+      "consensus": {
+        "total": 9,
+        "flagged": 1,
+        "malicious": 0,
+        "noVerdict": 0
+      },
+      "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 9,
+          "flagged": 4,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Verdyx Heuristic Engine": {
+          "total": 9,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "ClamAV": {
+          "total": 9,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 9
+        },
+        "YARA": {
+          "total": 9,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 9
+        },
+        "Verdyx Signature Matcher": {
+          "total": 9,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 9
+        },
+        "Verdyx PE Model": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Android App Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 9,
+          "flagged": 1,
+          "malicious": 0,
+          "noVerdict": 1
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -763,6 +972,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 44,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 44,
           "flagged": 0,
@@ -774,12 +989,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 44
-        },
-        "Verdyx Static Analyzer": {
-          "total": 44,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 44,
@@ -799,19 +1008,25 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -828,6 +1043,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 295,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 295,
           "flagged": 0,
@@ -839,12 +1060,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 295
-        },
-        "Verdyx Static Analyzer": {
-          "total": 295,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 295,
@@ -864,19 +1079,25 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -893,6 +1114,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 212,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 212,
           "flagged": 0,
@@ -904,12 +1131,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 212
-        },
-        "Verdyx Static Analyzer": {
-          "total": 212,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 212,
@@ -929,7 +1150,72 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Android App Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Office Document Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        }
+      }
+    },
+    {
+      "name": "pdf-documents",
+      "consensus": {
+        "total": 19,
+        "flagged": 0,
+        "malicious": 0,
+        "noVerdict": 0
+      },
+      "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 19,
+          "flagged": 17,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Verdyx Heuristic Engine": {
+          "total": 19,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "ClamAV": {
+          "total": 19,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 19
+        },
+        "YARA": {
+          "total": 19,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 19
+        },
+        "Verdyx Signature Matcher": {
+          "total": 19,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 19
+        },
+        "Verdyx PE Model": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -941,7 +1227,19 @@
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 19,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -958,6 +1256,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 260,
+          "flagged": 2,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 260,
           "flagged": 0,
@@ -969,12 +1273,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 260
-        },
-        "Verdyx Static Analyzer": {
-          "total": 260,
-          "flagged": 2,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 260,
@@ -994,13 +1292,13 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
+        "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
-        "Android App Analyzer": {
+        "Archive contents": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -1008,6 +1306,12 @@
         },
         "PDF Analyzer": {
           "total": 3,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
+          "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
@@ -1023,6 +1327,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 605,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 605,
           "flagged": 0,
@@ -1034,12 +1344,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 605
-        },
-        "Verdyx Static Analyzer": {
-          "total": 605,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 605,
@@ -1059,19 +1363,25 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -1088,6 +1398,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 7,
+          "flagged": 2,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 7,
           "flagged": 0,
@@ -1099,12 +1415,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 7
-        },
-        "Verdyx Static Analyzer": {
-          "total": 7,
-          "flagged": 2,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 7,
@@ -1124,19 +1434,25 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -1153,6 +1469,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 35,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 35,
           "flagged": 1,
@@ -1164,12 +1486,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 35
-        },
-        "Verdyx Static Analyzer": {
-          "total": 35,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 35,
@@ -1189,19 +1505,25 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
-          "total": 0,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
-        },
         "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
+        "Archive contents": {
+          "total": 1,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "PDF Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
+        "Office Document Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -1218,6 +1540,12 @@
         "noVerdict": 0
       },
       "engines": {
+        "Verdyx Static Analyzer": {
+          "total": 243,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
+        },
         "Verdyx Heuristic Engine": {
           "total": 243,
           "flagged": 0,
@@ -1229,12 +1557,6 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 243
-        },
-        "Verdyx Static Analyzer": {
-          "total": 243,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 0
         },
         "YARA": {
           "total": 243,
@@ -1254,13 +1576,13 @@
           "malicious": 0,
           "noVerdict": 0
         },
-        "Office Document Analyzer": {
+        "Android App Analyzer": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
-        "Android App Analyzer": {
+        "Archive contents": {
           "total": 0,
           "flagged": 0,
           "malicious": 0,
@@ -1271,11 +1593,18 @@
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
+        },
+        "Office Document Analyzer": {
+          "total": 0,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 0
         }
       }
     }
   ],
   "missedFamilies": [
+    "Adware.OfferCore (1)",
     "ArcaneStealer (1)",
     "DCAgentRMM (1)",
     "GhostPulse (1)",
@@ -1283,8 +1612,10 @@
     "Kharon (1)",
     "Loda (2)",
     "OxyPlot (1)",
+    "PavinLoader (2)",
     "ReverseShell (1)",
-    "Sliver (1)"
+    "Sliver (1)",
+    "SmartLoader (4)"
   ],
   "falsePositives": [
     {
@@ -1295,9 +1626,23 @@
       ]
     },
     {
+      "file": "android-apps/appmanager-4.1.1.apk",
+      "engines": [
+        "Android App Analyzer",
+        "Verdyx Heuristic Engine",
+        "Verdyx Static Analyzer"
+      ]
+    },
+    {
       "file": "android-apps/keymapper-4.7.2.apk",
       "engines": [
         "Android App Analyzer"
+      ]
+    },
+    {
+      "file": "archives/archive-python-3.12.7-source.tgz",
+      "engines": [
+        "Verdyx Static Analyzer"
       ]
     }
   ]

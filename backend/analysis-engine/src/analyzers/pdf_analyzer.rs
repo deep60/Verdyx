@@ -37,7 +37,8 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::models::analysis_result::{
-    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict, STRONG_SIGNAL_KEY,
+    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
+    FORMAT_SPECIALIST_KEY, STRONG_SIGNAL_KEY,
 };
 
 pub const ENGINE_NAME: &str = "PDF Analyzer";
@@ -1337,6 +1338,31 @@ fn collect_links(p: &Parsed, report: &mut PdfReport) {
     }
 }
 
+/// Where a link goes, short enough for a one-line finding: host and path
+/// without the scheme or query, so the file it downloads (if any) shows.
+fn link_target(uri: &str) -> String {
+    let u = uri.trim();
+    let u = u.split_once("://").map_or(u, |(_, rest)| rest);
+    let u = u.split(['?', '#']).next().unwrap_or(u);
+    let u = u.trim_end_matches('/');
+    if u.chars().count() <= 70 {
+        return u.to_string();
+    }
+    // Keep the host and the last path segment, which names the download.
+    let host = u.split('/').next().unwrap_or(u);
+    let last = u.rsplit('/').next().unwrap_or("");
+    let last: String = last
+        .chars()
+        .rev()
+        .take(30)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let host: String = host.chars().take(36).collect();
+    format!("{host}/…/{last}")
+}
+
 /// Indicators that come from actions rather than script.
 fn score(report: &mut PdfReport) {
     let autos = report.auto_actions.clone();
@@ -1500,7 +1526,13 @@ fn assess(r: &PdfReport) -> Assessment {
         ));
     }
     if !r.uris.is_empty() {
-        notes.push(format!("{} link(s)", r.uris.len()));
+        let shown: Vec<String> = r.uris.iter().take(3).map(|u| link_target(u)).collect();
+        let more = if r.uris.len() > 3 { ", …" } else { "" };
+        notes.push(format!(
+            "{} link(s) to {}{more}",
+            r.uris.len(),
+            shown.join(", ")
+        ));
     }
     let mut confidence = 0.75;
     if r.structure.encrypted {
@@ -1543,6 +1575,11 @@ fn detection(r: &PdfReport, processing_time_ms: u64) -> DetectionResult {
         put("parseErrors", serde_json::json!(r.errors));
     }
     put(STRONG_SIGNAL_KEY, serde_json::json!(a.strong));
+    // It parses the document, which byte-level engines see only as compressed streams.
+    put(
+        FORMAT_SPECIALIST_KEY,
+        serde_json::json!(a.verdict != ThreatVerdict::Unknown),
+    );
     if a.verdict == ThreatVerdict::Unknown {
         put("status", serde_json::json!("unavailable"));
         put("reason", serde_json::json!(a.reasons.join("; ")));
@@ -1621,6 +1658,8 @@ pub mod tests {
         assert_eq!(d.verdict, ThreatVerdict::Benign);
         assert_eq!(d.metadata["pdfStructure"]["pages"], 1);
         assert_eq!(d.metadata["pdfStructure"]["version"], "1.7");
+        // It reads the document, so byte-level engines don't outvote it.
+        assert_eq!(d.metadata[FORMAT_SPECIALIST_KEY], true);
     }
 
     #[test]
@@ -1777,6 +1816,15 @@ pub mod tests {
         assert_eq!(d.verdict, ThreatVerdict::Benign);
         assert_eq!(d.metadata["uris"][0], "https://example.com/login");
         assert_eq!(d.metadata["iocs"][0], "https://example.com/login");
+        assert!(d.metadata["summary"]
+            .as_str()
+            .unwrap()
+            .ends_with("1 link(s) to example.com/login"));
+        let long = format!(
+            "https://files.example.net/{}/Invoice_2026.msi?token=abc",
+            "a".repeat(80)
+        );
+        assert_eq!(link_target(&long), "files.example.net/…/Invoice_2026.msi");
 
         let unc = b"<< /S /GoToR /F (\\\\\\\\203.0.113.5\\\\share\\\\x.pdf) /D [0 /Fit] >>";
         let d = analyze(&pdf(&[CATALOG, PAGES, PAGE, unc])).unwrap();

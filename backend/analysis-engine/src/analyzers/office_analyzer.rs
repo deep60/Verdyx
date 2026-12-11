@@ -37,7 +37,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::models::analysis_result::{
-    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict, STRONG_SIGNAL_KEY,
+    DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
+    FORMAT_SPECIALIST_KEY, STRONG_SIGNAL_KEY,
 };
 
 pub const ENGINE_NAME: &str = "Office Document Analyzer";
@@ -342,6 +343,11 @@ fn detection(r: &OfficeReport, processing_time_ms: u64) -> DetectionResult {
         put("parseErrors", serde_json::json!(r.errors));
     }
     put(STRONG_SIGNAL_KEY, serde_json::json!(a.strong));
+    // It parses the document, which byte-level engines see only as compressed streams.
+    put(
+        FORMAT_SPECIALIST_KEY,
+        serde_json::json!(a.verdict != ThreatVerdict::Unknown),
+    );
     if a.verdict == ThreatVerdict::Unknown {
         put("status", serde_json::json!("unavailable"));
         put("reason", serde_json::json!(a.reasons.join("; ")));

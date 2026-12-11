@@ -268,7 +268,9 @@ pub const AUTHORITATIVE_KEY: &str = "authoritative";
 pub const STRONG_SIGNAL_KEY: &str = "strong_signal";
 
 /// Metadata key marking an engine that parses the file's own format (the
-/// Android app analyzer reads the binary manifest and the DEX code). When it
+/// Android app analyzer reads the binary manifest and the DEX code; the PDF
+/// and Office analyzers read the document's objects; archive contents are the
+/// verdicts of the files inside). When it
 /// flags the file, clean votes from byte-level engines (static, YARA,
 /// antivirus) don't count: to them an app is a compressed zip, so finding
 /// nothing is absence of evidence. Clean votes from lookups, sandboxes and
@@ -1117,6 +1119,24 @@ mod consensus_tests {
             ),
         ]);
         assert_eq!(r.consensus_verdict, ThreatVerdict::Benign);
+    }
+
+    #[test]
+    fn a_flagged_document_or_archive_isnt_outvoted_by_byte_engines() {
+        // A PDF with script on open, or a zip with a suspicious file inside:
+        // engines that only see compressed bytes found nothing.
+        for name in ["PDF Analyzer", "Archive contents"] {
+            let r = result_of(vec![
+                det(
+                    name,
+                    ThreatVerdict::Suspicious,
+                    &[(FORMAT_SPECIALIST_KEY, true.into())],
+                ),
+                det("Verdyx Static Analyzer", ThreatVerdict::Benign, &[]),
+                det("Verdyx Heuristic Engine", ThreatVerdict::Benign, &[]),
+            ]);
+            assert_eq!(r.consensus_verdict, ThreatVerdict::Suspicious, "{name}");
+        }
     }
 
     #[test]
