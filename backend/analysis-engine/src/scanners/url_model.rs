@@ -611,7 +611,12 @@ mod tests {
         ))
         .await;
         client(Some(base), VotePolicy::Auto, 5)
-            .score("https://a.example/", None, &[], Some("a\u{0}b\u{7}c\td\re\nf"))
+            .score(
+                "https://a.example/",
+                None,
+                &[],
+                Some("a\u{0}b\u{7}c\td\re\nf"),
+            )
             .await
             .unwrap();
         let req = seen.lock().unwrap().clone().unwrap();

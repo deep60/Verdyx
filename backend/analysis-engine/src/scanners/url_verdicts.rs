@@ -221,7 +221,7 @@ pub fn url_detections(scan: &UrlScanResult, host_is_trusted: bool) -> Vec<Detect
     if let Some(outcome) = &scan.url_model {
         out.push(super::url_model::url_model_detection(
             outcome,
-            host_is_trusted,
+            host_is_trusted || ends_on_a_well_known_site(scan),
         ));
     }
     out
@@ -579,6 +579,22 @@ pub(crate) fn checks_verdict(findings: &[&Finding]) -> (ThreatVerdict, f32, Seve
             },
         ),
     }
+}
+
+/// Whether the page the scan ended on belongs to a well-known site. The
+/// URL model doesn't vote on those: a real brand's own login page looks
+/// like phishing. A link that only starts on one (a shortener) still gets
+/// its vote.
+fn ends_on_a_well_known_site(scan: &UrlScanResult) -> bool {
+    let end = scan
+        .redirect_chain
+        .last()
+        .map(String::as_str)
+        .unwrap_or(&scan.url_info.original_url);
+    url::Url::parse(end)
+        .ok()
+        .and_then(|u| u.host_str().map(super::url_scanner::is_well_known_site))
+        .unwrap_or(false)
 }
 
 fn url_checks_detection(scan: &UrlScanResult) -> DetectionResult {
@@ -961,5 +977,43 @@ mod tests {
             .find(|d| d.engine_name == ENGINE_NAME)
             .unwrap();
         assert_eq!(d.verdict, ThreatVerdict::Unknown);
+    }
+
+    #[tokio::test]
+    async fn the_url_model_never_votes_on_a_page_served_by_a_well_known_site() {
+        use super::super::url_model::{UrlModelOutcome, ENGINE_NAME};
+        let mut scan = blocked_scan().await;
+        scan.url_model = Some(UrlModelOutcome::Scored {
+            verdict: "malicious".into(),
+            probability: 0.95,
+            page_used: true,
+            model_version: "url-1".into(),
+            quality_gate_passed: true,
+            votes: true,
+            explanation: json!({}),
+            elapsed_ms: 1,
+        });
+        let verdict_for = |scan: &UrlScanResult| {
+            url_detections(scan, false)
+                .into_iter()
+                .find(|d| d.engine_name == ENGINE_NAME)
+                .unwrap()
+                .verdict
+        };
+        let start = "https://pp-verify.top/a".to_string();
+        for (end, expected) in [
+            ("https://www.paypal.com/signin", ThreatVerdict::Unknown),
+            ("https://pp-verify.top/b", ThreatVerdict::Malicious),
+            // Storage and free hosting are under popular domains, but anyone
+            // can put a page there.
+            (
+                "https://storage.googleapis.com/kit/login.html",
+                ThreatVerdict::Malicious,
+            ),
+            ("https://paypal-verify.github.io/", ThreatVerdict::Malicious),
+        ] {
+            scan.redirect_chain = vec![start.clone(), end.to_string()];
+            assert_eq!(verdict_for(&scan), expected, "{end}");
+        }
     }
 }

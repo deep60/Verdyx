@@ -1003,7 +1003,10 @@ impl UrlScanner {
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok()),
         );
-        Ok((read_body_limited(response, MAX_FETCH_BYTES).await?, model_page))
+        Ok((
+            read_body_limited(response, MAX_FETCH_BYTES).await?,
+            model_page,
+        ))
     }
 
     /// Fetch and analyze page content. Returns the page too, for the URL
@@ -1342,6 +1345,13 @@ fn is_popular_site(host: &str) -> bool {
             _ => return false,
         }
     }
+}
+
+/// A well-known site's own page: popular, and not storage or free hosting
+/// where anyone can put a page.
+pub(crate) fn is_well_known_site(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    super::phishing_pages::hosting_kind(&host).is_none() && is_popular_site(&host)
 }
 
 /// Brands that are also everyday words: they count only as a separate word
