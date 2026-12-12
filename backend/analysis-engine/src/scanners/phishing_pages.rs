@@ -29,7 +29,7 @@ use super::ThreatLevel;
 /// Cloud storage services: they serve files, not websites. An HTML page
 /// stored there is unusual, and a sign-in page there is a phishing kit.
 /// Matched as a host suffix, or by the rules in [`storage_provider`].
-const STORAGE_SUFFIXES: &[(&str, &str)] = &[
+pub(crate) const STORAGE_SUFFIXES: &[(&str, &str)] = &[
     ("backblazeb2.com", "Backblaze B2"),
     ("storage.googleapis.com", "Google Cloud Storage"),
     ("firebasestorage.googleapis.com", "Firebase Storage"),
@@ -55,7 +55,7 @@ const STORAGE_SUFFIXES: &[(&str, &str)] = &[
 
 /// Free hosting and site builders. Plenty of genuine sites live here, so a
 /// page here is suspicious only when it also names a brand and asks to sign in.
-const FREE_HOST_SUFFIXES: &[(&str, &str)] = &[
+pub(crate) const FREE_HOST_SUFFIXES: &[(&str, &str)] = &[
     ("github.io", "GitHub Pages"),
     ("pages.dev", "Cloudflare Pages"),
     ("workers.dev", "Cloudflare Workers"),

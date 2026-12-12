@@ -2,7 +2,10 @@
 # Ampere A1 VM (arm64) next to the main 1 GB VM.
 #
 #   clamav      clamd, ~1.2 GB for its signature database
-#   ml-service  the EMBER2024 Windows-program model, ~200 MB
+#   ml-service     the EMBER2024 Windows-program model, ~200 MB
+#   url-collector  gathers dated phishing and benign pages to train the URL
+#                  model (ml/README.md, stage 3). No ports; up to 10 GB in
+#                  ./url-data.
 #
 # Both listen on the worker's PRIVATE address only, so they are reachable from
 # the main VM over the VCN and never from the internet. setup.sh also limits
@@ -49,6 +52,30 @@ services:
       - ./ml-models/pe:/models/pe:ro
     mem_limit: 1g
 
+  # Collects pages for the URL model: new links from public phishing feeds
+  # every hour, and about 500 benign pages a day. It fetches untrusted links,
+  # so it has no ports, refuses private addresses, and runs no JavaScript.
+  # The two keys are optional: they only mark which phishing links the feeds
+  # Verdyx votes with had missed, for the training report.
+  url-collector:
+    image: ghcr.io/deep60/verdyx-ml-service:latest
+    container_name: verdyx-url-collector
+    restart: unless-stopped
+    command: ["python", "-m", "verdyx_ml.collect_urls"]
+    environment:
+      - URL_DATA_DIR=/data
+      - URL_COLLECT_BENIGN_PER_DAY=500
+      - URL_COLLECT_MAX_GB=10
+      - ABUSE_CH_API_KEY=${ABUSE_CH_API_KEY:-}
+      - GOOGLE_SAFE_BROWSING_API_KEY=${GOOGLE_SAFE_BROWSING_API_KEY:-}
+    volumes:
+      - ./url-data:/data
+    mem_limit: 512m
+    # The image's healthcheck probes the ML service's port, which this
+    # container doesn't serve.
+    healthcheck:
+      disable: true
+
   # Same pull-based updates as the main VM: CI pushes :latest, this restarts.
   watchtower:
     image: containrrr/watchtower:latest
@@ -59,7 +86,7 @@ services:
     environment:
       - WATCHTOWER_POLL_INTERVAL=300
       - WATCHTOWER_CLEANUP=true
-    command: verdyx-clamav verdyx-ml-service
+    command: verdyx-clamav verdyx-ml-service verdyx-url-collector
 
 volumes:
   clamav_db:

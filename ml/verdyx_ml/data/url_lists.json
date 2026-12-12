@@ -1,0 +1,288 @@
+{
+  "impersonated_brands": [
+    "paypal",
+    "amazon",
+    "google",
+    "microsoft",
+    "apple",
+    "facebook",
+    "instagram",
+    "whatsapp",
+    "netflix",
+    "linkedin",
+    "outlook",
+    "office365",
+    "dropbox",
+    "adobe",
+    "coinbase",
+    "binance",
+    "metamask",
+    "steam",
+    "xfinity",
+    "comcast",
+    "docusign",
+    "sharepoint",
+    "onedrive",
+    "icloud",
+    "yahoo",
+    "wellsfargo",
+    "bankofamerica",
+    "americanexpress",
+    "verizon",
+    "fedex",
+    "usps",
+    "dhl",
+    "chase"
+  ],
+  "brand_owned_sites": [
+    "microsoftonline",
+    "microsoftstore",
+    "googleapis",
+    "googleusercontent",
+    "googlevideo",
+    "googlesyndication",
+    "googletagmanager",
+    "paypalobjects",
+    "amazonaws",
+    "amazonpay",
+    "amazonvideo",
+    "facebookcorewwwi",
+    "steampowered",
+    "steamcommunity",
+    "steamstatic",
+    "adobelogin",
+    "netflixtechblog",
+    "wellsfargoadvisors",
+    "xfinitymobile",
+    "icloud-content",
+    "comcastbusiness"
+  ],
+  "word_brands": [
+    "apple",
+    "steam",
+    "chase",
+    "dhl",
+    "usps",
+    "icloud"
+  ],
+  "storage_suffixes": [
+    [
+      "backblazeb2.com",
+      "Backblaze B2"
+    ],
+    [
+      "storage.googleapis.com",
+      "Google Cloud Storage"
+    ],
+    [
+      "firebasestorage.googleapis.com",
+      "Firebase Storage"
+    ],
+    [
+      "storage.cloud.google.com",
+      "Google Cloud Storage"
+    ],
+    [
+      "blob.core.windows.net",
+      "Azure Blob Storage"
+    ],
+    [
+      "web.core.windows.net",
+      "Azure Storage static website"
+    ],
+    [
+      "r2.dev",
+      "Cloudflare R2"
+    ],
+    [
+      "digitaloceanspaces.com",
+      "DigitalOcean Spaces"
+    ],
+    [
+      "linodeobjects.com",
+      "Linode Object Storage"
+    ],
+    [
+      "wasabisys.com",
+      "Wasabi"
+    ],
+    [
+      "myqcloud.com",
+      "Tencent Cloud Object Storage"
+    ],
+    [
+      "aliyuncs.com",
+      "Alibaba Cloud OSS"
+    ],
+    [
+      "cloudflare-ipfs.com",
+      "an IPFS gateway"
+    ],
+    [
+      "ipfs.io",
+      "an IPFS gateway"
+    ],
+    [
+      "dweb.link",
+      "an IPFS gateway"
+    ],
+    [
+      "w3s.link",
+      "an IPFS gateway"
+    ],
+    [
+      "nftstorage.link",
+      "an IPFS gateway"
+    ],
+    [
+      "mypinata.cloud",
+      "an IPFS gateway"
+    ],
+    [
+      "gateway.pinata.cloud",
+      "an IPFS gateway"
+    ],
+    [
+      "4everland.io",
+      "an IPFS gateway"
+    ],
+    [
+      "fleek.co",
+      "an IPFS gateway"
+    ]
+  ],
+  "free_host_suffixes": [
+    [
+      "github.io",
+      "GitHub Pages"
+    ],
+    [
+      "pages.dev",
+      "Cloudflare Pages"
+    ],
+    [
+      "workers.dev",
+      "Cloudflare Workers"
+    ],
+    [
+      "netlify.app",
+      "Netlify"
+    ],
+    [
+      "vercel.app",
+      "Vercel"
+    ],
+    [
+      "web.app",
+      "Firebase Hosting"
+    ],
+    [
+      "firebaseapp.com",
+      "Firebase Hosting"
+    ],
+    [
+      "glitch.me",
+      "Glitch"
+    ],
+    [
+      "onrender.com",
+      "Render"
+    ],
+    [
+      "herokuapp.com",
+      "Heroku"
+    ],
+    [
+      "azurewebsites.net",
+      "Azure App Service"
+    ],
+    [
+      "weebly.com",
+      "Weebly"
+    ],
+    [
+      "weeblysite.com",
+      "Weebly"
+    ],
+    [
+      "wixsite.com",
+      "Wix"
+    ],
+    [
+      "blogspot.com",
+      "Blogger"
+    ],
+    [
+      "webflow.io",
+      "Webflow"
+    ],
+    [
+      "godaddysites.com",
+      "GoDaddy Websites"
+    ],
+    [
+      "square.site",
+      "Square Online"
+    ],
+    [
+      "framer.website",
+      "Framer"
+    ],
+    [
+      "framer.app",
+      "Framer"
+    ],
+    [
+      "framer.ai",
+      "Framer"
+    ],
+    [
+      "systeme.io",
+      "Systeme.io"
+    ],
+    [
+      "replit.app",
+      "Replit"
+    ],
+    [
+      "repl.co",
+      "Replit"
+    ],
+    [
+      "surge.sh",
+      "Surge"
+    ],
+    [
+      "000webhostapp.com",
+      "000webhost"
+    ],
+    [
+      "notion.site",
+      "Notion"
+    ],
+    [
+      "gitbook.io",
+      "GitBook"
+    ],
+    [
+      "jimdosite.com",
+      "Jimdo"
+    ],
+    [
+      "yolasite.com",
+      "Yola"
+    ],
+    [
+      "mystrikingly.com",
+      "Strikingly"
+    ],
+    [
+      "carrd.co",
+      "Carrd"
+    ],
+    [
+      "translate.goog",
+      "the Google Translate proxy"
+    ]
+  ]
+}

@@ -123,3 +123,69 @@ def trained_bundle(ember_dir, tmp_path_factory) -> Path:
     )
     assert code == 0
     return out
+
+
+# ── URL model ────────────────────────────────────────────────────────────────
+
+URL_T0 = 1_780_000_000
+
+
+def write_url_shards(out: Path, days: int = 42, per_day: int = 48, seed: int = 11) -> Path:
+    """Six weeks of synthetic collector shards: phishing kits on random hosts,
+    and plain or real-login-looking pages on their own sites."""
+    import base64
+    import gzip
+    import json
+
+    from url_fixtures import login_page, phish_page, plain_page, unique_text
+
+    rng = random.Random(seed)
+    brands = ["paypal", "amazon", "netflix", "microsoft", "dropbox"]
+    tlds = ["top", "xyz", "online", "site", "click"]
+    out.mkdir(parents=True, exist_ok=True)
+    for day in range(days):
+        stamp = datetime.fromtimestamp(URL_T0 + day * 86_400, timezone.utc).strftime("%Y-%m-%d")
+        lines = []
+        for i in range(per_day):
+            ts = URL_T0 + day * 86_400 + i * 60
+            token = unique_text(rng.getrandbits(40))
+            if i % 2 == 0:
+                brand = rng.choice(brands)
+                host = f"{brand}-{rng.choice(['verify', 'secure', 'login'])}-{rng.getrandbits(24):x}.{rng.choice(tlds)}"
+                url, html, label, ref = f"https://{host}/signin/{brand}.html", phish_page(brand) + token, 1, False
+                missed = rng.random() < 0.3
+            elif i % 10 == 1:
+                brand = rng.choice(brands)
+                host = f"www.{brand}{rng.getrandbits(16):x}.com"
+                url, html, label, ref, missed = f"https://{host}/login", login_page(brand) + token, 0, True, None
+            else:
+                host = f"{rng.choice(['garden', 'news', 'shop', 'blog'])}{rng.getrandbits(24):x}.org"
+                url, html, label, ref, missed = f"https://{host}/", plain_page() + token, 0, False, None
+            lines.append(json.dumps({
+                "url": url, "final_url": url, "redirects": [],
+                "html_gz_b64": base64.b64encode(gzip.compress(html.encode())).decode(),
+                "first_seen": ts, "fetched_at": ts, "label": label,
+                "source": "testfeed" if label else "tranco", "status": "ok", "http_status": 200,
+                "missed_by_feeds": missed, "reference_login": ref,
+            }))  # fmt: skip
+        with gzip.open(out / f"{stamp}.jsonl.gz", "wt") as f:
+            f.write("\n".join(lines) + "\n")
+    return out
+
+
+@pytest.fixture(scope="session")
+def url_data_dir(tmp_path_factory) -> Path:
+    return write_url_shards(tmp_path_factory.mktemp("url-data"))
+
+
+URL_TRAIN_ARGS = ["--max-rounds", "80", "--early-stopping", "20", "--num-leaves", "8", "--min-data-in-leaf", "5", "--workers", "2"]
+
+
+@pytest.fixture(scope="session")
+def url_bundle(url_data_dir, tmp_path_factory) -> Path:
+    from verdyx_ml import train_url
+
+    out = tmp_path_factory.mktemp("url-bundle")
+    code = train_url.main(["--data-dir", str(url_data_dir), "--out-dir", str(out), "--version", "url-test", "--min-test-benign", "50", *URL_TRAIN_ARGS])
+    assert code == 0, (out / "report.md").read_text()
+    return out

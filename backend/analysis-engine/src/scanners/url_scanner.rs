@@ -1503,6 +1503,43 @@ mod tests {
     use super::certificate_facts;
     use super::*;
 
+    /// The URL model (ml/verdyx_ml) reads a copy of these lists. Only tests
+    /// compile this, so the Docker build, whose context is `backend/`, never
+    /// needs the file outside it.
+    #[test]
+    fn url_lists_json_matches_the_scanner() {
+        let json: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../ml/verdyx_ml/data/url_lists.json"))
+                .expect("url_lists.json parses");
+        let strings =
+            |key: &str| -> Vec<String> { serde_json::from_value(json[key].clone()).expect(key) };
+        let pairs = |key: &str| -> Vec<(String, String)> {
+            serde_json::from_value(json[key].clone()).expect(key)
+        };
+        let owned = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let owned_pairs = |list: &[(&str, &str)]| {
+            list.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(strings("impersonated_brands"), owned(IMPERSONATED_BRANDS));
+        assert_eq!(strings("brand_owned_sites"), owned(BRAND_OWNED_SITES));
+        assert_eq!(strings("word_brands"), owned(WORD_BRANDS));
+        assert_eq!(
+            pairs("storage_suffixes"),
+            owned_pairs(super::super::phishing_pages::STORAGE_SUFFIXES)
+        );
+        assert_eq!(
+            pairs("free_host_suffixes"),
+            owned_pairs(super::super::phishing_pages::FREE_HOST_SUFFIXES)
+        );
+        assert_eq!(
+            include_str!("../../../../ml/verdyx_ml/data/popular_domains.txt"),
+            include_str!("data/popular_domains.txt"),
+            "ml/verdyx_ml/data/popular_domains.txt must be a copy of the scanner's list"
+        );
+    }
+
     fn feed_match(source: &str, match_type: &str) -> ThreatIntelMatch {
         ThreatIntelMatch {
             source: source.to_string(),
