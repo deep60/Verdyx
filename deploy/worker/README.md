@@ -173,9 +173,38 @@ The log shows how many new links each feed gave, and a file for today's date
 appears. After about 4 weeks there's enough data to train; `ml/README.md` has
 the steps.
 
+## 8. Install the URL model (after training)
+
+Once you've trained a URL bundle on your Mac (`ml/README.md`, stage 3), copy
+it to the worker:
+
+```bash
+scp -i ~/.ssh/verdyx-oracle ./url-bundle/{model.txt,calibration.json,bundle.json,report.md} ubuntu@<WORKER_PUBLIC_IP>:/tmp/
+```
+
+```bash
+ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'sudo mkdir -p /opt/verdyx-worker/ml-models/url && sudo mv /tmp/model.txt /tmp/calibration.json /tmp/bundle.json /tmp/report.md /opt/verdyx-worker/ml-models/url/ && cd /opt/verdyx-worker && sudo docker compose up -d ml-service'
+```
+
+From the main VM, `curl -s http://<WORKER_PRIVATE_IP>:8090/health` should now
+show `"url_model": {"loaded": true, ...}`.
+
+Then add these lines to `/opt/verdyx/.env` on the main VM, and recreate the
+engine as in step 6:
+
+```
+URL_MODEL_URL=http://<WORKER_PRIVATE_IP>:8090
+URL_MODEL_VOTE=auto
+URL_MODEL_TIMEOUT_SECS=10
+```
+
+`https://api.verdyx.dev/api/v1/engines` then lists **URL Model**. It shows
+`online` if the model passed its quality gate and votes, or `advisory` if it
+didn't.
+
 ## Updates
 
 Watchtower on the worker pulls new `ml-service` (which the collector also runs) and ClamAV images. clamd also
 updates its own signatures several times a day. To install a newly trained
-model, replace the files in `/opt/verdyx-worker/ml-models/pe` and run
-`sudo docker restart verdyx-ml-service`.
+model, replace the files in `/opt/verdyx-worker/ml-models/pe` (or `ml-models/url`
+for the URL model) and run `sudo docker restart verdyx-ml-service`.

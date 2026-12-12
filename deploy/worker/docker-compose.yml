@@ -16,6 +16,7 @@
 #   ENABLE_CLAMAV=true
 #   CLAMAV_HOST=<WORKER_PRIVATE_IP>:3310
 #   PE_MODEL_URL=http://<WORKER_PRIVATE_IP>:8090
+#   URL_MODEL_URL=http://<WORKER_PRIVATE_IP>:8090   (once a URL bundle is installed)
 #   ML_SERVICE_TOKEN=<same token as here>
 
 services:
@@ -45,11 +46,13 @@ services:
       - "${WORKER_PRIVATE_IP:?set WORKER_PRIVATE_IP in .env}:8090:8090"
     environment:
       - ML_PE_BUNDLE_DIR=/models/pe
+      - ML_URL_BUNDLE_DIR=/models/url
       - ML_SERVICE_TOKEN=${ML_SERVICE_TOKEN:?set ML_SERVICE_TOKEN in .env}
       # The A1 has room for a few at once.
       - ML_MAX_CONCURRENT=${ML_MAX_CONCURRENT:-2}
     volumes:
       - ./ml-models/pe:/models/pe:ro
+      - ./ml-models/url:/models/url:ro
     mem_limit: 1g
 
   # Collects pages for the URL model: new links from public phishing feeds

@@ -63,6 +63,22 @@ Optional engines provide deeper detection capabilities but depend on system libr
   - Reports `online` when the deployed model passed its quality gate, and `advisory` when it did not.
   - Only Windows programs (`.exe`, `.dll`) are sent to it.
 
+### 2.4 URL Model (`url_model`)
+- **No Cargo feature**: the model runs in the same ML service (`POST /v1/url/score`), a LightGBM classifier on the URL, its redirects and the page the URL scanner already fetched.
+- **Configuration**:
+  - `URL_MODEL_URL` points the engine at the service; unset means the engine is absent.
+  - `URL_MODEL_VOTE` (`auto`, `always`, `never`) decides whether it votes. With `auto`, it votes only when the deployed model passed its quality gate.
+  - `URL_MODEL_TIMEOUT_SECS` (default 10) bounds each request.
+  - `ML_SERVICE_TOKEN` is shared with the Windows program model.
+- **Voting**:
+  - It never votes on a trusted or well-known host.
+  - It is never strong evidence, so it can't overrule the other engines alone.
+  - When it doesn't vote, its prediction is shown as advisory.
+- **Health Detection**:
+  - Reports `online` when it votes, `advisory` when it doesn't, and `unavailable` when the service or its URL bundle is missing.
+  - A timeout or error during a scan gives an unavailable detection, never a verdict.
+  - The page itself is never stored: only the model's answer is saved with the scan.
+
 ---
 
 ## 3. Engine Health & Status Reporting
@@ -88,7 +104,8 @@ Returns a comprehensive capability report:
   "optionalEngines": [
     "yara_engine",
     "clamav",
-    "pe_model"
+    "pe_model",
+    "url_model"
   ],
   "engines": [
     {

@@ -212,7 +212,30 @@ Its sections, in order:
 - **Address only:** how it does when the page is down.
 - **Data:** the splits, their dates, and what was dropped and why.
 
-### 6. Retrain monthly
+### 6. Deploy
+
+Copy the bundle to `/opt/verdyx-worker/ml-models/url` on the worker, restart
+`verdyx-ml-service`, and set `URL_MODEL_URL` on the main VM. The worker README
+has the commands, in
+[section 8](../deploy/worker/README.md#8-install-the-url-model-after-training).
+
+The URL scanner then sends the model each URL it scans: the address, the
+redirects and the page it already fetched. Only the model's answer is stored
+with the scan, never the page.
+
+Settings on the engine side, in `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `URL_MODEL_URL` | unset (off) | ML service address |
+| `URL_MODEL_VOTE` | `auto` | `auto`: vote only if the gate passed. `always` / `never` |
+| `URL_MODEL_TIMEOUT_SECS` | 10 | Per-URL timeout; a slow answer is "unavailable", never a verdict |
+| `ML_SERVICE_TOKEN` | unset | Shared with the PE model |
+
+It never votes on well-known sites, and it is never strong enough to
+overrule the other engines on its own.
+
+### 7. Retrain monthly
 
 Copy the newest data and train again. The newest weeks become the test set
 each time, so the report shows how the model holds up on phishing it has
@@ -248,6 +271,6 @@ the features are identical to 0.7.1's, value for value.
 |---|---|---|
 | 1 | PE model: LightGBM on EMBER2024, time-split testing, calibration, SHAP, quality gate | **done** (needs your training run) |
 | 2 | Byte-level deep model (MalConv2) on SOREL-20M/BODMAS for packed and new malware | next; needs a GPU to train and more RAM than the 1 GB box to serve |
-| 3 | URL and phishing: LightGBM on the address and the fetched page, trained on dated pages the worker collects | collecting (this PR); serving and the engine vote next |
+| 3 | URL and phishing: LightGBM on the address and the fetched page, trained on dated pages the worker collects | **built**: collecting on the worker; train after about 4 weeks of data |
 | — | Family labels: EMBER2024 already has a family per sample (it's in the report) | planned, after stage 2 |
 | — | Analyst feedback: settled disputes become training labels | planned |

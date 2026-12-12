@@ -187,6 +187,7 @@ For development setup, tests and production deployment, see [`docs/deployment/lo
 | Signatures and heuristics | Byte signatures and scored behaviour patterns | ✅ |
 | ClamAV | Open-source antivirus | ✅ |
 | Windows program model | LightGBM model trained on EMBER2024 | ✅ |
+| URL model | LightGBM on the address and the page, trained on dated phishing pages | ✅ once its quality gate passes |
 | Office, PDF, Android and script analyzers | Format-specific deep inspection | ✅ |
 | URL checks and threat-intel feeds | Redirects, TLS, look-alikes, URLhaus, ThreatFox, Safe Browsing, VirusTotal | ✅ |
 

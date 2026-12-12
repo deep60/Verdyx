@@ -18,6 +18,7 @@ use url::{Host, Url};
 use uuid::Uuid;
 
 use super::abuse_ch::{AbuseChClient, ThreatIntelMatch, ThreatIntelReport};
+use super::url_model::{UrlModelClient, UrlModelConfig, UrlModelOutcome};
 use super::url_policy::{
     is_fetch_refusal, is_public_ip, parse_certificate, refusal, validate_url_policy,
     MAX_FETCH_BYTES,
@@ -77,6 +78,36 @@ pub struct UrlScanResult {
     /// destination was blocked and nothing was looked up.
     #[serde(default)]
     pub reputation: Option<UrlReputationReport>,
+    /// What the URL model said, from the address and the fetched page.
+    /// `None` when it isn't configured, the URL was blocked, or the scan was
+    /// stored before the model existed.
+    #[serde(default)]
+    pub url_model: Option<UrlModelOutcome>,
+}
+
+/// Whether a fetched response is a page the URL model was trained on: the
+/// collector keeps only successful HTML or text pages, so a download, a PDF
+/// or an error page is scored on the address alone.
+pub(crate) fn is_model_page(status: u16, content_type: Option<&str>) -> bool {
+    if !(200..300).contains(&status) {
+        return false;
+    }
+    match content_type {
+        None => true,
+        Some(ct) => {
+            let ct = ct.trim().to_ascii_lowercase();
+            ct.is_empty() || ct.contains("html") || ct.starts_with("text/")
+        }
+    }
+}
+
+/// The URL model's view of a redirect chain (start URL first): the final URL
+/// when there were redirects, and every URL that redirected.
+pub(crate) fn url_model_route(chain: &[String]) -> (Option<String>, Vec<String>) {
+    match chain.split_last() {
+        Some((last, rest)) if !rest.is_empty() => (Some(last.clone()), rest.to_vec()),
+        _ => (None, vec![]),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,6 +202,7 @@ pub struct UrlScanner {
     url_shortener_domains: Vec<String>,
     trusted_domains: Vec<String>,
     phishing_keywords: Vec<String>,
+    url_model: UrlModelClient,
 }
 
 #[async_trait::async_trait]
@@ -211,10 +243,16 @@ impl Scanner for UrlScanner {
             }
         };
 
+        let url_model = UrlModelClient::new(UrlModelConfig::default());
+        if url_model.is_configured() {
+            info!("URL scanner: URL model on");
+        }
+
         Ok(Self {
             config,
             abuse_ch,
             reputation,
+            url_model,
             blocklist_domains: Self::load_blocklist_domains(),
             blocklist_keywords: Self::load_blocklist_keywords(),
             suspicious_tlds: Self::load_suspicious_tlds(),
@@ -436,12 +474,17 @@ impl Scanner for UrlScanner {
         }
 
         // Fetch page content only when the submitted URL itself is allowed.
-        // Redirects inside the fetch are validated the same way.
+        // Redirects inside the fetch are validated the same way. The page is
+        // kept only for the URL model, below, and is never stored.
+        let mut page_html: Option<String> = None;
         let content_analysis = if start_blocked {
             None
         } else {
             match self.analyze_content(&parsed).await {
-                Ok(content) => Some(content),
+                Ok((content, html)) => {
+                    page_html = html;
+                    Some(content)
+                }
                 Err(e) => {
                     let msg = e.to_string();
                     if is_fetch_refusal(&msg) {
@@ -453,6 +496,23 @@ impl Scanner for UrlScanner {
                 }
             }
         };
+
+        // The URL model scores the address, the redirects and the page, if
+        // there is one. A blocked URL is never sent.
+        let url_model = if start_blocked {
+            None
+        } else {
+            let (final_url, redirects) = url_model_route(&redirect_chain);
+            self.url_model
+                .score(
+                    url_string,
+                    final_url.as_deref(),
+                    &redirects,
+                    page_html.as_deref(),
+                )
+                .await
+        };
+        drop(page_html);
 
         for reason in &fetch_denials {
             base_result.add_finding(Finding {
@@ -536,6 +596,7 @@ impl Scanner for UrlScanner {
             content_analysis,
             threat_intel,
             reputation,
+            url_model,
         })
     }
 
@@ -566,6 +627,13 @@ impl Scanner for UrlScanner {
 }
 
 impl UrlScanner {
+    /// Use this URL model client instead of the one configured from the
+    /// environment.
+    pub fn with_url_model(mut self, client: UrlModelClient) -> Self {
+        self.url_model = client;
+        self
+    }
+
     /// Analyze URL structure
     fn analyze_url(&self, parsed: &Url) -> UrlInfo {
         let domain = parsed.host_str().unwrap_or("").to_string();
@@ -900,6 +968,11 @@ impl UrlScanner {
     /// Redirects are followed manually so each hop is policy-checked and
     /// DNS-pinned. The body is capped.
     async fn fetch_html(&self, url: &Url) -> Result<String> {
+        Ok(self.fetch_final_page(url).await?.0)
+    }
+
+    /// The final page's body, and whether it is a page the URL model may see.
+    async fn fetch_final_page(&self, url: &Url) -> Result<(String, bool)> {
         let mut current = url.clone();
         let mut seen = Vec::new();
         let mut final_response = None;
@@ -923,12 +996,23 @@ impl UrlScanner {
         }
 
         let response = final_response.ok_or_else(|| anyhow!("too many redirects"))?;
-        read_body_limited(response, MAX_FETCH_BYTES).await
+        let model_page = is_model_page(
+            response.status().as_u16(),
+            response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+        );
+        Ok((
+            read_body_limited(response, MAX_FETCH_BYTES).await?,
+            model_page,
+        ))
     }
 
-    /// Fetch and analyze page content.
-    async fn analyze_content(&self, url: &Url) -> Result<ContentAnalysis> {
-        let html = self.fetch_html(url).await?;
+    /// Fetch and analyze page content. Returns the page too, for the URL
+    /// model, when it is one the model may see.
+    async fn analyze_content(&self, url: &Url) -> Result<(ContentAnalysis, Option<String>)> {
+        let (html, model_page) = self.fetch_final_page(url).await?;
         let html_lower = html.to_lowercase();
 
         let has_login_form = html_lower.contains("<form")
@@ -957,14 +1041,17 @@ impl UrlScanner {
 
         let signals = super::phishing_pages::page_signals(&html, url.host_str().unwrap_or(""));
 
-        Ok(ContentAnalysis {
-            title,
-            has_login_form,
-            has_password_field,
-            external_links_count,
-            suspicious_scripts,
-            signals,
-        })
+        Ok((
+            ContentAnalysis {
+                title,
+                has_login_form,
+                has_password_field,
+                external_links_count,
+                suspicious_scripts,
+                signals,
+            },
+            model_page.then_some(html),
+        ))
     }
 
     /// Load blocklist domains
@@ -1258,6 +1345,13 @@ fn is_popular_site(host: &str) -> bool {
             _ => return false,
         }
     }
+}
+
+/// A well-known site's own page: popular, and not storage or free hosting
+/// where anyone can put a page.
+pub(crate) fn is_well_known_site(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    super::phishing_pages::hosting_kind(&host).is_none() && is_popular_site(&host)
 }
 
 /// Brands that are also everyday words: they count only as a separate word
@@ -1599,6 +1693,75 @@ mod tests {
         ));
     }
     use crate::scanners::url_policy::{is_public_ip, parse_certificate, validate_url_policy};
+
+    #[test]
+    fn only_real_pages_are_shown_to_the_url_model() {
+        assert!(is_model_page(200, Some("text/html; charset=utf-8")));
+        assert!(is_model_page(200, Some("application/xhtml+xml")));
+        assert!(is_model_page(200, Some("text/plain")));
+        assert!(is_model_page(200, None));
+        assert!(!is_model_page(200, Some("application/pdf")));
+        assert!(!is_model_page(200, Some("application/octet-stream")));
+        assert!(!is_model_page(404, Some("text/html")));
+        assert!(!is_model_page(503, None));
+    }
+
+    #[test]
+    fn the_url_model_is_told_the_final_url_and_the_redirects() {
+        let chain = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            url_model_route(&chain(&["https://a.example/"])),
+            (None, vec![])
+        );
+        assert_eq!(
+            url_model_route(&chain(&[
+                "https://a.example/",
+                "https://b.example/",
+                "https://c.example/x"
+            ])),
+            (
+                Some("https://c.example/x".to_string()),
+                chain(&["https://a.example/", "https://b.example/"])
+            )
+        );
+        assert_eq!(url_model_route(&[]), (None, vec![]));
+    }
+
+    #[tokio::test]
+    async fn a_blocked_url_is_never_sent_to_the_url_model() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        let router = Router::new().route(
+            "/v1/url/score",
+            post(move || {
+                let counter = counter.clone();
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Json(serde_json::json!({"verdict": "malicious", "probability": 0.9}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let scanner = UrlScanner::new(UrlScannerConfig::default())
+            .unwrap()
+            .with_url_model(super::super::url_model::UrlModelClient::new(
+                super::super::url_model::UrlModelConfig {
+                    url: Some(format!("http://{addr}")),
+                    timeout: Duration::from_secs(2),
+                    token: None,
+                    vote: crate::analyzers::pe_model_analyzer::VotePolicy::Auto,
+                },
+            ));
+        let result = scanner.scan(b"http://10.0.0.1/login", None).await.unwrap();
+        assert!(result.url_model.is_none());
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+    }
 
     #[tokio::test]
     async fn test_url_scanner_creation() {

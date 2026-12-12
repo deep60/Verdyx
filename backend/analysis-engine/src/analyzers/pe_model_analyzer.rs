@@ -49,7 +49,7 @@ pub enum VotePolicy {
 }
 
 impl VotePolicy {
-    fn parse(value: &str) -> Self {
+    pub(crate) fn parse(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
             "always" | "true" => Self::Always,
             "never" | "false" => Self::Never,
