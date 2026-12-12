@@ -88,6 +88,8 @@ export function kindLabel(kind: string): string {
 
 export interface EngineBenchmarkRow {
   name: string;
+  /** Which files it's scored on, from the benchmark. */
+  scope?: string;
   /** Malware samples this engine was given. */
   samples: number;
   caught: number;
@@ -108,6 +110,7 @@ export function engineBenchmarkRows(data: BenchmarkData): EngineBenchmarkRow[] {
     .filter((e) => e.malware.total > 0)
     .map((e) => ({
       name: e.name.replace(/^Verdyx /, ""),
+      scope: e.scope,
       samples: e.malware.total,
       caught: e.malware.flagged,
       caughtPct: percent(e.malware, e.malware.flagged),
