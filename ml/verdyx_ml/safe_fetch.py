@@ -21,6 +21,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -118,6 +119,23 @@ def fetch(
             return Fetched(current, redirects, 0, None, "timed out")
         conn_cls = _HTTPS if parts.scheme == "https" else _HTTP
         conn = conn_cls(ip, host, port, timeout=remaining)
+        # The socket timeout bounds each read, not the whole fetch: a server
+        # sending one byte at a time would never trip it. At the deadline the
+        # socket is shut down, which ends any read in progress.
+        expired = threading.Event()
+
+        def _expire(conn=conn):
+            expired.set()
+            sock = conn.sock
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        watchdog = threading.Timer(remaining, _expire)
+        watchdog.daemon = True
+        watchdog.start()
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         try:
             conn.request(
@@ -139,16 +157,21 @@ def fetch(
             if not ctype or "html" in ctype or ctype.startswith("text/"):
                 chunks, size = [], 0
                 while size < max_bytes:
-                    if time.monotonic() > deadline:
-                        break
+                    if expired.is_set() or time.monotonic() > deadline:
+                        return Fetched(current, redirects, status, None, "timed out")
                     chunk = resp.read(min(_CHUNK, max_bytes - size))
                     if not chunk:
                         break
                     chunks.append(chunk)
                     size += len(chunk)
+                if expired.is_set():
+                    return Fetched(current, redirects, status, None, "timed out")
                 body = b"".join(chunks)
             return Fetched(current, redirects, status, body, None)
         except (OSError, http.client.HTTPException, ValueError) as e:
+            if expired.is_set():
+                return Fetched(current, redirects, 0, None, "timed out")
             return Fetched(current, redirects, 0, None, f"{type(e).__name__}: {e}"[:200])
         finally:
+            watchdog.cancel()
             conn.close()

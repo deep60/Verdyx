@@ -141,3 +141,56 @@ def test_non_html_bodies_are_not_kept(server):
     routes["/f.zip"] = (200, {"Content-Type": "application/zip"}, b"PK\x03\x04")
     got = fetch(f"http://site.example:{port}/f.zip", resolver=resolver_for({"site.example": ["127.0.0.1"]}), allow=only_loopback)
     assert got.status == 200 and got.html is None and got.error is None
+
+
+def _drip_server(headers_first: bool):
+    """A server that sends one byte every 0.3 s, forever."""
+    import time as _time
+
+    lsock = socket.socket()
+    lsock.bind(("127.0.0.1", 0))
+    lsock.listen(4)
+    stop = threading.Event()
+
+    def serve():
+        lsock.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _ = lsock.accept()
+            except OSError:
+                continue
+            try:
+                conn.recv(4096)
+                if headers_first:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 1000000\r\n\r\n")
+                    payload = b"a"
+                else:
+                    payload = b"HTTP/1.1 200 OK\r\nX-Slow: " + b"a" * 10_000
+                for i in range(len(payload) if not headers_first else 10_000):
+                    if stop.is_set():
+                        break
+                    conn.sendall(payload[i : i + 1] if not headers_first else payload)
+                    _time.sleep(0.3)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return lsock.getsockname()[1], stop
+
+
+@pytest.mark.parametrize("headers_first", [True, False], ids=["slow-body", "slow-headers"])
+def test_a_drip_feeding_server_cannot_hold_a_fetch_past_its_deadline(headers_first):
+    import time as _time
+
+    port, stop = _drip_server(headers_first)
+    try:
+        started = _time.monotonic()
+        got = fetch(f"http://slow.example:{port}/", timeout=1.5, resolver=resolver_for({"slow.example": ["127.0.0.1"]}), allow=only_loopback)
+        took = _time.monotonic() - started
+    finally:
+        stop.set()
+    assert took < 3, f"fetch took {took:.1f}s with a 1.5s deadline"
+    assert got.error == "timed out"
+    assert got.html is None
