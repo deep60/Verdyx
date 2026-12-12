@@ -173,3 +173,27 @@ def test_reads_the_phishpedia_layout(tmp_path):
         ("https://www.wikipedia.org/", 0, False),
     ]
     assert all(r.source == "bootstrap" and r.first_seen == 0 for r in got)
+
+
+def test_a_redirected_away_link_is_scored_and_grouped_by_its_own_address():
+    from verdyx_ml.url_features import extract
+
+    r = UrlRecord(
+        url="https://pp-secure-verify.top/a", final_url="https://www.paypal.com/signin",
+        redirects=["https://pp-secure-verify.top/a", "https://bit-hop.click/x"], html=None,
+        first_seen=T0, label=1, source="openphish", status="redirected_away", missed_by_feeds=None,
+    )  # fmt: skip
+    assert r.domain == "bit-hop.click"
+    got = to_split([r]).X[0]
+    want = extract("https://pp-secure-verify.top/a", "https://bit-hop.click/x", ["https://pp-secure-verify.top/a"], None).vector
+    assert np.array_equal(got, want, equal_nan=True)
+    brand = extract("https://pp-secure-verify.top/a", "https://www.paypal.com/signin", r.redirects, None).vector
+    assert not np.array_equal(got, brand, equal_nan=True)
+
+    one_hop = UrlRecord(
+        url="https://pp-secure-verify.top/a", final_url="https://www.paypal.com/",
+        redirects=["https://pp-secure-verify.top/a"], html=None, first_seen=T0, label=1,
+        source="openphish", status="redirected_away", missed_by_feeds=None,
+    )  # fmt: skip
+    assert one_hop.domain == "pp-secure-verify.top"
+    assert np.array_equal(to_split([one_hop]).X[0], extract("https://pp-secure-verify.top/a", None, [], None).vector, equal_nan=True)

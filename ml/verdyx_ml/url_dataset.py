@@ -51,12 +51,23 @@ class UrlRecord:
     reference_login: bool = False
 
     @property
+    def route(self) -> tuple[str, str | None, list[str]]:
+        """(url, final_url, redirects) as the model sees them. A link that
+        now redirects to a real brand's site ends at its last hop before the
+        brand, so the brand's own address is never labelled phishing."""
+        if self.status != "redirected_away" or not self.redirects:
+            return self.url, self.final_url, self.redirects
+        last = self.redirects[-1]
+        return self.url, (last if last != self.url else None), self.redirects[:-1]
+
+    @property
     def domain(self) -> str:
+        _, final, _ = self.route
         try:
-            host = urlsplit(self.final_url or self.url).hostname or ""
+            host = urlsplit(final or self.url).hostname or ""
         except ValueError:
             host = ""
-        return registered_domain(host) or (self.final_url or self.url)
+        return registered_domain(host) or (final or self.url)
 
     @property
     def page_hash(self) -> str | None:
@@ -237,7 +248,8 @@ def to_split(records: list[UrlRecord], augment_blank_frac: float = 0.0, seed: in
     page_used = np.zeros(n, dtype=bool)
     for i, r in enumerate(records):
         html = r.html if r.status == "ok" else None
-        e = extract(r.url, r.final_url, r.redirects, html)
+        url, final, redirects = r.route
+        e = extract(url, final, redirects, html)
         X[i] = e.vector
         page_used[i] = e.page_used
     y = np.array([r.label for r in records], dtype=np.int8)
