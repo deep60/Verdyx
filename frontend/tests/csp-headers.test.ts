@@ -25,3 +25,17 @@ describe("Content-Security-Policy", () => {
     expect(csp).toContain("frame-ancestors 'none'");
   });
 });
+
+describe("other security headers", () => {
+  it("sends every header the website grade checks for", () => {
+    for (const line of [
+      "Strict-Transport-Security: max-age=31536000",
+      "X-Content-Type-Options: nosniff",
+      "Referrer-Policy: strict-origin-when-cross-origin",
+      "Permissions-Policy:",
+      "Cross-Origin-Opener-Policy: same-origin",
+    ]) {
+      expect(headers).toContain(line);
+    }
+  });
+});
