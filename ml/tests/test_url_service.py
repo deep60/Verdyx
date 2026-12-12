@@ -99,7 +99,7 @@ def test_rejects_malformed_bodies(serve, data, code):
 
 
 def test_rejects_oversized_bodies(serve):
-    status, body = _score(serve(), {"url": "https://a.org/", "html": "x" * 700_000})
+    status, body = _score(serve(), {"url": "https://a.org/", "html": "x" * 4_000_000})
     assert status == 413
 
 
@@ -123,3 +123,12 @@ def test_key_header_is_required_when_set(serve):
     assert status == 401
     status, _ = _score(base, {"url": "https://a.org/"}, {KEY_HEADER: "s3"})
     assert status == 200
+
+
+@pytest.mark.parametrize("char", ['"', "\\", "\n", "\x00"], ids=["quotes", "backslashes", "newlines", "nul"])
+def test_a_512_kb_page_is_scored_however_much_json_escaping_it_needs(serve, char):
+    html = phish_page("paypal") + char * (512 * 1024 - len(phish_page("paypal")))
+    redirects = [f"https://hop{i}.example/" + "p" * 2000 for i in range(20)]
+    status, body = _score(serve(), {"url": "https://a.org/" + "q" * 8000, "final_url": "https://b.org/", "redirects": redirects, "html": html})
+    assert status == 200, body
+    assert body["page_used"] is True

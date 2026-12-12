@@ -41,8 +41,10 @@ from .url_features import extract as extract_url
 
 log = logging.getLogger("verdyx_ml")
 
-# 512 KB of HTML, plus the URLs and JSON escaping around it.
-URL_MAX_BYTES = 600 * 1024
+# 512 KB of HTML, in JSON. Escaping can grow it up to 6x (a control byte
+# becomes \u0000), plus the URLs: the limit is the worst case, so no real
+# page is refused for how it encodes.
+URL_MAX_BYTES = 3_500 * 1024
 MAX_REDIRECTS = 20
 
 
@@ -283,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
         self._run(lambda: model.score(data), "file")
 
     def _score_url(self) -> None:
-        data = self._read_body(URL_MAX_BYTES, "request", drain_up_to=4 * URL_MAX_BYTES)
+        data = self._read_body(URL_MAX_BYTES, "request", drain_up_to=2 * URL_MAX_BYTES)
         if data is None:
             return None
         req, why = _url_request(data)

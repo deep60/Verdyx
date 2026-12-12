@@ -115,6 +115,20 @@ fn truncate_at_char(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
+/// Control characters (other than tab and line breaks) become spaces: they
+/// carry nothing the model uses, and each costs 6 bytes of JSON.
+fn without_controls(s: &str) -> std::borrow::Cow<'_, str> {
+    let is_noise = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r');
+    if s.chars().any(is_noise) {
+        s.chars()
+            .map(|c| if is_noise(c) { ' ' } else { c })
+            .collect::<String>()
+            .into()
+    } else {
+        s.into()
+    }
+}
+
 impl UrlModelClient {
     pub fn new(config: UrlModelConfig) -> Self {
         let http = reqwest::Client::builder()
@@ -143,7 +157,7 @@ impl UrlModelClient {
             "url": url,
             "final_url": final_url,
             "redirects": redirects,
-            "html": html.map(|h| truncate_at_char(h, MAX_HTML_BYTES)),
+            "html": html.map(|h| without_controls(truncate_at_char(h, MAX_HTML_BYTES))),
         });
         let mut req = self.http.post(format!("{base}/v1/url/score")).json(&body);
         if let Some(t) = &self.config.token {
@@ -585,6 +599,23 @@ mod tests {
             panic!("expected unavailable")
         };
         assert!(reason.contains("no model bundle in /models/url"));
+    }
+
+    #[tokio::test]
+    async fn control_characters_are_not_sent() {
+        let seen = Arc::new(Mutex::new(None));
+        let base = serve(scoring_service(
+            reply("benign", 0.1, true),
+            Arc::new(AtomicUsize::new(0)),
+            seen.clone(),
+        ))
+        .await;
+        client(Some(base), VotePolicy::Auto, 5)
+            .score("https://a.example/", None, &[], Some("a\u{0}b\u{7}c\td\re\nf"))
+            .await
+            .unwrap();
+        let req = seen.lock().unwrap().clone().unwrap();
+        assert_eq!(req["html"], json!("a b c\td\re\nf"));
     }
 
     #[tokio::test]
