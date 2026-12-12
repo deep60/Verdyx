@@ -196,7 +196,7 @@ the gate fails. The gate, on the test weeks:
 - detection ≥ 60% at the malicious threshold;
 - false positives ≤ 0.3% at the malicious threshold;
 - calibration error ≤ 0.05;
-- at least 5,000 benign test pages, so the false-positive rate means something.
+- benign test pages from at least 5,000 different sites, so the false-positive rate means something (a real login page fetched every day counts once).
 
 ### 5. Read `report.md`
 

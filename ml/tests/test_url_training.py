@@ -34,7 +34,7 @@ def test_gate_fails_when_too_few_benign_test_rows(url_data_dir, tmp_path):
     assert code == 2
     meta = json.loads((tmp_path / META_FILE).read_text())
     failed = [c["check"] for c in meta["quality_gate"]["checks"] if not c["passed"]]
-    assert failed == ["benign test pages >= 5000"]
+    assert failed == ["benign test sites >= 5000"]
     assert (tmp_path / "model.txt").exists()
 
 
@@ -57,3 +57,11 @@ def test_pe_bundle_dir_is_refused_as_url(trained_bundle):
 def test_no_data_is_a_clear_error(tmp_path):
     with pytest.raises(SystemExit, match="no records"):
         train_url.main(["--data-dir", str(tmp_path / "empty"), "--out-dir", str(tmp_path / "out")])
+
+
+def test_gate_counts_distinct_benign_sites_not_rows(url_bundle):
+    meta = json.loads((url_bundle / META_FILE).read_text())
+    test = meta["evaluation"]["test"]
+    assert 0 < test["benign_sites"] <= test["benign"]
+    check = next(c for c in meta["quality_gate"]["checks"] if c["check"].startswith("benign test sites"))
+    assert check["value"] == test["benign_sites"]

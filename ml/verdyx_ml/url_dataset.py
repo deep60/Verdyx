@@ -35,6 +35,16 @@ PHISH_DIR = "phish_sample_30k"
 BENIGN_DIR = "benign_sample_30k"
 _URL = re.compile(r"https?://[^\s'\"<>{}]+")
 _SPACE = re.compile(r"\s+")
+# What differs between copies of one kit: links (often to the victim's own
+# domain), attribute values (tokens, IDs), comments (build stamps), numbers
+# and hex runs.
+_KIT_NOISE = [
+    re.compile(r"<!--.*?-->", re.S),
+    re.compile(r"https?://[^\s'\"<>]*"),
+    re.compile(r"=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)"),
+    re.compile(r"\b[0-9a-f]{8,}\b"),
+    re.compile(r"\d+"),
+]
 
 
 @dataclass
@@ -73,7 +83,10 @@ class UrlRecord:
     def page_hash(self) -> str | None:
         if self.html is None or self.status != "ok":
             return None
-        norm = _SPACE.sub(" ", self.html).strip()
+        norm = self.html.lower()
+        for pat in _KIT_NOISE:
+            norm = pat.sub("", norm)
+        norm = _SPACE.sub(" ", norm).strip()
         return hashlib.sha256(norm.encode("utf-8", errors="replace")).hexdigest()
 
 
@@ -167,8 +180,21 @@ def dedupe(records: Iterable[UrlRecord]) -> list[UrlRecord]:
 # ── Splitting ─────────────────────────────────────────────────────────────────
 
 
-def _in_test_half(domain: str) -> bool:
-    return int(hashlib.sha256(domain.encode()).hexdigest()[:8], 16) % 2 == 0
+def _login_part(domain: str) -> int:
+    """Where a real login site goes for good: half test, a quarter calib
+    (so thresholds are set with the hardest benign pages in view), a quarter
+    train. Index into (train, valid, calib, test)."""
+    return (3, 2, 3, 0)[int(hashlib.sha256(domain.encode()).hexdigest()[:8], 16) % 4]
+
+
+def _newest_per_url(logins: list[UrlRecord]) -> list[UrlRecord]:
+    """The real login pages are fetched again every day or so; each counts
+    once, by its newest fetch."""
+    newest: dict[str, UrlRecord] = {}
+    for r in logins:
+        if r.url not in newest or r.first_seen > newest[r.url].first_seen:
+            newest[r.url] = r
+    return list(newest.values())
 
 
 def time_group_split(
@@ -181,9 +207,10 @@ def time_group_split(
 
     - Bootstrap records always train.
     - The real login pages are fetched again and again, so a time cut would
-      put every brand in training. Instead each brand's site is in the test
-      half or the training half for good, by a hash of its domain, so the
-      report's false-positive rate on real logins is for brands never trained on.
+      put every brand in training. Instead each brand's site goes to test,
+      calib or train for good, by a hash of its domain, so the report's
+      false-positive rate on real logins is for brands never trained on.
+      Each login URL counts once, by its newest fetch.
     - Other collected records are cut by `first_seen`: the newest `test_frac`
       tests, the `calib_frac` before it calibrates and sets thresholds, the
       `valid_frac` before that stops training early.
@@ -198,6 +225,7 @@ def time_group_split(
             logins.append(r)
         else:
             dated.append(r)
+    logins = _newest_per_url(logins)
     dated.sort(key=lambda r: r.first_seen)
     n = len(dated)
     n_test, n_calib, n_valid = (int(round(n * f)) for f in (test_frac, calib_frac, valid_frac))
@@ -205,11 +233,13 @@ def time_group_split(
     cut_calib = cut_test - n_calib
     cut_valid = cut_calib - n_valid
     parts = [
-        boot + dated[:cut_valid] + [r for r in logins if not _in_test_half(r.domain)],
+        boot + dated[:cut_valid],
         dated[cut_valid:cut_calib],
         dated[cut_calib:cut_test],
-        dated[cut_test:] + [r for r in logins if _in_test_half(r.domain)],
+        dated[cut_test:],
     ]
+    for r in logins:
+        parts[_login_part(r.domain)].append(r)
     seen_domains: set[str] = set()
     seen_pages: set[str] = set()
     out = []

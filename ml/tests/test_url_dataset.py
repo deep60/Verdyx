@@ -7,7 +7,7 @@ import random
 
 import numpy as np
 
-from url_fixtures import login_page, phish_page, plain_page
+from url_fixtures import login_page, phish_page, plain_page, unique_text
 from verdyx_ml.url_dataset import (
     UrlRecord,
     dedupe,
@@ -39,12 +39,12 @@ def test_no_group_crosses_splits():
     records = []
     for i in range(300):  # one kit on three domains, over six weeks
         d = ["kit-a.top", "kit-b.top", "kit-c.top"][i % 3]
-        records.append(rec(f"https://{d}/p{i}", 1, rng.randrange(42), html=phish_page("paypal") + str(i)))
+        records.append(rec(f"https://{d}/p{i}", 1, rng.randrange(42), html=phish_page("paypal") + unique_text(i)))
     for i in range(400):
-        records.append(rec(f"https://site{i}.org/", 0, rng.randrange(42), html=plain_page() + str(i), source="tranco"))
+        records.append(rec(f"https://site{i}.org/", 0, rng.randrange(42), html=plain_page() + unique_text(i), source="tranco"))
     for i in range(40):  # the same real login pages, fetched again every few days
         b = ["paypal", "amazon", "netflix", "dropbox"][i % 4]
-        records.append(rec(f"https://www.{b}.com/login", 0, i, html=login_page(b) + str(i), source="login", reference_login=True))
+        records.append(rec(f"https://www.{b}.com/login", 0, i, html=login_page(b) + unique_text(i), source="login", reference_login=True))
     splits = time_group_split(records)
     groups = [{_group(r) for r in s} for s in splits]
     for a in range(4):
@@ -56,7 +56,7 @@ def test_no_group_crosses_splits():
 def test_same_page_on_two_domains_stays_on_one_side():
     page = phish_page("paypal")
     records = [rec(f"https://kit{i}.top/", 1, i, html=page) for i in range(40)]
-    records += [rec(f"https://ok{i}.org/", 0, i, html=plain_page() + str(i)) for i in range(40)]
+    records += [rec(f"https://ok{i}.org/", 0, i, html=plain_page() + unique_text(i)) for i in range(40)]
     train, valid, calib, test = time_group_split(records)
     phish_sides = [s for s in (train, valid, calib, test) if any(r.label for r in s)]
     assert len(phish_sides) == 1
@@ -79,7 +79,7 @@ def test_splits_are_oldest_first():
 
 
 def test_reference_logins_of_a_brand_never_train_and_test():
-    records = [rec(f"https://www.b{i % 20}.com/login", 0, i, html=login_page("x") + str(i), reference_login=True) for i in range(200)]
+    records = [rec(f"https://www.b{i % 20}.com/login", 0, i, html=login_page("x") + unique_text(i), reference_login=True) for i in range(200)]
     records += [rec(f"https://s{i}.org/", i % 2, i % 30) for i in range(200)]
     train, valid, calib, test = time_group_split(records)
     tr = {_group(r) for r in train if r.reference_login}
@@ -197,3 +197,35 @@ def test_a_redirected_away_link_is_scored_and_grouped_by_its_own_address():
     )  # fmt: skip
     assert one_hop.domain == "pp-secure-verify.top"
     assert np.array_equal(to_split([one_hop]).X[0], extract("https://pp-secure-verify.top/a", None, [], None).vector, equal_nan=True)
+
+
+def test_a_login_page_fetched_again_and_again_counts_once():
+    records = [rec("https://www.b1.com/login", 0, d, html=login_page("b1") + f"<input value='nonce{d}x'>", reference_login=True) for d in range(24)]
+    records += [rec(f"https://s{i}.org/", i % 2, i % 30) for i in range(200)]
+    parts = time_group_split(records)
+    logins = [r for p in parts for r in p if r.reference_login]
+    assert len(logins) == 1
+    assert logins[0].first_seen == T0 + 23 * DAY  # the newest fetch
+
+
+def test_some_login_brands_calibrate_the_thresholds():
+    records = [rec(f"https://www.b{i}.com/login", 0, 1, html=login_page(f"b{i}") + unique_text(i), reference_login=True) for i in range(80)]
+    records += [rec(f"https://s{i}.org/", i % 2, i % 30) for i in range(200)]
+    train, valid, calib, test = time_group_split(records)
+    n = {name: sum(r.reference_login for r in p) for name, p in zip("train valid calib test".split(), (train, valid, calib, test))}
+    assert n["calib"] > 0 and n["test"] > 0 and n["train"] > 0
+    assert n["valid"] == 0
+
+
+def test_copies_of_one_kit_with_different_tokens_share_a_page_hash():
+    def kit(victim, token, ts):
+        return (
+            f'<html><form action="https://{victim}/collect?t={token}"><input type="hidden" name="csrf" value="{token}">'
+            f"<p>Verify your account</p><!-- built {ts} --></form></html>"
+        )
+
+    a = rec("https://kit-a.top/", 1, 1, html=kit("kit-a.top", "9f8e7d6c5b4a3921", 1781234567))
+    b = rec("https://kit-b.top/", 1, 30, html=kit("kit-b.top", "0a1b2c3d4e5f6071", 1789999999))
+    assert a.page_hash == b.page_hash
+    other = rec("https://kit-c.top/", 1, 30, html=kit("kit-c.top", "0a1b2c3d4e5f6071", 1789999999).replace("Verify your account", "Track your parcel"))
+    assert other.page_hash != a.page_hash

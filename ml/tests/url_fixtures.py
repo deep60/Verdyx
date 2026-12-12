@@ -63,3 +63,9 @@ def obfuscated_page() -> str:
     return f"""<html><head><title>Loading</title></head><body>
 <script>var d = "{blob}"; eval(atob(d)); unescape("%41");
 String.fromCharCode(72, 105);</script></body></html>"""
+
+
+def unique_text(n: int) -> str:
+    """Visible text unique to `n`. Page hashes ignore numbers, comments and
+    attribute values, so test pages must differ in their words."""
+    return "<p>" + "".join(chr(97 + int(d)) for d in str(n)) + "</p>"

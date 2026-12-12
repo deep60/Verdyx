@@ -98,6 +98,8 @@ def evaluate(booster, calib, thresholds: dict, split: UrlSplit) -> dict:
     raw = predict(booster, split.X)
     prob = calib(raw)
     out = {"rows": len(split), "malicious": int(split.y.sum()), "benign": int((split.y == 0).sum())}
+    # Distinct sites behind the benign rows: what a false-positive rate rests on.
+    out["benign_sites"] = len(set(split.group[split.y == 0].tolist()))
     if out["malicious"] and out["benign"]:
         out["auc"] = metrics.roc_auc(split.y, raw)
         out["ece"] = metrics.expected_calibration_error(split.y, prob)
@@ -130,9 +132,9 @@ def _address_only(booster, thresholds: dict, split: UrlSplit) -> dict:
 
 def url_quality_gate(test: dict, gate: dict) -> dict:
     g = quality_gate(test, {k: v for k, v in gate.items() if k != "min_test_benign"})
-    benign = test.get("benign", 0)
+    benign = test.get("benign_sites", 0)
     need = int(gate["min_test_benign"])
-    g["checks"].append({"check": f"benign test pages >= {need}", "value": benign, "passed": benign >= need})
+    g["checks"].append({"check": f"benign test sites >= {need}", "value": benign, "passed": benign >= need})
     g["passed"] = all(c["passed"] for c in g["checks"])
     g["limits"] = gate
     return g
@@ -159,7 +161,7 @@ def write_report(path: Path, meta: dict) -> None:
         "## Test",
         "",
         f"The newest weeks, never used for training or thresholds: {test['rows']:,} pages, "
-        f"{test['malicious']:,} phishing and {test['benign']:,} benign.",
+        f"{test['malicious']:,} phishing and {test['benign']:,} benign, from {test.get('benign_sites', 0):,} benign sites.",
         "",
         f"- ROC AUC: {_num(test.get('auc'))}",
         f"- Malicious threshold (set at {_pct(t['malicious_fpr_target'])} false positives on the calibration weeks): "

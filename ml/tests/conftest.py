@@ -137,7 +137,7 @@ def write_url_shards(out: Path, days: int = 42, per_day: int = 48, seed: int = 1
     import gzip
     import json
 
-    from url_fixtures import login_page, phish_page, plain_page
+    from url_fixtures import login_page, phish_page, plain_page, unique_text
 
     rng = random.Random(seed)
     brands = ["paypal", "amazon", "netflix", "microsoft", "dropbox"]
@@ -148,7 +148,7 @@ def write_url_shards(out: Path, days: int = 42, per_day: int = 48, seed: int = 1
         lines = []
         for i in range(per_day):
             ts = URL_T0 + day * 86_400 + i * 60
-            token = f"<!-- {rng.getrandbits(64):x} -->"
+            token = unique_text(rng.getrandbits(40))
             if i % 2 == 0:
                 brand = rng.choice(brands)
                 host = f"{brand}-{rng.choice(['verify', 'secure', 'login'])}-{rng.getrandbits(24):x}.{rng.choice(tlds)}"
