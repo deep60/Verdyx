@@ -29,6 +29,54 @@ HIDDEN = {"ML Engine", "ML Engine (advisory)"}
 # Engines that run in production and should be named when a run lacks them.
 EXPECTED = ["ClamAV", "Verdyx PE Model"]
 
+PROGRAMS = {"pe", "elf", "macho"}
+# Engines that see every file but are built for some kinds: scored only on
+# those (malware and clean alike), so a program analyzer isn't marked down
+# for the Android apps and PDFs it was never meant to judge. Needs the
+# per-file `kind` that newer reports carry.
+SCOPED = {
+    "Verdyx Static Analyzer": (PROGRAMS, "Scored on programs (Windows, Linux, macOS)"),
+    "Verdyx Heuristic Engine": (
+        PROGRAMS | {"script", "lnk"},
+        "Scored on scripts, shortcuts and programs",
+    ),
+}
+# What the other engines are scored on. Specialists only receive their own
+# file type; signature engines are scored on every file because a signature
+# can match anything, and they only know families someone wrote one for.
+SCOPE_LABELS = {
+    "ClamAV": "Every file: recognises known families",
+    "YARA": "Every file: recognises known families",
+    "Verdyx Signature Matcher": "Every file: recognises known families",
+    "Verdyx PE Model": "Windows programs",
+    "Android App Analyzer": "Android apps",
+    "Office Document Analyzer": "Office documents",
+    "PDF Analyzer": "PDFs",
+    "Archive contents": "Archives, by the files inside",
+}
+
+
+def scoped_tallies(samples: list, name: str, kinds: set) -> tuple[dict, dict]:
+    """The engine's malware and clean tallies over files of the given kinds."""
+    out = {
+        label: {"total": 0, "flagged": 0, "malicious": 0, "noVerdict": 0}
+        for label in ("malicious", "clean")
+    }
+    for x in samples:
+        if x.get("kind") not in kinds:
+            continue
+        vote = next((v for v in x["votes"] if v["engine"] == name), None)
+        if vote is None:
+            continue
+        t = out[x["label"]]
+        t["total"] += 1
+        if vote["outcome"] == "flagged":
+            t["flagged"] += 1
+            t["malicious"] += vote["verdict"] == "Malicious"
+        elif vote["outcome"] == "no_verdict":
+            t["noVerdict"] += 1
+    return out["malicious"], out["clean"]
+
 
 def tally(t: dict | None) -> dict:
     t = t or {}
@@ -51,15 +99,21 @@ def build(report: dict, run: dict) -> dict:
         (set(s["detection"]) | set(s["false_positives"])) - {CONSENSUS} - HIDDEN
     )
 
+    samples = report.get("samples", [])
+    has_kinds = bool(samples) and all("kind" in x for x in samples)
     engines, not_measured = [], []
     for name in names:
         mal = tally(s["detection"].get(name))
         clean = tally(s["false_positives"].get(name))
+        scope = SCOPE_LABELS.get(name, "Every file")
+        if name in SCOPED and has_kinds:
+            kinds, scope = SCOPED[name]
+            mal, clean = scoped_tallies(samples, name, kinds)
         # Never answered, or saw no malware of its kind: nothing to score.
         if not answered(mal):
             not_measured.append(name)
             continue
-        engines.append({"name": name, "malware": mal, "clean": clean})
+        engines.append({"name": name, "scope": scope, "malware": mal, "clean": clean})
     # Engines that check every file first, then by detection; ties broken by
     # fewer false positives.
     engines.sort(

@@ -16,6 +16,8 @@ export interface Tally {
 
 export interface EngineResult {
   name: string;
+  /** Which files the engine is scored on ("Android apps", "Every file: …"). Missing from older runs. */
+  scope?: string;
   malware: Tally;
   clean: Tally;
 }
@@ -98,6 +100,7 @@ const SOURCE_GROUPS: Record<string, string> = {
   "system-usr-bin": "Debian /usr/bin",
   "android-apps": "Android apps",
   "pdf-documents": "PDF documents",
+  "office-documents": "Office documents",
   archives: "Archives, kept whole",
 };
 

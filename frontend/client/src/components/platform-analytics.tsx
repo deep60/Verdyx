@@ -232,7 +232,8 @@ export function PlatformAnalytics() {
             </CardTitle>
             <CardDescription>
               From the benchmark run on {runDate(benchmark.ranAt)}: how much known malware each engine caught, and
-              how many clean files it wrongly flagged. Each engine is only given the files it reads.
+              how many clean files it wrongly flagged. Each engine is scored on the kinds of file it's built for.
+              No single engine is meant to catch everything: they vote together.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -240,7 +241,10 @@ export function PlatformAnalytics() {
               {engineRows.map((row) => (
                 <li key={row.name} className="space-y-1">
                   <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="font-medium">{row.name}</span>
+                    <span>
+                      <span className="font-medium">{row.name}</span>
+                      {row.scope && <span className="block text-xs text-muted-foreground">{row.scope}</span>}
+                    </span>
                     <span className="font-mono text-xs text-muted-foreground">
                       {row.caught}/{row.samples} caught · {row.falseAlarms}/{row.cleanFiles} false alarms
                     </span>
