@@ -114,6 +114,10 @@ struct EngineTime {
 struct SampleResult {
     label: Label,
     group: String,
+    /// What the file is (pe, elf, script, pdf, ...), read from its bytes and
+    /// name the same way for malware and clean files, so an engine can be
+    /// scored only on the kinds of file it's built for.
+    kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     family: Option<String>,
     file: String,
@@ -376,6 +380,7 @@ async fn run_sample(engine: &mut AnalysisEngine, sample: &Sample) -> Result<Opti
     }
 
     let size = data.len();
+    let kind = file_kind(&data, &sample.filename);
     let started = Instant::now();
     let result = engine
         .analyze_file(FileAnalysisRequest {
@@ -391,6 +396,7 @@ async fn run_sample(engine: &mut AnalysisEngine, sample: &Sample) -> Result<Opti
     Ok(Some(SampleResult {
         label: sample.label,
         group: sample.group.clone(),
+        kind,
         family: sample.family.clone(),
         file: sample.display.clone(),
         sha256,
@@ -400,6 +406,49 @@ async fn run_sample(engine: &mut AnalysisEngine, sample: &Sample) -> Result<Opti
         votes,
         ms: started.elapsed().as_millis() as u64,
     }))
+}
+
+/// The kind of file, from magic bytes first and the name second.
+fn file_kind(data: &[u8], filename: &str) -> &'static str {
+    let ext = filename
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let has = |needle: &[u8]| data.windows(needle.len()).any(|w| w == needle);
+    match data {
+        [b'M', b'Z', ..] => return "pe",
+        [0x7F, b'E', b'L', b'F', ..] => return "elf",
+        [0xCF, 0xFA, 0xED, 0xFE, ..]
+        | [0xCE, 0xFA, 0xED, 0xFE, ..]
+        | [0xCA, 0xFE, 0xBA, 0xBE, ..] => return "macho",
+        [0x4C, 0x00, 0x00, 0x00, 0x01, 0x14, 0x02, 0x00, ..] => return "lnk",
+        [b'%', b'P', b'D', b'F', ..] => return "pdf",
+        [0xD0, 0xCF, 0x11, 0xE0, ..] | [b'{', b'\\', b'r', b't', b'f', ..] => return "office",
+        [b'P', b'K', 0x03, 0x04, ..] => {
+            return if has(b"AndroidManifest.xml") {
+                "apk"
+            } else if has(b"word/") || has(b"xl/") || has(b"ppt/") {
+                "office"
+            } else {
+                "archive"
+            }
+        }
+        [0x37, 0x7A, 0xBC, 0xAF, ..]
+        | [b'R', b'a', b'r', b'!', ..]
+        | [0x1F, 0x8B, ..]
+        | [b'B', b'Z', b'h', ..]
+        | [0xFD, b'7', b'z', b'X', ..] => return "archive",
+        _ => {}
+    }
+    const SCRIPTS: &[&str] = &[
+        "ps1", "psm1", "psd1", "bat", "cmd", "js", "mjs", "jse", "vbs", "vbe", "wsf", "hta", "sh",
+        "py", "pl", "rb", "php", "lua",
+    ];
+    if SCRIPTS.contains(&ext.as_str()) || data.starts_with(b"#!") {
+        "script"
+    } else {
+        "other"
+    }
 }
 
 fn vote_from(d: &DetectionResult) -> Vote {
@@ -932,6 +981,7 @@ mod tests {
         SampleResult {
             label,
             group: group.into(),
+            kind: "other",
             family: (label == Label::Malicious).then(|| "Fam".into()),
             file: format!("{group}-file"),
             sha256: String::new(),
@@ -1031,6 +1081,26 @@ mod tests {
             normalize_reason("12 suspicious imports"),
             "N suspicious imports"
         );
+    }
+
+    #[test]
+    fn file_kinds_come_from_bytes_then_name() {
+        assert_eq!(file_kind(b"MZ\x90\x00", "a.txt"), "pe");
+        assert_eq!(file_kind(b"\x7FELF\x02", "ls"), "elf");
+        assert_eq!(file_kind(b"%PDF-1.7", "x"), "pdf");
+        assert_eq!(
+            file_kind(b"PK\x03\x04....AndroidManifest.xml", "x.zip"),
+            "apk"
+        );
+        assert_eq!(
+            file_kind(b"PK\x03\x04....word/document.xml", "x.zip"),
+            "office"
+        );
+        assert_eq!(file_kind(b"PK\x03\x04....readme.txt", "x.zip"), "archive");
+        assert_eq!(file_kind(b"\x1F\x8B\x08", "x.tgz"), "archive");
+        assert_eq!(file_kind(b"#!/bin/sh\necho", "run"), "script");
+        assert_eq!(file_kind(b"Get-Item x", "a.PS1"), "script");
+        assert_eq!(file_kind(b"body { }", "site.css"), "other");
     }
 
     #[test]

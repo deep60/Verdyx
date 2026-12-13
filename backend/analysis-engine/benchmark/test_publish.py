@@ -66,6 +66,31 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("SecretFamily/abc", text)
         self.assertNotIn("evil.example", text)
 
+    def test_program_engines_are_scored_on_their_file_kinds(self):
+        def sample(label, kind, outcome, verdict="Suspicious"):
+            return {"label": label, "kind": kind, "votes": [
+                {"engine": "Verdyx Static Analyzer", "outcome": outcome, "verdict": verdict}]}
+        report = json.loads(json.dumps(REPORT))
+        report["samples"] = [
+            sample("malicious", "pe", "flagged"),
+            sample("malicious", "pe", "benign", "Benign"),
+            sample("malicious", "pdf", "benign", "Benign"),  # not a program
+            sample("clean", "elf", "benign", "Benign"),
+            sample("clean", "pdf", "flagged"),  # not counted either
+        ]
+        for part in ("detection", "false_positives"):
+            report["summary"][part]["Verdyx Static Analyzer"] = t(3)
+        static = next(e for e in publish.build(report, RUN)["engines"]
+                      if e["name"] == "Verdyx Static Analyzer")
+        self.assertEqual(static["malware"], {"total": 2, "flagged": 1, "malicious": 0, "noVerdict": 0})
+        self.assertEqual(static["clean"]["total"], 1)
+        self.assertEqual(static["clean"]["flagged"], 0)
+        self.assertIn("programs", static["scope"])
+        # Older reports without per-file kinds stay unscoped.
+        self.assertEqual(
+            next(e for e in publish.build(REPORT, RUN)["engines"] if e["name"] == "YARA")["scope"],
+            "Every file: recognises known families")
+
     def test_refuses_an_undated_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "report.json").write_text(json.dumps(REPORT))

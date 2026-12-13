@@ -45,6 +45,7 @@ describe("benchmark labels", () => {
     expect(fileTypeLabel("archive")).toMatch(/Archives/);
     expect(sourceLabel("android-apps")).toBe("Android apps");
     expect(sourceLabel("pdf-documents")).toBe("PDF documents");
+    expect(sourceLabel("office-documents")).toBe("Office documents");
     expect(sourceLabel("archives")).toBe("Archives, kept whole");
     expect(sourceLabel("python-3.12.7-embed-amd64")).toBe("python 3.12.7");
   });

@@ -116,6 +116,7 @@ export default function Benchmark() {
   const androidApps = sourceTotal("android-apps");
   const cleanPdfs = sourceTotal("pdf-documents");
   const cleanArchives = sourceTotal("archives");
+  const cleanOffice = sourceTotal("office-documents");
 
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
@@ -210,6 +211,7 @@ export default function Benchmark() {
                     <tr key={e.name}>
                       <th scope="row" className="px-4 py-2.5 text-left font-normal text-foreground">
                         {e.name}
+                        {e.scope && <span className="block text-xs text-muted-foreground">{e.scope}</span>}
                       </th>
                       <td className="px-4 py-2.5 text-right font-mono">{e.malware.total}</td>
                       <td className="px-4 py-2.5 text-right font-mono">{pct(e.malware.flagged, e.malware.total)}</td>
@@ -301,6 +303,7 @@ export default function Benchmark() {
                   Bootstrap
                   {androidApps > 0 && <>, {androidApps} open-source Android apps (Bitwarden, Thunderbird, Termux, Orbot and others)</>}
                   {cleanPdfs > 0 && <>, {cleanPdfs} PDFs (fillable tax forms, standards and papers)</>}
+                  {cleanOffice > 0 && <>, {cleanOffice} Word, Excel and PowerPoint files (some with harmless macros)</>}
                   {cleanArchives > 0 && <>, {cleanArchives} release archives kept whole</>}, plus the Linux system
                   programs in the engine's own image.
                 </p>

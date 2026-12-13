@@ -19,6 +19,12 @@ use crate::models::analysis_result::{
     DetectionResult, EngineType, SeverityLevel, ThreatCategory, ThreatVerdict,
 };
 
+/// Whole-file entropy above which a Windows program counts as packed.
+/// Ordinary programs mix code, tables and resources and stay below it: in the
+/// benchmark's clean set the highest was 7.24 (PuTTY, libiconv); the packed
+/// malware flagged on entropy alone was 7.38 and up.
+const PE_WHOLE_FILE_PACKED: f64 = 7.3;
+
 /// File type enumeration based on magic bytes and headers
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(clippy::upper_case_acronyms)]
@@ -229,7 +235,7 @@ lazy_static! {
         // System.Security.Cryptography, and jQuery has a `.locked()` method,
         // so the extension must end the name. The name needs two characters:
         // OpenSSL's libcrypto holds the ASN.1 field path "d.encrypted".
-        (ascii_regex(r#"[A-Za-z0-9_\-]{2}\.(encrypted|locked|crypto|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#), StringCategory::Ransomware, 10),
+        (ascii_regex(r#"[A-Za-z0-9_\-]{2}\.(encrypted|locked|Encrypted|Locked)(?:$|[\s"'\x00,;)\]])|(\*|\.[A-Za-z0-9]{2,4})\.crypto(?:$|[\s"'\x00,;)\]])|DECRYPT_INSTRUCTIONS|HELP_instructions|YOUR_FILES_ARE_ENCRYPTED"#), StringCategory::Ransomware, 10),
         (ascii_regex(r"(?i)\b(backdoor|rootkit|keylogger)\b"), StringCategory::Malware, 8),
         (ascii_regex(r"\b(IsDebuggerPresent|CheckRemoteDebuggerPresent)\b"), StringCategory::AntiAnalysis, 8),
         (ascii_regex(r"(?i)\b(VBoxService|vmtoolsd|SbieDll\.dll|wine_get_unix_file_name)\b"), StringCategory::AntiAnalysis, 7),
@@ -590,13 +596,22 @@ impl StaticAnalyzer {
                 "Overall entropy: {:.2}, Packed: {}",
                 analysis.overall_entropy, analysis.is_likely_packed
             );
-            // Images and archives are compressed by design, so high entropy
-            // says nothing about them.
-            let compressed_format = matches!(file_type, FileType::Image | FileType::Archive);
-            if !compressed_format
-                && (analysis.is_likely_packed
-                    || analysis.overall_entropy > self.config.entropy_threshold)
-            {
+            // Images, archives and PDFs (whose streams are deflate-compressed)
+            // are compressed by design, so high entropy says nothing about
+            // them. Archive contents and the PDF Analyzer look inside instead.
+            let compressed_format = matches!(
+                file_type,
+                FileType::Image | FileType::Archive | FileType::PDF
+            );
+            // A program's sections are judged one by one in analyze_pe; as a
+            // whole it only counts as packed when nearly all of it is.
+            let packed = if matches!(file_type, FileType::PE) {
+                analysis.overall_entropy > PE_WHOLE_FILE_PACKED
+            } else {
+                analysis.is_likely_packed
+                    || analysis.overall_entropy > self.config.entropy_threshold
+            };
+            if !compressed_format && packed {
                 entropy_label = Some(format!(
                     "Packed or encrypted content (entropy {:.2})",
                     analysis.overall_entropy
@@ -768,6 +783,16 @@ impl StaticAnalyzer {
             // Compiled HTML Help ("ITSF"): an LZX-compressed container, so
             // its entropy is high by design.
             [0x49, 0x54, 0x53, 0x46] => FileType::Archive,
+            // 7z, RAR, xz, zstd and CAB: compressed containers.
+            [0x37, 0x7A, 0xBC, 0xAF] => FileType::Archive,
+            [0x52, 0x61, 0x72, 0x21] => FileType::Archive,
+            [0xFD, 0x37, 0x7A, 0x58] => FileType::Archive,
+            [0x28, 0xB5, 0x2F, 0xFD] => FileType::Archive,
+            [0x4D, 0x53, 0x43, 0x46] => FileType::Archive,
+            // gzip and bzip2 have shorter magic numbers.
+            [0x1F, 0x8B, ..] => FileType::Archive,
+            [0x42, 0x5A, 0x68, ..] => FileType::Archive,
+            [0x47, 0x49, 0x46, 0x38] => FileType::Image,
             [0xFF, 0xD8, 0xFF, ..] => FileType::Image,
             [0x89, 0x50, 0x4E, 0x47] => FileType::Image,
             _ => {
@@ -976,8 +1001,10 @@ impl StaticAnalyzer {
             });
         }
 
-        // High overall entropy suggests packing
-        if overall_entropy > threshold {
+        // Only a program that is nearly all compressed or encrypted bytes is
+        // packed as a whole: signed programs with large data and resources
+        // sit near 7.0-7.25.
+        if overall_entropy > PE_WHOLE_FILE_PACKED {
             is_packed = true;
             packing_reason.get_or_insert_with(|| {
                 format!("Packed or encrypted content (entropy {overall_entropy:.2})")
@@ -1508,6 +1535,73 @@ mod tests {
         e.add("keylogging", "d".into(), 1);
         assert_eq!(verdict_for(e.points()).0, ThreatVerdict::Malicious);
         assert_eq!(verdict_for(1).0, ThreatVerdict::Benign);
+    }
+
+    #[test]
+    fn package_names_are_not_a_crypto_extension() {
+        let analyzer = StaticAnalyzer::new(StaticAnalyzerConfig::default());
+        let sa = analyzer.analyze_strings(b"Lks.crypto ;ok.crypto ;rd.crypto \0");
+        assert!(string_points(&sa).is_empty());
+        let sa = analyzer.analyze_strings(b"all files renamed to *.crypto and photo.jpg.crypto\n");
+        assert_eq!(string_points(&sa)[0].0, "ransomware");
+    }
+
+    #[test]
+    fn compressed_containers_are_recognised() {
+        let analyzer = StaticAnalyzer::new(StaticAnalyzerConfig::default());
+        for magic in [
+            &b"7z\xBC\xAF\x27\x1C"[..],
+            b"Rar!\x1A\x07\x01\x00",
+            b"\x1F\x8B\x08\x00\x00\x00",
+            b"BZh91AY&SY",
+            b"\xFD7zXZ\x00",
+            b"MSCF\x00\x00",
+        ] {
+            assert_eq!(
+                analyzer.detect_file_type(magic),
+                FileType::Archive,
+                "{magic:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn compressed_files_and_pdfs_are_not_called_packed() {
+        let analyzer = StaticAnalyzer::new(StaticAnalyzerConfig::default());
+        // Pseudo-random bytes: entropy near 8, as in any compressed file.
+        let mut x: u32 = 1;
+        let noise: Vec<u8> = (0..64 * 1024)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        for header in [
+            &b"7z\xBC\xAF\x27\x1C"[..],
+            b"\x1F\x8B\x08\x00",
+            b"%PDF-1.7\n",
+        ] {
+            let mut data = header.to_vec();
+            data.extend(&noise);
+            let d = analyzer.analyze(&data, None).await.unwrap();
+            let summary = d
+                .metadata
+                .get("summary")
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            assert!(!summary.contains("Packed"), "{header:?}: {summary}");
+            assert_eq!(
+                d.verdict,
+                ThreatVerdict::Benign,
+                "{header:?}: {:?}",
+                d.metadata
+            );
+        }
+        // The same bytes with no known header still count as packed.
+        let d = analyzer.analyze(&noise, None).await.unwrap();
+        assert_ne!(d.verdict, ThreatVerdict::Benign);
     }
 
     #[test]

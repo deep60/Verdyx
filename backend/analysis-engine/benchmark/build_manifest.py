@@ -82,6 +82,9 @@ MAX_SIZE = 20 * 1024 * 1024
 #   to flag.
 # pdf-documents: fillable tax forms with embedded files (IRS prior-year
 #   forms), standards and papers, some with JavaScript actions.
+# office-documents: Word, Excel and PowerPoint files from Apache POI's test
+#   data (pinned to the REL_5_2_5 tag), old and new formats, eight with
+#   harmless macros, plus real-world forms and a budget template POI collected.
 # archives: release archives kept whole (zip, 7z, tar.gz), so the unpacker
 #   and the engines reading the members are measured on clean input.
 CLEAN_SOURCES = [
@@ -454,6 +457,146 @@ CLEAN_SOURCES = [
         "into": "archives",
         "ext": "7z",
         "sha256": "1d9da340870b12712e9068be178a4436fbad785486b62aed6e2aa88ea1e3bb65"
+    },
+    {
+        "name": "poi-headerwithmacros-doc",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/HeaderWithMacros.doc",
+        "into": "office-documents",
+        "ext": "doc",
+        "sha256": "98b991a18dddaebeda8a3efd0951abeb2a4ce4b6065ed6a2f1c7aa13dbb526f8"
+    },
+    {
+        "name": "poi-sampledoc-doc",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/SampleDoc.doc",
+        "into": "office-documents",
+        "ext": "doc",
+        "sha256": "717585c0a88f20862c86220163dd03da87cd743970354c6b29add32725f2e833"
+    },
+    {
+        "name": "poi-sampledoc-docx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/SampleDoc.docx",
+        "into": "office-documents",
+        "ext": "docx",
+        "sha256": "ea2c517bd7be4628887eb97f630334b93b894f4522d2c0adae263e602d76df92"
+    },
+    {
+        "name": "poi-simplemacro-doc",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/SimpleMacro.doc",
+        "into": "office-documents",
+        "ext": "doc",
+        "sha256": "39e9608c711d38f298ed20a5bfae12fcdaed6f4be2be4d26db670475216ca393"
+    },
+    {
+        "name": "poi-simplemacro-docm",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/SimpleMacro.docm",
+        "into": "office-documents",
+        "ext": "docm",
+        "sha256": "fd591958fcf5322f72c0a740e9606309c949254bda4c3d9bd966481ddf220563"
+    },
+    {
+        "name": "poi-international-travel-approval-request-form-doc",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/au.edu.utas.www___data_assets_word_doc_0003_154335_International-Travel-Approval-Request-Form.doc",
+        "into": "office-documents",
+        "ext": "doc",
+        "sha256": "b75b0afb94d942d583f5c0bd71dc85774e5477425bda576ec19b26a66d291112"
+    },
+    {
+        "name": "poi-school-concert-seat-booking-form-2011-12-doc",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/ca.kwsymphony.www_education_School_Concert_Seat_Booking_Form_2011-12.doc",
+        "into": "office-documents",
+        "ext": "doc",
+        "sha256": "d8edfda1e7403795ea414d289d852ea324429e249aa65f9ec3b21ffbd1b4a802"
+    },
+    {
+        "name": "poi-form-footnotes-docx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/form_footnotes.docx",
+        "into": "office-documents",
+        "ext": "docx",
+        "sha256": "a890294bfbdc63f6d03eab61efc1e98cb51d59f0920541150dd7082f9bdf31f1"
+    },
+    {
+        "name": "poi-sample-docx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/document/sample.docx",
+        "into": "office-documents",
+        "ext": "docx",
+        "sha256": "be4fc1bf778ad8183f714e09b9df40669de34e9ecbc3adecfc8953f00749036f"
+    },
+    {
+        "name": "poi-sampleshow-pptx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/slideshow/SampleShow.pptx",
+        "into": "office-documents",
+        "ext": "pptx",
+        "sha256": "bfb4b2f07c9233afd2f32aa5781d849d0c7d225bf03721a10becf487b481d828"
+    },
+    {
+        "name": "poi-simplemacro-pptm",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/slideshow/SimpleMacro.pptm",
+        "into": "office-documents",
+        "ext": "pptm",
+        "sha256": "8a3573c82fd07a301d7f175b8bee646c0b58eb8a945bd0ff408225b6e2b89b15"
+    },
+    {
+        "name": "poi-withmacros-ppt",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/slideshow/WithMacros.ppt",
+        "into": "office-documents",
+        "ext": "ppt",
+        "sha256": "b11f51046ee699b72e29a53adffe71161a59a2bb5f9369839834c974d7690a61"
+    },
+    {
+        "name": "poi-pie-chart-pptx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/slideshow/pie-chart.pptx",
+        "into": "office-documents",
+        "ext": "pptx",
+        "sha256": "3b6404b59b24cb79fbb91fc2e92bd8b80cdc340aeed71a1ec1e267db0d8ad444"
+    },
+    {
+        "name": "poi-50867-with-table-xlsx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/50867_with_table.xlsx",
+        "into": "office-documents",
+        "ext": "xlsx",
+        "sha256": "142c5e3e48bde3adb5378f7c143b7374f24177d949b6117e4cbfd7ab1e7bae1a"
+    },
+    {
+        "name": "poi-basic-expense-template-2011-xls",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/Basic_Expense_Template_2011.xls",
+        "into": "office-documents",
+        "ext": "xls",
+        "sha256": "045d3dd646819787b84e6a078226fe6571b009210506958d31d2feb96404f387"
+    },
+    {
+        "name": "poi-conditionalformattingsamples-xlsx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/ConditionalFormattingSamples.xlsx",
+        "into": "office-documents",
+        "ext": "xlsx",
+        "sha256": "8dfa997a642c00a1da8c0750c371f204553a98c537ca046028b052f9b424a074"
+    },
+    {
+        "name": "poi-datatablecities-xlsx",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/DataTableCities.xlsx",
+        "into": "office-documents",
+        "ext": "xlsx",
+        "sha256": "3b17486d4015b124423d38966a0aa88757b2177087941a905704b634204aed4e"
+    },
+    {
+        "name": "poi-simplemacro-xls",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/SimpleMacro.xls",
+        "into": "office-documents",
+        "ext": "xls",
+        "sha256": "0e92c9bb018abd8a5f9121d65827c9e3bd280777219cb77a2efd70635143c00a"
+    },
+    {
+        "name": "poi-simplemacro-xlsm",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/SimpleMacro.xlsm",
+        "into": "office-documents",
+        "ext": "xlsm",
+        "sha256": "f76c986f4ebc25c2cc57c088b2511a1269f4bd61d6223a2ab58db351da348ba6"
+    },
+    {
+        "name": "poi-squaremacro-xls",
+        "url": "https://raw.githubusercontent.com/apache/poi/REL_5_2_5/test-data/spreadsheet/SquareMacro.xls",
+        "into": "office-documents",
+        "ext": "xls",
+        "sha256": "3fe72d16a8ffb870e47a5a6724329516661f5d7c1f6d98ee8e3bda20e2edd4a9"
     }
 ]
 
