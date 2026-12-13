@@ -1,22 +1,22 @@
 {
-  "ranAt": "2026-12-12T11:20:57Z",
-  "revision": "b9b80fb502321d685bb728eafd00e108ad14ec86",
-  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:03ca0b1e9c68d5b3c647c359d3b67cdb6cf75b82e806d9aa802031621ce54707",
+  "ranAt": "2026-12-13T12:01:13Z",
+  "revision": "a06e3fd143f3e1d37fc8eb6fd99b50c00ffe6a0f",
+  "image": "ghcr.io/deep60/verdyx-analysis-engine@sha256:bab4d314bd069ac566f4e57335269b4f6684195e28927974ff2840349408315c",
   "clamav": true,
   "peModel": true,
   "feeds": false,
-  "seconds": 6453,
+  "seconds": 8027,
   "set": {
-    "malicious": 342,
+    "malicious": 343,
     "clean": 2119,
     "families": 105,
-    "skipped": 2
+    "skipped": 1
   },
   "consensus": {
     "malware": {
-      "total": 342,
+      "total": 343,
       "flagged": 247,
-      "malicious": 61,
+      "malicious": 66,
       "noVerdict": 0
     },
     "clean": {
@@ -28,13 +28,13 @@
   },
   "engines": [
     {
-      "name": "ClamAV",
+      "name": "YARA",
       "scope": "Every file: recognises known families",
       "malware": {
-        "total": 342,
-        "flagged": 48,
-        "malicious": 48,
-        "noVerdict": 294
+        "total": 343,
+        "flagged": 53,
+        "malicious": 24,
+        "noVerdict": 290
       },
       "clean": {
         "total": 2119,
@@ -44,13 +44,13 @@
       }
     },
     {
-      "name": "YARA",
+      "name": "ClamAV",
       "scope": "Every file: recognises known families",
       "malware": {
-        "total": 342,
-        "flagged": 41,
-        "malicious": 19,
-        "noVerdict": 301
+        "total": 343,
+        "flagged": 47,
+        "malicious": 47,
+        "noVerdict": 296
       },
       "clean": {
         "total": 2119,
@@ -63,10 +63,10 @@
       "name": "Verdyx Signature Matcher",
       "scope": "Every file: recognises known families",
       "malware": {
-        "total": 342,
+        "total": 343,
         "flagged": 6,
         "malicious": 2,
-        "noVerdict": 336
+        "noVerdict": 337
       },
       "clean": {
         "total": 2119,
@@ -112,9 +112,9 @@
       "scope": "Windows programs",
       "malware": {
         "total": 110,
-        "flagged": 91,
-        "malicious": 77,
-        "noVerdict": 1
+        "flagged": 89,
+        "malicious": 75,
+        "noVerdict": 3
       },
       "clean": {
         "total": 229,
@@ -133,7 +133,7 @@
         "noVerdict": 0
       },
       "clean": {
-        "total": 23,
+        "total": 24,
         "flagged": 2,
         "malicious": 0,
         "noVerdict": 0
@@ -143,8 +143,8 @@
       "name": "Archive contents",
       "scope": "Archives, by the files inside",
       "malware": {
-        "total": 34,
-        "flagged": 14,
+        "total": 35,
+        "flagged": 15,
         "malicious": 2,
         "noVerdict": 11
       },
@@ -199,13 +199,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 50,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 50
         },
-        "YARA": {
+        "ClamAV": {
           "total": 50,
           "flagged": 0,
           "malicious": 0,
@@ -264,38 +264,38 @@
     {
       "name": "archive",
       "consensus": {
-        "total": 41,
-        "flagged": 16,
+        "total": 42,
+        "flagged": 17,
         "malicious": 3,
         "noVerdict": 0
       },
       "engines": {
+        "YARA": {
+          "total": 42,
+          "flagged": 1,
+          "malicious": 0,
+          "noVerdict": 41
+        },
         "ClamAV": {
-          "total": 41,
+          "total": 42,
           "flagged": 3,
           "malicious": 3,
-          "noVerdict": 38
-        },
-        "YARA": {
-          "total": 41,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 41
+          "noVerdict": 39
         },
         "Verdyx Signature Matcher": {
-          "total": 41,
+          "total": 42,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 41
+          "noVerdict": 42
         },
         "Verdyx Heuristic Engine": {
-          "total": 41,
+          "total": 42,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
         "Verdyx Static Analyzer": {
-          "total": 41,
+          "total": 42,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
@@ -313,8 +313,8 @@
           "noVerdict": 0
         },
         "Archive contents": {
-          "total": 33,
-          "flagged": 14,
+          "total": 34,
+          "flagged": 15,
           "malicious": 2,
           "noVerdict": 11
         },
@@ -341,17 +341,17 @@
         "noVerdict": 0
       },
       "engines": {
+        "YARA": {
+          "total": 30,
+          "flagged": 10,
+          "malicious": 1,
+          "noVerdict": 20
+        },
         "ClamAV": {
           "total": 30,
           "flagged": 10,
           "malicious": 10,
           "noVerdict": 20
-        },
-        "YARA": {
-          "total": 30,
-          "flagged": 6,
-          "malicious": 1,
-          "noVerdict": 24
         },
         "Verdyx Signature Matcher": {
           "total": 30,
@@ -412,13 +412,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 10,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 10
-        },
         "YARA": {
+          "total": 10,
+          "flagged": 6,
+          "malicious": 0,
+          "noVerdict": 4
+        },
+        "ClamAV": {
           "total": 10,
           "flagged": 0,
           "malicious": 0,
@@ -483,17 +483,17 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 24,
-          "flagged": 2,
-          "malicious": 2,
-          "noVerdict": 22
-        },
         "YARA": {
           "total": 24,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 24
+        },
+        "ClamAV": {
+          "total": 24,
+          "flagged": 2,
+          "malicious": 2,
+          "noVerdict": 22
         },
         "Verdyx Signature Matcher": {
           "total": 24,
@@ -554,17 +554,17 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 30,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 30
-        },
         "YARA": {
           "total": 30,
           "flagged": 2,
           "malicious": 2,
           "noVerdict": 28
+        },
+        "ClamAV": {
+          "total": 30,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 30
         },
         "Verdyx Signature Matcher": {
           "total": 30,
@@ -620,22 +620,22 @@
       "name": "pe",
       "consensus": {
         "total": 110,
-        "flagged": 89,
-        "malicious": 21,
+        "flagged": 88,
+        "malicious": 26,
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 110,
-          "flagged": 28,
-          "malicious": 28,
-          "noVerdict": 82
-        },
         "YARA": {
           "total": 110,
-          "flagged": 32,
-          "malicious": 16,
-          "noVerdict": 78
+          "flagged": 30,
+          "malicious": 21,
+          "noVerdict": 80
+        },
+        "ClamAV": {
+          "total": 110,
+          "flagged": 27,
+          "malicious": 27,
+          "noVerdict": 83
         },
         "Verdyx Signature Matcher": {
           "total": 110,
@@ -657,9 +657,9 @@
         },
         "Verdyx PE Model": {
           "total": 110,
-          "flagged": 91,
-          "malicious": 77,
-          "noVerdict": 1
+          "flagged": 89,
+          "malicious": 75,
+          "noVerdict": 3
         },
         "Android App Analyzer": {
           "total": 0,
@@ -696,17 +696,17 @@
         "noVerdict": 0
       },
       "engines": {
+        "YARA": {
+          "total": 47,
+          "flagged": 4,
+          "malicious": 0,
+          "noVerdict": 43
+        },
         "ClamAV": {
           "total": 47,
           "flagged": 5,
           "malicious": 5,
           "noVerdict": 42
-        },
-        "YARA": {
-          "total": 47,
-          "flagged": 1,
-          "malicious": 0,
-          "noVerdict": 46
         },
         "Verdyx Signature Matcher": {
           "total": 47,
@@ -769,13 +769,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 347,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 347
         },
-        "YARA": {
+        "ClamAV": {
           "total": 347,
           "flagged": 0,
           "malicious": 0,
@@ -834,38 +834,38 @@
     {
       "name": "android-apps",
       "consensus": {
-        "total": 23,
+        "total": 24,
         "flagged": 2,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 23,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 23
-        },
         "YARA": {
-          "total": 23,
+          "total": 24,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 23
+          "noVerdict": 24
+        },
+        "ClamAV": {
+          "total": 24,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 24
         },
         "Verdyx Signature Matcher": {
-          "total": 23,
+          "total": 24,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 23
+          "noVerdict": 24
         },
         "Verdyx Heuristic Engine": {
-          "total": 23,
+          "total": 24,
           "flagged": 2,
           "malicious": 0,
           "noVerdict": 0
         },
         "Verdyx Static Analyzer": {
-          "total": 23,
+          "total": 24,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
@@ -877,7 +877,7 @@
           "noVerdict": 0
         },
         "Android App Analyzer": {
-          "total": 23,
+          "total": 24,
           "flagged": 2,
           "malicious": 0,
           "noVerdict": 0
@@ -911,13 +911,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 9,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 9
         },
-        "YARA": {
+        "ClamAV": {
           "total": 9,
           "flagged": 0,
           "malicious": 0,
@@ -982,13 +982,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 44,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 44
         },
-        "YARA": {
+        "ClamAV": {
           "total": 44,
           "flagged": 0,
           "malicious": 0,
@@ -1053,13 +1053,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 295,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 295
         },
-        "YARA": {
+        "ClamAV": {
           "total": 295,
           "flagged": 0,
           "malicious": 0,
@@ -1124,13 +1124,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 212,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 212
         },
-        "YARA": {
+        "ClamAV": {
           "total": 212,
           "flagged": 0,
           "malicious": 0,
@@ -1195,13 +1195,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 20,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 20
         },
-        "YARA": {
+        "ClamAV": {
           "total": 20,
           "flagged": 0,
           "malicious": 0,
@@ -1266,13 +1266,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 19,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 19
         },
-        "YARA": {
+        "ClamAV": {
           "total": 19,
           "flagged": 0,
           "malicious": 0,
@@ -1337,13 +1337,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 260,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 260
         },
-        "YARA": {
+        "ClamAV": {
           "total": 260,
           "flagged": 0,
           "malicious": 0,
@@ -1402,38 +1402,38 @@
     {
       "name": "psscriptanalyzer-1.23.0",
       "consensus": {
-        "total": 605,
+        "total": 604,
         "flagged": 0,
         "malicious": 0,
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
-          "total": 605,
-          "flagged": 0,
-          "malicious": 0,
-          "noVerdict": 605
-        },
         "YARA": {
-          "total": 605,
+          "total": 604,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 605
+          "noVerdict": 604
+        },
+        "ClamAV": {
+          "total": 604,
+          "flagged": 0,
+          "malicious": 0,
+          "noVerdict": 604
         },
         "Verdyx Signature Matcher": {
-          "total": 605,
+          "total": 604,
           "flagged": 0,
           "malicious": 0,
-          "noVerdict": 605
+          "noVerdict": 604
         },
         "Verdyx Heuristic Engine": {
-          "total": 605,
+          "total": 604,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
         },
         "Verdyx Static Analyzer": {
-          "total": 605,
+          "total": 604,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 0
@@ -1479,13 +1479,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 7,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 7
         },
-        "YARA": {
+        "ClamAV": {
           "total": 7,
           "flagged": 0,
           "malicious": 0,
@@ -1550,13 +1550,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 35,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 35
         },
-        "YARA": {
+        "ClamAV": {
           "total": 35,
           "flagged": 0,
           "malicious": 0,
@@ -1621,13 +1621,13 @@
         "noVerdict": 0
       },
       "engines": {
-        "ClamAV": {
+        "YARA": {
           "total": 243,
           "flagged": 0,
           "malicious": 0,
           "noVerdict": 243
         },
-        "YARA": {
+        "ClamAV": {
           "total": 243,
           "flagged": 0,
           "malicious": 0,
