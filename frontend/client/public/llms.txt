@@ -2,7 +2,7 @@
 
 > Verdyx is a multi-engine malware and URL scanner. Several engines read the same file or link in parallel, and Verdyx returns one consensus verdict together with each engine's vote, confidence and evidence. An engine that can't answer is named rather than counted as clean. It scans files, URLs and emails (.eml), and is free to start, with a REST API, a CLI, Python and JavaScript SDKs, a GitHub Action and an MCP server for AI assistants.
 
-- File engines: static analysis of executables (PE, ELF, Mach-O), hash lookups, heuristics, signatures, YARA (the YARA-Forge core rule pack), ClamAV, and an advisory machine-learning classifier that doesn't vote.
+- File engines: static analysis of executables (PE, ELF, Mach-O), hash lookups, heuristics, signatures, YARA (the YARA-Forge extended rule pack), ClamAV, and a machine-learning model for Windows programs (EMBER2024).
 - URL scans: redirect chain, TLS and headers, DNS and mail authentication (SPF, DKIM, DMARC), page checks, domain age, and threat feeds such as URLhaus, ThreatFox, VirusTotal and Google Safe Browsing. 36 site inspection checks in all.
 - Results are private: scans are tied to the account and the teams the user chooses.
 

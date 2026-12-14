@@ -10,7 +10,7 @@ export const FALLBACK_ENGINES: ApiEngine[] = [
   { id: "hash", name: "Hash Analyzer", description: "SHA-256, MD5 and SHA-1, checked against MalwareBazaar" },
   { id: "heuristic", name: "Heuristic Engine", description: "Behavioral patterns that don't need a named signature" },
   { id: "signature", name: "Signature Matcher", description: "Known-bad byte sequences and packer names" },
-  { id: "yara", name: "YARA Engine", description: "The YARA-Forge core rule pack, over 5,000 rules" },
+  { id: "yara", name: "YARA Engine", description: "The YARA-Forge extended rule pack, over 10,000 rules" },
   { id: "clamav", name: "ClamAV Scanner", description: "Signature sweep when a ClamAV server is connected" },
   { id: "pe_model", name: "Windows Program Model", type: "ml", description: "A LightGBM model trained on EMBER2024, for .exe and .dll files" },
 ];

@@ -183,7 +183,7 @@ For development setup, tests and production deployment, see [`docs/deployment/lo
 |---|---|---|
 | Hash lookup | MalwareBazaar match on the file's hash | ✅ |
 | Static analysis | Program structure, entropy, strings, imports, indicators | ✅ |
-| YARA | [YARA Forge](https://github.com/YARAHQ/yara-forge) core pack, updated weekly, plus Verdyx's own rules | ✅ |
+| YARA | [YARA Forge](https://github.com/YARAHQ/yara-forge) extended pack (about 10,850 rules), updated weekly, plus Verdyx's own rules | ✅ |
 | Signatures and heuristics | Byte signatures and scored behaviour patterns | ✅ |
 | ClamAV | Open-source antivirus | ✅ |
 | Windows program model | LightGBM model trained on EMBER2024 | ✅ |
