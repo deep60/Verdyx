@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { engineState, votingEngines } from "../client/src/lib/engines";
+import { engineState, isMlEngine, votingEngines } from "../client/src/lib/engines";
+import { FALLBACK_ENGINES } from "../client/src/lib/home-content";
 
 describe("engineState", () => {
   it("maps the analysis engine's live status", () => {
@@ -22,5 +23,18 @@ describe("engineState", () => {
       { id: "4", name: "d", status: "online" },
     ];
     expect(votingEngines(engines).map((e) => e.id)).toEqual(["1", "4"]);
+  });
+});
+
+describe("isMlEngine", () => {
+  it("marks the machine-learning engines from the engine list's type", () => {
+    expect(isMlEngine({ id: "p", name: "Windows Program Model (EMBER2024)", type: "ml" })).toBe(true);
+    expect(isMlEngine({ id: "u", name: "URL Model", engineType: "ML" })).toBe(true);
+    expect(isMlEngine({ id: "y", name: "YARA Engine", type: "yara" })).toBe(false);
+    expect(isMlEngine({ id: "s", name: "Static Analyzer" })).toBe(false);
+  });
+
+  it("marks the Windows program model before the live list loads", () => {
+    expect(FALLBACK_ENGINES.filter(isMlEngine).map((e) => e.id)).toEqual(["pe_model"]);
   });
 });

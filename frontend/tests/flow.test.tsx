@@ -93,6 +93,22 @@ describe("CasePreview", () => {
     expect(html).not.toContain("ClamAV off");
   });
 
+  it("shows each engine's real confidence and production name", () => {
+    const html = render(PRODUCTION);
+    const conf = (engine: string) => {
+      const row = html.slice(html.indexOf(engine));
+      return row.match(/(\d\.\d\d)<\/span>/)?.[1];
+    };
+    expect(conf("YARA Engine")).toBe("0.80");
+    expect(conf("Hash Analyzer")).toBe("0.90");
+    expect(conf("ClamAV Scanner")).toBe("0.98");
+    expect(conf("Heuristic Engine")).toBe("0.80");
+    expect(conf("Static Analyzer")).toBe("0.60");
+    expect(conf("Signature Matcher")).toBe("0.96");
+    expect(html).toContain("Windows Program Model");
+    expect(html).not.toContain("EMBER2024 Model");
+  });
+
   it("shows an engine as off when production says so", () => {
     const html = render([{ id: "x", name: "ClamAV Scanner", status: "unavailable" }]);
     expect(html).toContain("ClamAV off");

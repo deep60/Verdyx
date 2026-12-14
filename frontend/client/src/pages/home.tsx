@@ -10,7 +10,7 @@ import { SEO } from "@/components/seo";
 import { HOME_META } from "@/lib/page-meta";
 import { DEV_SURFACES, FALLBACK_ENGINES, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
 import type { ApiEngine } from "@/lib/api-types";
-import { ENGINE_STATE_LABEL, engineState, votingEngines } from "@/lib/engines";
+import { ENGINE_STATE_LABEL, engineState, isMlEngine, votingEngines } from "@/lib/engines";
 
 const STATE_DOT = {
   voting: "bg-success",
@@ -155,6 +155,14 @@ export default function Home() {
                           aria-hidden
                         />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{engine.name}</span>
+                        {isMlEngine(engine) && (
+                          <span
+                            className="shrink-0 rounded border border-border px-1.5 py-px font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground"
+                            title="Machine learning"
+                          >
+                            ML
+                          </span>
+                        )}
                         {state && state !== "voting" && (
                           <span className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
                             {ENGINE_STATE_LABEL[state]}
