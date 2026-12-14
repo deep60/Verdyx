@@ -17,6 +17,11 @@ export const ENGINE_STATE_LABEL: Record<EngineState, string> = {
   off: "Off",
 };
 
+/** A machine-learning engine, by the type the engine list reports. */
+export function isMlEngine(engine: ApiEngine): boolean {
+  return (engine.type ?? engine.engineType ?? "").toLowerCase() === "ml";
+}
+
 /** Engines whose verdict counts toward the consensus. */
 export function votingEngines(engines: ApiEngine[]): ApiEngine[] {
   return engines.filter((e) => engineState(e) === "voting");

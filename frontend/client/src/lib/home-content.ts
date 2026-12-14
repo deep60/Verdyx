@@ -12,7 +12,7 @@ export const FALLBACK_ENGINES: ApiEngine[] = [
   { id: "signature", name: "Signature Matcher", description: "Known-bad byte sequences and packer names" },
   { id: "yara", name: "YARA Engine", description: "The YARA-Forge core rule pack, over 5,000 rules" },
   { id: "clamav", name: "ClamAV Scanner", description: "Signature sweep when a ClamAV server is connected" },
-  { id: "pe_model", name: "Windows Program Model", description: "A LightGBM model trained on EMBER2024, for .exe and .dll files" },
+  { id: "pe_model", name: "Windows Program Model", type: "ml", description: "A LightGBM model trained on EMBER2024, for .exe and .dll files" },
 ];
 
 export const DEV_SURFACES = [

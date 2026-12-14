@@ -13,16 +13,17 @@ type Row =
 /**
  * An example case built the way the consensus really works: a majority of the
  * engines that returned a verdict. The votes are an example; which engines
- * vote, advise or are off follows the live engine list.
+ * vote, advise or are off follows the live engine list. Each confidence is the
+ * one that engine really reports for that vote (YARA: 0.6 + 0.1 per rule).
  */
 const ROWS: Row[] = [
-  { id: "yara", engine: "YARA Engine", vote: "malicious", confidence: 0.92, note: "2 rules" },
+  { id: "yara", engine: "YARA Engine", vote: "malicious", confidence: 0.8, note: "2 rules" },
   { id: "hash", engine: "Hash Analyzer", vote: "malicious", confidence: 0.9, note: "MalwareBazaar" },
-  { id: "clamav", engine: "ClamAV Scanner", vote: "malicious", confidence: 0.95, note: "Win.Trojan.Agent" },
-  { id: "pe_model", engine: "EMBER2024 Model", vote: "malicious", confidence: 0.97, note: "trained" },
-  { id: "heuristic", engine: "Heuristic Engine", vote: "malicious", confidence: 0.84 },
-  { id: "static", engine: "Static Analyzer", vote: "suspicious", confidence: 0.78 },
-  { id: "signature", engine: "Signature Matcher", vote: "benign", confidence: 0.88 },
+  { id: "clamav", engine: "ClamAV Scanner", vote: "malicious", confidence: 0.98, note: "Win.Trojan.Agent" },
+  { id: "pe_model", engine: "Windows Program Model", vote: "malicious", confidence: 0.97, note: "EMBER2024 · ML" },
+  { id: "heuristic", engine: "Heuristic Engine", vote: "malicious", confidence: 0.8 },
+  { id: "static", engine: "Static Analyzer", vote: "suspicious", confidence: 0.6 },
+  { id: "signature", engine: "Signature Matcher", vote: "benign", confidence: 0.96, note: "no match" },
 ];
 
 /** Show an engine the way production runs it right now. */
