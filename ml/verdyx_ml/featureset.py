@@ -39,3 +39,9 @@ def layout_hash(fs: FeatureSet) -> str:
     for info in fs.infos():
         h.update(f"{info.index}\t{info.group}\t{info.name}\n".encode())
     return h.hexdigest()[:16]
+
+
+def featureset_id(fs: FeatureSet) -> str:
+    """Which feature layout a stored vector was made with: "<version>:<layout hash>".
+    A vector is only usable by a model trained on the same id."""
+    return f"{fs.version}:{layout_hash(fs)}"

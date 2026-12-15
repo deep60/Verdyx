@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, metrics
+from . import __version__, feedback, metrics
 from .bundle import CALIBRATION_FILE, MODEL_FILE, REPORT_FILE, write_meta
 from .calibration import fit_isotonic
 from .train_pe import DEFAULT_PARAMS, THRESHOLDS_FPR, predict, quality_gate
@@ -225,7 +225,27 @@ def write_report(path: Path, meta: dict) -> None:
         f"Trained in {meta['training']['seconds'] / 60:.1f} min.",
         "",
     ]
+    if "feedback" in meta:
+        lines += [""] + feedback.summary_lines(meta["feedback"])
     path.write_text("\n".join(lines))
+
+
+def _url_feedback(path, graded: tuple[UrlSplit, ...]) -> dict:
+    """Confirmed link reports: the newest fifth held out to score past
+    mistakes, the rest for training, minus any whose domain the model is
+    graded on."""
+    records = feedback.read_url_feedback(Path(path))
+    held_mask = feedback.holdout_mask(np.array([r.first_seen for r in records], dtype=np.int64))
+    held = [r for r, h in zip(records, held_mask) if h]
+    graded_domains = set().union(*(set(s.group.tolist()) for s in graded))
+    trainable, dropped = feedback.drop_held_domains([r for r, h in zip(records, held_mask) if not h], graded_domains)
+    _log(f"  feedback: {len(records)} read, {len(trainable)} to train, {len(held)} held out, {dropped} dropped for domain")
+    return {
+        "read": len(records),
+        "train": to_split(trainable) if trainable else None,
+        "held": to_split(held) if held else None,
+        "dropped": dropped,
+    }
 
 
 def train(args: argparse.Namespace) -> dict:
@@ -255,6 +275,13 @@ def train(args: argparse.Namespace) -> dict:
         if name != "train" and not len(s):
             raise SystemExit(f"the {name} split is empty: collect more days of data")
 
+    fb = _url_feedback(args.feedback, (valid_s, calib_s, test_s)) if args.feedback else None
+    X_fit, y_fit, w_fit = train_s.X, train_s.y, None
+    if fb and fb["train"] is not None:
+        X_fit = np.concatenate([train_s.X, fb["train"].X])
+        y_fit = np.concatenate([train_s.y, fb["train"].y])
+        w_fit = np.concatenate([np.ones(len(train_s)), np.full(len(fb["train"]), feedback.FEEDBACK_WEIGHT)])
+
     params = {**URL_PARAMS, "num_threads": args.workers or os.cpu_count() or 1}
     for key in ("num_leaves", "learning_rate", "min_data_in_leaf"):
         if getattr(args, key):
@@ -262,7 +289,7 @@ def train(args: argparse.Namespace) -> dict:
 
     _log("training LightGBM")
     started = time.time()
-    dtrain = lgb.Dataset(train_s.X, label=train_s.y, free_raw_data=True)
+    dtrain = lgb.Dataset(X_fit, label=y_fit, weight=w_fit, free_raw_data=True)
     dvalid = lgb.Dataset(valid_s.X, label=valid_s.y, reference=dtrain)
     booster = lgb.train(
         params, dtrain, num_boost_round=args.max_rounds, valid_sets=[dvalid], valid_names=["valid"],
@@ -329,6 +356,17 @@ def train(args: argparse.Namespace) -> dict:
             "model_bytes": model_path.stat().st_size,
         },
     }
+    if fb:
+        held = fb["held"]
+        flagged = predict(booster, held.X) >= thresholds["malicious"] if held is not None else np.zeros(0, bool)
+        meta["feedback"] = {
+            "read": fb["read"],
+            "trained": 0 if fb["train"] is None else len(fb["train"]),
+            "held_out": 0 if held is None else len(held),
+            "dropped_for_domain": fb["dropped"],
+            "weight": feedback.FEEDBACK_WEIGHT,
+            "past_mistakes": feedback.past_mistakes(np.zeros(0) if held is None else held.y, flagged),
+        }
     meta = _clean(meta)
     write_meta(out_dir, meta, features=URL_FEATURES)
     write_report(out_dir / REPORT_FILE, meta)
@@ -351,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-data-in-leaf", type=int)
     p.add_argument("--workers", type=int)
     p.add_argument("--version", help="model version label (default: url-YYYYMMDD-HHMM)")
+    p.add_argument("--feedback", help="confirmed link reports exported from the admin page (verdyx-feedback-url.jsonl.gz)")
     for k, v in URL_GATE.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=int if k == "min_test_benign" else float, help=f"quality gate (default {v})")
     args = p.parse_args(argv)
