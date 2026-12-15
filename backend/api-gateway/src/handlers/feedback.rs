@@ -15,6 +15,9 @@
 //! - `POST /admin/verdict-reports/{id}/decision {"decision": "confirm"|"reject"}`:
 //!   on confirm, saves the training example first; if that fails the report
 //!   stays open (502). The reporter is emailed either way.
+//! - `GET /admin/verdict-reports/export?model=pe|url`: every confirmed
+//!   example of that model, oldest first, as gzip JSON lines for the trainers'
+//!   `--feedback` flag.
 
 use axum::{
     extract::{Path, Query, State},
@@ -464,4 +467,65 @@ async fn notify_reporter(state: &AppState, done: &feedback::Decided) {
     if let Err(e) = mailer.send_text(&to, &subject, body).await {
         tracing::warn!("feedback: emailing the reporter failed: {e}");
     }
+}
+
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    model: Option<String>,
+}
+
+/// `GET /admin/verdict-reports/export?model=pe|url`
+pub async fn admin_export(
+    State(state): State<AppState>,
+    claims: Claims,
+    Query(q): Query<ExportQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    use std::io::Write;
+
+    owner_only(&claims)?;
+    let model = q.model.unwrap_or_default();
+    if model != "pe" && model != "url" {
+        return Err(err(StatusCode::BAD_REQUEST, "model is pe or url"));
+    }
+    type Row = (Uuid, String, String, chrono::DateTime<chrono::Utc>, Value);
+    let rows: Vec<Row> = sqlx::query_as(
+        r#"SELECT id, should_be, example_kind, decided_at, example FROM verdict_reports
+           WHERE status = 'confirmed' AND example_kind = $1 AND example IS NOT NULL
+             AND decided_at IS NOT NULL
+           ORDER BY decided_at, id"#,
+    )
+    .bind(&model)
+    .fetch_all(state.db.pool())
+    .await
+    .map_err(db_err)?;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let write_failed = |e: std::io::Error| {
+        tracing::error!("feedback export: compressing failed: {e}");
+        err(StatusCode::INTERNAL_SERVER_ERROR, "something went wrong")
+    };
+    for (id, should_be, kind, at, example) in rows {
+        let label = feedback::ShouldBe::parse(&should_be)
+            .map(|s| s.label())
+            .unwrap_or(0);
+        if let Some(line) = feedback::export_line(&model, &kind, id, label, at, &example) {
+            gz.write_all(line.as_bytes()).map_err(write_failed)?;
+            gz.write_all(b"\n").map_err(write_failed)?;
+        }
+    }
+    let body = gz.finish().map_err(write_failed)?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/gzip".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"verdyx-feedback-{model}.jsonl.gz\""),
+            ),
+        ],
+        body,
+    )
+        .into_response())
 }

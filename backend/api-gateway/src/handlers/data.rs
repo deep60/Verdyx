@@ -306,7 +306,7 @@ pub const DELETE_PERSONAL_WEBHOOKS_SQL: &str =
     "DELETE FROM webhooks WHERE user_id = $1 AND organization_id IS NULL";
 
 /// Everything account deletion removes from the gateway besides scans:
-/// personal keys, webhooks and their deliveries, sessions. Team keys the
+/// personal keys, webhooks and their deliveries, sessions, verdict reports. Team keys the
 /// person made are switched off by `organization::leave_all`.
 pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(), sqlx::Error> {
     let mut tx = state.db.pool().begin().await?;
@@ -315,6 +315,11 @@ pub async fn delete_personal_records(state: &AppState, user: Uuid) -> Result<(),
         .execute(&mut *tx)
         .await?;
     sqlx::query(DELETE_PERSONAL_WEBHOOKS_SQL)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    // Wrong-verdict reports they filed, and those on their personal scans.
+    sqlx::query(crate::services::feedback::DELETE_ACCOUNT_REPORTS_SQL)
         .bind(user)
         .execute(&mut *tx)
         .await?;

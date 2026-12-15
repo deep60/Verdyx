@@ -391,6 +391,41 @@ where
     })
 }
 
+// ─── Export and deletion ───────────────────────────────────────────────────
+
+/// Account deletion removes the reports the account filed and the reports on
+/// scans it made for itself. Reports on its team scans stay with the team
+/// (they go when the scan or the team is deleted, by cascade).
+pub const DELETE_ACCOUNT_REPORTS_SQL: &str = "DELETE FROM verdict_reports \
+     WHERE reporter_id = $1 OR (scan_owner_id = $1 AND organization_id IS NULL)";
+
+/// One line of the training export, without the newline:
+/// `{"id","label","confirmed_at":<unix seconds>, ...example}`. `None` when
+/// the report's example is of another kind than the export's `model`.
+pub fn export_line(
+    model: &str,
+    kind: &str,
+    id: Uuid,
+    label: u8,
+    confirmed_at: chrono::DateTime<chrono::Utc>,
+    example: &Value,
+) -> Option<String> {
+    if model != kind {
+        return None;
+    }
+    let mut line = serde_json::Map::new();
+    line.insert("id".into(), serde_json::json!(id));
+    line.insert("label".into(), serde_json::json!(label));
+    line.insert(
+        "confirmed_at".into(),
+        serde_json::json!(confirmed_at.timestamp()),
+    );
+    for (k, v) in example.as_object()? {
+        line.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    serde_json::to_string(&Value::Object(line)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,6 +551,148 @@ mod tests {
         let (_, subject, _) =
             decision_email(ShouldBe::Malicious, false, "x", Some("a@b.c")).unwrap();
         assert_eq!(subject, "Your report on a Verdyx scan was reviewed");
+    }
+
+    #[test]
+    fn export_line_flattens_the_example() {
+        let id = Uuid::new_v4();
+        let at = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let pe = json!({"featureset": "1:ab", "vector": [0.5, null]});
+        let line = export_line("pe", "pe", id, 1, at, &pe).unwrap();
+        assert!(!line.contains('\n'));
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["label"], 1);
+        assert_eq!(v["confirmed_at"], 1_800_000_000i64);
+        assert_eq!(v["featureset"], "1:ab");
+        assert_eq!(v["vector"], json!([0.5, null]));
+        assert_eq!(v["id"], serde_json::json!(id));
+        let url = json!({"url": "http://a/", "final_url": null, "redirects": []});
+        assert!(export_line("pe", "url", id, 0, at, &url).is_none());
+        assert!(export_line("url", "url", id, 0, at, &url).is_some());
+    }
+
+    #[tokio::test]
+    async fn deleting_an_account_or_team_or_scan_removes_its_reports() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let user = |db: sqlx::PgPool| async move {
+            let id = Uuid::new_v4();
+            let name = format!("del-{}", &id.to_string()[..8]);
+            sqlx::query(
+                "INSERT INTO users (id, username, email, password_hash, created_at, updated_at) \
+                 VALUES ($1, $2, $3, 'x', NOW(), NOW())",
+            )
+            .bind(id)
+            .bind(&name)
+            .bind(format!("{name}@example.com"))
+            .execute(&db)
+            .await
+            .unwrap();
+            id
+        };
+        let scan = |db: sqlx::PgPool, owner: Uuid, team: Option<Uuid>| async move {
+            let id = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO submissions (id, submitter_id, organization_id, submission_type, analysis_status, file_hash) \
+                 VALUES ($1, $2, $3, 'file', 'completed', $4)",
+            )
+            .bind(id)
+            .bind(owner)
+            .bind(team)
+            .bind(id.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+            id
+        };
+        let exists = |db: sqlx::PgPool, id: Uuid| async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM verdict_reports WHERE id = $1)",
+            )
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        };
+        let owner = user(db.clone()).await;
+        let reporter = user(db.clone()).await;
+        let team = Uuid::new_v4();
+        sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, $2, $3)")
+            .bind(team)
+            .bind(format!("t-{}", &team.to_string()[..8]))
+            .bind(owner)
+            .execute(&db)
+            .await
+            .unwrap();
+        let reason = "a reason long enough";
+
+        // A scan deleted (retention deletes the submission row).
+        let s1 = scan(db.clone(), owner, None).await;
+        let r1 = insert_report(&db, s1, reporter, owner, None, ShouldBe::Safe, reason)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM submissions WHERE id = $1")
+            .bind(s1)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!exists(db.clone(), r1).await);
+
+        // A team deleted.
+        let s2 = scan(db.clone(), owner, Some(team)).await;
+        let r2 = insert_report(&db, s2, reporter, owner, Some(team), ShouldBe::Safe, reason)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM organizations WHERE id = $1")
+            .bind(team)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!exists(db.clone(), r2).await);
+
+        // The scan owner's account deleted: reports on their personal scans go.
+        let s3 = scan(db.clone(), owner, None).await;
+        let r3 = insert_report(&db, s3, reporter, owner, None, ShouldBe::Safe, reason)
+            .await
+            .unwrap();
+        sqlx::query(DELETE_ACCOUNT_REPORTS_SQL)
+            .bind(owner)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!exists(db.clone(), r3).await);
+
+        // The reporter's account deleted: what they filed goes.
+        let r4 = insert_report(&db, s3, owner, owner, None, ShouldBe::Malicious, reason)
+            .await
+            .unwrap();
+        let r5 = insert_report(&db, s3, reporter, owner, None, ShouldBe::Safe, reason)
+            .await
+            .unwrap();
+        sqlx::query(DELETE_ACCOUNT_REPORTS_SQL)
+            .bind(reporter)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!exists(db.clone(), r5).await);
+        assert!(exists(db.clone(), r4).await);
+
+        for q in [
+            "DELETE FROM submissions WHERE submitter_id = $1",
+            "DELETE FROM users WHERE id = $1",
+        ] {
+            for u in [owner, reporter] {
+                sqlx::query(q).bind(u).execute(&db).await.unwrap();
+            }
+        }
     }
 
     #[tokio::test]

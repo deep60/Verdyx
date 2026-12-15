@@ -382,6 +382,10 @@ fn admin_routes() -> Router<AppState> {
             get(crate::handlers::feedback::admin_list),
         )
         .route(
+            "/verdict-reports/export",
+            get(crate::handlers::feedback::admin_export),
+        )
+        .route(
             "/verdict-reports/{id}/evidence",
             get(crate::handlers::feedback::admin_evidence),
         )
