@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, dataset, metrics
+from . import __version__, dataset, feedback, metrics
 from .bundle import (
     CALIBRATION_FILE,
     MODEL_FILE,
@@ -40,7 +40,8 @@ from .bundle import (
     write_meta,
 )
 from .calibration import fit_isotonic
-from .pe_features import CATEGORICAL_FEATURES
+from .featureset import featureset_id
+from .pe_features import CATEGORICAL_FEATURES, PE_FEATURES
 
 DEFAULT_PARAMS = {
     "objective": "binary",
@@ -262,6 +263,8 @@ def write_report(path: Path, meta: dict) -> None:
         f"Trained in {meta['training']['seconds'] / 60:.1f} min.",
         "",
     ]
+    if "feedback" in meta:
+        lines += [""] + feedback.summary_lines(meta["feedback"])
     path.write_text("\n".join(lines))
 
 
@@ -300,6 +303,19 @@ def train(args: argparse.Namespace) -> dict:
     if overlap:
         _log("  note: some test files predate the newest calibration files")
 
+    fb_train = fb_held = None
+    if args.feedback:
+        pe_fb = feedback.read_pe_feedback(Path(args.feedback), featureset_id(PE_FEATURES), PE_FEATURES.dim)
+        held_mask = feedback.holdout_mask(pe_fb.confirmed_at)
+        fb_train, fb_held = pe_fb.take(~held_mask), pe_fb.take(held_mask)
+        _log(f"  feedback: {len(pe_fb)} read, {len(fb_train)} to train, {len(fb_held)} held out, "
+             f"{pe_fb.skipped_featureset} skipped (another feature layout)")
+    X_fit, y_fit, w_fit = fit.X, fit.y, None
+    if fb_train is not None and len(fb_train):
+        X_fit = feedback.Stacked(fit.X, fb_train.X)
+        y_fit = np.concatenate([fit.y, fb_train.y])
+        w_fit = np.concatenate([np.ones(len(fit)), np.full(len(fb_train), feedback.FEEDBACK_WEIGHT)])
+
     params = {**DEFAULT_PARAMS, "num_threads": args.workers or os.cpu_count() or 1}
     if args.num_leaves:
         params["num_leaves"] = args.num_leaves
@@ -310,7 +326,7 @@ def train(args: argparse.Namespace) -> dict:
 
     _log("training LightGBM")
     started = time.time()
-    dtrain = lgb.Dataset(fit.X, label=fit.y, categorical_feature=CATEGORICAL_FEATURES, free_raw_data=True)
+    dtrain = lgb.Dataset(X_fit, label=y_fit, weight=w_fit, categorical_feature=CATEGORICAL_FEATURES, free_raw_data=True)
     dvalid = lgb.Dataset(valid.X, label=valid.y, reference=dtrain, categorical_feature=CATEGORICAL_FEATURES)
     booster = lgb.train(
         params, dtrain, num_boost_round=args.max_rounds, valid_sets=[dvalid], valid_names=["valid"],
@@ -373,6 +389,16 @@ def train(args: argparse.Namespace) -> dict:
             "test_sample": args.test_sample,
         },
     }
+    if fb_held is not None:
+        flagged = predict(booster, fb_held.X) >= thresholds["malicious"] if len(fb_held) else np.zeros(0, bool)
+        meta["feedback"] = {
+            "read": len(fb_train) + len(fb_held),
+            "trained": len(fb_train),
+            "held_out": len(fb_held),
+            "skipped_featureset": fb_held.skipped_featureset,
+            "weight": feedback.FEEDBACK_WEIGHT,
+            "past_mistakes": feedback.past_mistakes(fb_held.y, flagged),
+        }
     write_meta(out_dir, meta)
     write_report(out_dir / REPORT_FILE, {**meta})
     _log(f"wrote {out_dir} (quality gate {'passed' if gate['passed'] else 'FAILED'})")
@@ -398,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-data-in-leaf", type=int)
     p.add_argument("--workers", type=int)
     p.add_argument("--version", help="model version label (default: pe-YYYYMMDD-HHMM)")
+    p.add_argument("--feedback", help="confirmed reports exported from the admin page (verdyx-feedback-pe.jsonl.gz)")
     for k, v in DEFAULT_GATE.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=float, help=f"quality gate (default {v})")
     args = p.parse_args(argv)

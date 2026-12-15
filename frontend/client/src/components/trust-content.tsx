@@ -38,7 +38,7 @@ export const AT_A_GLANCE: [string, string][] = [
   ],
   ["Scans made while signed out", `Deleted after ${RETENTION.signedOutScans} days.`],
   ["Backups", `Encrypted, kept ${RETENTION.backups} days.`],
-  ["Training", "Your files and scans are never used to train AI or machine-learning models."],
+  ["Training", "Files and pages are never used to train models. A confirmed report of a wrong verdict can train Verdyx's own detection models from the file's features or the link, unless you turn that off."],
   ["Tracking", "No advertising or tracking cookies, and no analytics."],
   ["Files sent to third parties", "None by default. Hash and address lookups only, unless you turn file upload on."],
   ["Source code", "Public on GitHub."],
@@ -120,7 +120,11 @@ export function TrustContent() {
       <section>
         <h2>What we don&apos;t do with it</h2>
         <ul>
-          <li>We don&apos;t use your files or scans to train AI or machine-learning models.</li>
+          <li>
+            We don&apos;t train AI or machine-learning models on your files or pages. The only exception you control: a
+            confirmed report of a wrong verdict can teach Verdyx&apos;s own detection models from the file&apos;s features
+            or the link, unless you turn that off under Profile → Privacy.
+          </li>
           <li>We don&apos;t sell data, show ads, or build advertising profiles.</li>
           <li>We don&apos;t use tracking cookies or analytics.</li>
         </ul>

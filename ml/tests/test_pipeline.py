@@ -156,3 +156,58 @@ def test_service_without_a_bundle_reports_why(serve, tmp_path):
     url = serve(tmp_path / "empty")
     with urllib.request.urlopen(url + "/health") as r:
         assert json.loads(r.read())["pe_model"] == {"loaded": False, "reason": f"no model bundle in {tmp_path / 'empty'}"}
+
+
+def _post_features(url, data):
+    req = urllib.request.Request(url + "/v1/pe/features", data=data, method="POST",
+                                 headers={"Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_pe_features_returns_the_vector_for_a_pe(serve, tmp_path):
+    from verdyx_ml.featureset import featureset_id, layout_hash
+    from verdyx_ml.pe_features import PE_FEATURES
+
+    # No model is needed to compute features.
+    url = serve(bundle_dir=tmp_path / "no-bundle")
+    status, body = _post_features(url, sample_pe(True, random.Random(5)))
+    assert status == 200
+    assert body["dim"] == PE_FEATURES.dim == len(body["vector"])
+    assert body["featureset"] == featureset_id(PE_FEATURES)
+    assert body["featureset"].endswith(layout_hash(PE_FEATURES))
+
+
+def test_pe_features_refuses_a_non_pe(serve):
+    status, body = _post_features(serve(), b"hello")
+    assert (status, body["reason"]) == (422, "not_pe")
+
+
+def test_pe_features_says_when_a_file_cannot_be_read(serve, monkeypatch):
+    import verdyx_ml.server as server
+
+    def broken(_data):
+        raise ValueError("bad section table")
+
+    monkeypatch.setattr(server, "extract", broken)
+    status, body = _post_features(serve(), b"MZ broken")
+    assert (status, body["reason"]) == (422, "unreadable")
+
+
+def test_pe_features_send_nan_as_null(serve, monkeypatch):
+    from verdyx_ml import server
+    from verdyx_ml.pe_features import PE_FEATURES
+
+    real = server.extract
+
+    def with_nan(data):
+        ext = real(data)
+        ext.vector[3] = np.nan
+        return ext
+
+    monkeypatch.setattr(server, "extract", with_nan)
+    status, body = _post_features(serve(), sample_pe(False, random.Random(6)))
+    assert status == 200 and body["vector"][3] is None and len(body["vector"]) == PE_FEATURES.dim

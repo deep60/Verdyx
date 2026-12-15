@@ -16,7 +16,14 @@ export interface ScanAccessInput {
 
 export interface PrivacySettings {
   shareFilesWithVirusTotal: boolean;
-  teams: { id: string; name: string; canEdit: boolean; shareFilesWithVirusTotal: boolean }[];
+  /** May confirmed reports on these scans train Verdyx's models? On unless turned off. */
+  trainOnFiles: boolean;
+  teams: { id: string; name: string; canEdit: boolean; shareFilesWithVirusTotal: boolean; trainOnFiles: boolean }[];
+}
+
+/** The switch reads "Don't use … to improve the models", so on means trainOnFiles false. */
+export function trainingBody(dontUse: boolean) {
+  return { trainOnFiles: !dontUse };
 }
 
 /** One line: who can open this report. */

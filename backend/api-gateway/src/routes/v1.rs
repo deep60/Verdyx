@@ -271,6 +271,10 @@ fn submission_routes(state: AppState) -> Router<AppState> {
             "/{submission_id}/sharing",
             put(crate::handlers::privacy::set_scan_sharing),
         )
+        .route(
+            "/{submission_id}/report",
+            get(crate::handlers::feedback::my_report).post(crate::handlers::feedback::report_scan),
+        )
         .route("/my-submissions", get(submission::get_my_submissions))
 }
 
@@ -372,6 +376,22 @@ fn admin_routes() -> Router<AppState> {
         .route(
             "/teams/{org_id}/plan",
             get(p::admin_get_plan).put(p::admin_set_plan),
+        )
+        .route(
+            "/verdict-reports",
+            get(crate::handlers::feedback::admin_list),
+        )
+        .route(
+            "/verdict-reports/export",
+            get(crate::handlers::feedback::admin_export),
+        )
+        .route(
+            "/verdict-reports/{id}/evidence",
+            get(crate::handlers::feedback::admin_evidence),
+        )
+        .route(
+            "/verdict-reports/{id}/decision",
+            post(crate::handlers::feedback::admin_decide),
         )
 }
 

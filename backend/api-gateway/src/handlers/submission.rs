@@ -1116,6 +1116,8 @@ pub async fn create_file_submission(
     let may_upload_file =
         crate::handlers::privacy::may_upload_file(state.db.pool(), submitter_id, organization_id)
             .await;
+    let may_train =
+        crate::services::feedback::may_train(state.db.pool(), submitter_id, organization_id).await;
 
     insert_and_queue(
         &state,
@@ -1133,6 +1135,7 @@ pub async fn create_file_submission(
             created_at: now,
             organization_id,
             may_upload_file,
+            may_train,
             priority,
         },
     )
@@ -1225,6 +1228,8 @@ pub(crate) struct ScanRow<'a> {
     pub created_at: DateTime<Utc>,
     pub organization_id: Option<Uuid>,
     pub may_upload_file: bool,
+    /// May a confirmed report on this scan become a training example?
+    pub may_train: bool,
     pub priority: bool,
 }
 
@@ -1238,9 +1243,10 @@ pub(crate) async fn insert_and_queue(
         INSERT INTO submissions (
             id, submitter_id, original_filename, file_hash, url, file_size,
             mime_type, file_path, submission_type, analysis_status,
-            metadata, created_at, updated_at, organization_id, may_upload_file
+            metadata, created_at, updated_at, organization_id, may_upload_file,
+            may_train
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $11, $12, $13)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $11, $12, $13, $14)
         "#,
     )
     .bind(row.id)
@@ -1256,6 +1262,7 @@ pub(crate) async fn insert_and_queue(
     .bind(row.created_at)
     .bind(row.organization_id)
     .bind(row.may_upload_file)
+    .bind(row.may_train)
     .execute(state.db.pool())
     .await?;
     let redis = state.redis.clone();
@@ -1403,6 +1410,8 @@ pub async fn create_email_submission(
     let may_upload_file =
         crate::handlers::privacy::may_upload_file(state.db.pool(), submitter_id, organization_id)
             .await;
+    let may_train =
+        crate::services::feedback::may_train(state.db.pool(), submitter_id, organization_id).await;
     insert_and_queue(
         &state,
         ScanRow {
@@ -1419,6 +1428,7 @@ pub async fn create_email_submission(
             created_at: now,
             organization_id,
             may_upload_file,
+            may_train,
             priority: false,
         },
     )

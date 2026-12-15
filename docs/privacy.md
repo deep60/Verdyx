@@ -64,6 +64,26 @@ A scan shared by link doesn't show up anywhere else: not in anyone's lists,
 similarity search, live hunts or retrohunts. Those only cover scans you could
 already open without the link.
 
+## Reports of wrong verdicts, and model training
+
+If a verdict looks wrong, anyone signed in who can open the scan can report
+it ("should be malicious" or "should be safe", with a reason). Verdyx's owner
+reviews every report. A confirmed report can become a training example for
+Verdyx's own detection models. Only what the model reads is kept: the
+features computed from a Windows program, or a link's address, final address
+and redirects. Never the file, and never the page.
+
+This is on unless you turn it off: profile → **Privacy** → **Don't use my
+files to improve the models**, or the same switch for a team (owners and
+admins). Like the VirusTotal choice, it's recorded on each scan when the scan
+is made (`submissions.may_train`), so changing it affects new scans only.
+Scans made before this feature, and scans made while signed out, are never
+used.
+
+Deleting a scan, your account or a team deletes the reports and examples
+made from it. Training uses a file the owner exports from the admin page,
+rebuilt in full each time, so the next export leaves them out.
+
 ## How long it's kept
 
 Uploaded files are deleted after a set time, and you can choose how long
@@ -77,6 +97,9 @@ my scans**.
 | `GET /api/v1/users/me/privacy` | Your setting, and your teams' |
 | `PUT /api/v1/users/me/privacy {"shareFilesWithVirusTotal": true}` | Change yours (sessions only) |
 | `PUT /api/v1/orgs/{id}/privacy {"shareFilesWithVirusTotal": true}` | Change a team's (owners and admins) |
+| `PUT /api/v1/users/me/privacy {"trainOnFiles": false}` | Don't use your files to improve the models (sessions only); also works on a team's |
+| `POST /api/v1/submissions/{id}/report {"shouldBe": "safe", "reason": "…"}` | Report a wrong verdict (sessions only) |
+| `GET /api/v1/submissions/{id}/report` | Your report on a scan, and its status |
 | `PUT /api/v1/submissions/{id}/sharing {"sharedByLink": true}` | Share a report by link, or stop |
 
 Each scan's JSON has `sharedByLink` and `mayUploadFile`.

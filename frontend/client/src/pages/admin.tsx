@@ -4,6 +4,7 @@ import { Navigation } from "@/components/navigation";
 import { SEO } from "@/components/seo";
 import { Meter } from "@/components/team-plan";
 import { IncidentsAdmin } from "@/components/incidents-admin";
+import { AdminVerdictReports } from "@/components/admin-verdict-reports";
 import { formatWhen } from "@/components/api-keys-manager";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -451,6 +452,7 @@ export default function Admin() {
             </Card>
           </div>
         )}
+        {isAdmin && <AdminVerdictReports />}
         {isAdmin && <IncidentsAdmin />}
       </div>
     </div>

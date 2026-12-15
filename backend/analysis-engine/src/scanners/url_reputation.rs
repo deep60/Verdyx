@@ -134,6 +134,13 @@ impl UrlReputationClient {
         self.gsb_key.is_some()
     }
 
+    /// Safe Browsing alone, for the owner's review of a report. `None`
+    /// when no key is set.
+    pub async fn safe_browsing_only(&self, url: &url::Url) -> Option<SafeBrowsing> {
+        let key = self.gsb_key.as_deref()?;
+        Some(self.safe_browsing(url, key).await)
+    }
+
     /// Run every enabled lookup concurrently. `check_age` is false for hosts
     /// whose age says nothing (IP addresses, well-known sites).
     pub async fn check(&self, url: &url::Url, check_age: bool) -> UrlReputationReport {

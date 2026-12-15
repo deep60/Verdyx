@@ -242,6 +242,35 @@ each time, so the report shows how the model holds up on phishing it has
 never seen. A model that fails the gate is still installed as advisory and
 doesn't vote.
 
+## Train on confirmed reports (analyst feedback)
+
+Signed-in users can report a wrong verdict on a scan. You confirm or reject
+each report on the admin page (Reported verdicts). A confirmed report keeps
+a training example, unless the scan's owner turned off "Don't use our files
+to improve the models":
+
+- a Windows program keeps its feature vector, never the file;
+- a link keeps its address, final address and redirects, never the page.
+
+Download the examples from the admin page ("Export Windows program examples"
+and "Export link examples") and pass them to the trainers:
+
+```bash
+python -m verdyx_ml.train_pe --data-dir ~/ember2024 --out-dir ./bundle --feedback ~/Downloads/verdyx-feedback-pe.jsonl.gz
+python -m verdyx_ml.train_url --data-dir ~/verdyx-url-data --out-dir ./url-bundle --feedback ~/Downloads/verdyx-feedback-url.jsonl.gz
+```
+
+- Each confirmed example counts five times as much as a public one, and is
+  used for training only: never for validation, calibration or the test
+  set, so the quality gate still measures public data.
+- The newest fifth of confirmed reports is held out. `report.md`'s "Past
+  mistakes" section says how many of those the new model gets right.
+- Windows program examples made with another feature layout (an older
+  model) are skipped; link examples whose domain is in the test data are
+  dropped. The report counts both.
+- Each export is rebuilt in full, so reports deleted with a scan, account or
+  team are gone from the next export. Replace your old files with it.
+
 ## Develop
 
 ```bash
@@ -273,4 +302,4 @@ the features are identical to 0.7.1's, value for value.
 | 2 | Byte-level deep model (MalConv2) on SOREL-20M/BODMAS for packed and new malware | next; needs a GPU to train and more RAM than the 1 GB box to serve |
 | 3 | URL and phishing: LightGBM on the address and the fetched page, trained on dated pages the worker collects | **built**: collecting on the worker; train after about 4 weeks of data |
 | — | Family labels: EMBER2024 already has a family per sample (it's in the report) | planned, after stage 2 |
-| — | Analyst feedback: settled disputes become training labels | planned |
+| — | Analyst feedback: confirmed reports of wrong verdicts become training labels | **built** |

@@ -597,6 +597,27 @@ fn ends_on_a_well_known_site(scan: &UrlScanResult) -> bool {
         .unwrap_or(false)
 }
 
+/// Hops of a redirect chain stored with a scan.
+const MAX_STORED_HOPS: usize = 20;
+/// Longest stored hop, in bytes.
+const MAX_STORED_HOP_BYTES: usize = 2048;
+
+/// The first [`MAX_STORED_HOPS`] hops, each cut to at most
+/// [`MAX_STORED_HOP_BYTES`] bytes on a character boundary.
+fn stored_chain(chain: &[String]) -> Vec<String> {
+    chain
+        .iter()
+        .take(MAX_STORED_HOPS)
+        .map(|u| {
+            let mut end = u.len().min(MAX_STORED_HOP_BYTES);
+            while !u.is_char_boundary(end) {
+                end -= 1;
+            }
+            u[..end].to_string()
+        })
+        .collect()
+}
+
 fn url_checks_detection(scan: &UrlScanResult) -> DetectionResult {
     let findings: Vec<_> = scan
         .base
@@ -640,6 +661,12 @@ fn url_checks_detection(scan: &UrlScanResult) -> DetectionResult {
     );
     if scan.redirect_chain.len() > 1 {
         metadata.insert("final_url".to_string(), json!(scan.redirect_chain.last()));
+        // Kept with the scan so a confirmed report can rebuild the link's
+        // route for the URL model (analyst feedback).
+        metadata.insert(
+            "redirect_chain".to_string(),
+            json!(stored_chain(&scan.redirect_chain)),
+        );
     }
     if let Some(ssl) = &scan.ssl_info {
         metadata.insert(
@@ -939,6 +966,33 @@ mod tests {
         // A private address: nothing is fetched or looked up.
         let scanner = UrlScanner::new(UrlScannerConfig::default()).unwrap();
         scanner.scan(b"http://10.0.0.1/login", None).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn redirect_chain_is_stored_capped_at_20_urls_of_2048_bytes() {
+        let mut scan = blocked_scan().await;
+        let start = "http://10.0.0.1/login".to_string();
+        // A hop whose cut point falls inside a two-byte character.
+        let long = format!(
+            "http://long.example/{}é{}",
+            "a".repeat(2027),
+            "b".repeat(950)
+        );
+        let mut chain = vec![start.clone(), long];
+        chain.extend((2..25).map(|i| format!("http://hop{i}.example/")));
+        scan.redirect_chain = chain;
+        let stored = url_checks_detection(&scan).metadata["redirect_chain"].clone();
+        let stored: Vec<String> = serde_json::from_value(stored).unwrap();
+        assert_eq!(stored.len(), 20);
+        assert_eq!(stored[0], start);
+        assert!(stored.iter().all(|u| u.len() <= 2048));
+        assert!(stored[1].starts_with("http://long.example/aaa"));
+        assert_eq!(stored[19], "http://hop19.example/");
+
+        scan.redirect_chain = vec![start];
+        assert!(!url_checks_detection(&scan)
+            .metadata
+            .contains_key("redirect_chain"));
     }
 
     #[tokio::test]

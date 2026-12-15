@@ -8,6 +8,7 @@ import { SEO } from "@/components/seo";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ExportReport } from "@/components/export-report";
+import { ReportVerdict } from "@/components/report-verdict";
 import { PostBountyPanel } from "@/components/post-bounty-panel";
 import { CommitRevealPanel } from "@/components/commit-reveal-panel";
 import { BOUNTIES_ENABLED } from "@/lib/features";
@@ -335,6 +336,7 @@ export default function AnalysisDetails() {
               sha256={targetType === "url" ? undefined : submission.fileHash}
               targetUrl={isUrlTarget ? target : undefined}
             />
+            {!inProgress && <ReportVerdict submissionId={submission.id} scan={submission} userId={user?.id} />}
             {user && (submission.submitterId === user.id || submission.organizationId) && (
               <DeleteScanButton submissionId={submission.id} onDeleted={() => setLocation("/dashboard")} />
             )}

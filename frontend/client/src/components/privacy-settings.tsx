@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { serverMessage } from "@/lib/teams";
-import type { PrivacySettings as Settings } from "@/lib/privacy";
+import { trainingBody, type PrivacySettings as Settings } from "@/lib/privacy";
 
 const DOCS = "https://github.com/deep60/Verdyx/blob/main/docs/privacy.md";
 const KEY = ["/api/users/me/privacy"];
@@ -55,6 +55,17 @@ export function PrivacySettings() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
     onError: (err) => toast({ title: "Couldn't save", description: serverMessage(err, "Please try again."), variant: "destructive" }),
   });
+  const myTraining = useMutation({
+    mutationFn: (dontUse: boolean) => apiRequest("PUT", "/api/users/me/privacy", trainingBody(dontUse)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => toast({ title: "Couldn't save", description: serverMessage(err, "Please try again."), variant: "destructive" }),
+  });
+  const teamTraining = useMutation({
+    mutationFn: ({ id, dontUse }: { id: string; dontUse: boolean }) =>
+      apiRequest("PUT", `/api/orgs/${id}/privacy`, trainingBody(dontUse)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => toast({ title: "Couldn't save", description: serverMessage(err, "Please try again."), variant: "destructive" }),
+  });
 
   return (
     <Card className="glassmorphism border-primary/20" data-testid="privacy-settings">
@@ -97,6 +108,29 @@ export function PrivacySettings() {
                 checked={t.shareFilesWithVirusTotal}
                 disabled={!t.canEdit || team.isPending}
                 onChange={(next) => team.mutate({ id: t.id, next })}
+              />
+            ))}
+            <Row
+              id="privacy-train-mine"
+              label="Don't use my files to improve the models"
+              hint="When you report a wrong verdict and Verdyx confirms it, the scan can teach the models: only the file's features or the link are kept, never the file or the page. Applies to scans you make from now on."
+              checked={!data.trainOnFiles}
+              disabled={myTraining.isPending}
+              onChange={(dontUse) => myTraining.mutate(dontUse)}
+            />
+            {data.teams.map((t) => (
+              <Row
+                key={`train-${t.id}`}
+                id={`privacy-train-team-${t.id}`}
+                label={`${t.name}: don't use the team's files to improve the models`}
+                hint={
+                  t.canEdit
+                    ? "For scans saved to this team. Team owners and admins can change it."
+                    : "For scans saved to this team. Only its owners and admins can change it."
+                }
+                checked={!t.trainOnFiles}
+                disabled={!t.canEdit || teamTraining.isPending}
+                onChange={(dontUse) => teamTraining.mutate({ id: t.id, dontUse })}
               />
             ))}
           </>
