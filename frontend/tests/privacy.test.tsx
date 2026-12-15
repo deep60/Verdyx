@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ScanAccess } from "@/components/scan-access";
 import { PrivacySettings } from "@/components/privacy-settings";
-import { NIL_ID, canChangeSharing, whereFileWent, whoCanSee } from "@/lib/privacy";
+import { NIL_ID, canChangeSharing, trainingBody, whereFileWent, whoCanSee } from "@/lib/privacy";
+import { PrivacyContent } from "@/components/legal-content";
 
 const me = "11111111-1111-1111-1111-111111111111";
 
@@ -71,5 +72,30 @@ describe("privacy settings", () => {
     expect(html).toContain("Blue Team: upload the team&#x27;s files to VirusTotal");
     expect(html).toMatch(/data-testid="privacy-share-team-t2"[^>]*disabled|disabled[^>]*data-testid="privacy-share-team-t2"/);
     expect(html).not.toMatch(/data-testid="privacy-share-team-t1"[^>]*disabled=""/);
+  });
+});
+
+describe("model training", () => {
+  it("the training switch sends trainOnFiles false when checked", () => {
+    expect(trainingBody(true)).toEqual({ trainOnFiles: false });
+    expect(trainingBody(false)).toEqual({ trainOnFiles: true });
+    const html = render(<PrivacySettings />, [
+      ["/api/users/me/privacy"],
+      {
+        shareFilesWithVirusTotal: false,
+        trainOnFiles: false,
+        teams: [{ id: "t1", name: "Blue Team", canEdit: true, shareFilesWithVirusTotal: false, trainOnFiles: true }],
+      },
+    ]);
+    expect(html).toContain("Don&#x27;t use my files to improve the models");
+    expect(html).toContain("Blue Team: don&#x27;t use the team&#x27;s files to improve the models");
+    expect(html).toMatch(/data-testid="privacy-train-mine"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-testid="privacy-train-mine"/);
+  });
+
+  it("the privacy page explains model training", () => {
+    const html = renderToStaticMarkup(<PrivacyContent />);
+    expect(html).toContain("Improving our models");
+    expect(html).toMatch(/never the file or the page/);
+    expect(html).toMatch(/next export/);
   });
 });

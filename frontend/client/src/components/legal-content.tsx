@@ -82,9 +82,31 @@ export function PrivacyContent() {
           <li>To enforce limits, prevent abuse and keep the service secure.</li>
         </ul>
         <p>
-          We don&apos;t sell personal data, show ads, or use it to build advertising profiles, and we don&apos;t use it
-          to train AI or machine-learning models.
+          We don&apos;t sell personal data, show ads, or use it to build advertising profiles. Your account details are
+          never used to train AI or machine-learning models; scans are used only as described in &ldquo;Improving our
+          models&rdquo;.
         </p>
+      </section>
+
+      <section>
+        <h2>Improving our models</h2>
+        <p>
+          When you report a wrong verdict, Verdyx&apos;s owner reviews the report. If it&apos;s confirmed, the scan can
+          become a training example for Verdyx&apos;s own detection models. Only what the model reads is kept, never the
+          file or the page: the features computed from a Windows program, or a link&apos;s address and redirects.
+          Your reason is used only for the review.
+        </p>
+        <ul>
+          <li>
+            You can turn this off under Profile → Privacy (&ldquo;Don&apos;t use my files to improve the models&rdquo;),
+            and team owners can turn it off for their team. It applies to scans made after the change.
+          </li>
+          <li>Scans made while signed out are never used.</li>
+          <li>
+            Deleting a scan, your account or a team deletes the reports and examples made from it. Training copies
+            already exported are replaced at the next export, which is rebuilt in full without them.
+          </li>
+        </ul>
       </section>
 
       <section>
