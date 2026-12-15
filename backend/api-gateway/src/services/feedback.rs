@@ -141,9 +141,260 @@ pub async fn may_train(pool: &PgPool, submitter: Uuid, team: Option<Uuid>) -> bo
     }
 }
 
+// ─── Review ───────────────────────────────────────────────────────────────
+
+/// May this caller confirm or reject reports? The site owner only: an admin
+/// session, never a moderator and never a team key.
+pub fn is_owner(claims: &crate::middleware::auth::Claims) -> bool {
+    claims.org_id.is_none() && (claims.role == "admin" || claims.is_admin)
+}
+
+pub const NOTE_OPTED_OUT: &str = "the scan's owner turned off model training";
+pub const NOTE_PURGED: &str =
+    "file already deleted (after 30 days): confirming records the verdict but can't make a model example";
+pub const NOTE_FILE_TYPE: &str = "no model for this file type yet";
+
+/// What confirming a report would save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExamplePlan {
+    /// The PE model's feature vector, computed from the stored file.
+    Pe,
+    /// The link, its final address and redirects.
+    Url,
+    /// No example, and why.
+    None(&'static str),
+}
+
+/// The opt-out first, then a deleted file, then the scan's type.
+pub fn plan_example(submission_type: &str, may_train: bool, file_purged: bool) -> ExamplePlan {
+    if !may_train {
+        return ExamplePlan::None(NOTE_OPTED_OUT);
+    }
+    match submission_type {
+        "url" => ExamplePlan::Url,
+        "file" if file_purged => ExamplePlan::None(NOTE_PURGED),
+        "file" => ExamplePlan::Pe,
+        _ => ExamplePlan::None(NOTE_FILE_TYPE),
+    }
+}
+
+/// A link as the URL model sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkRoute {
+    pub url: String,
+    pub final_url: Option<String>,
+    pub redirects: Vec<String>,
+}
+
+/// Rebuild a link's route from its engines' stored metadata. The URL checks
+/// store `redirect_chain` (scans since analyst feedback) and `final_url`;
+/// either may sit at the top or under `metadata`. A chain wins; older scans
+/// give the final address alone, or just the link.
+pub fn link_route(url: &str, reports: &[Value]) -> LinkRoute {
+    let places = || {
+        reports
+            .iter()
+            .flat_map(|r| [Some(r), r.get("metadata")])
+            .flatten()
+    };
+    let chain: Option<Vec<String>> = places().find_map(|v| {
+        let hops: Vec<String> = v
+            .get("redirect_chain")?
+            .as_array()?
+            .iter()
+            .filter_map(|h| h.as_str().map(str::to_string))
+            .collect();
+        (!hops.is_empty()).then_some(hops)
+    });
+    if let Some(hops) = chain {
+        return LinkRoute {
+            url: url.to_string(),
+            final_url: hops.last().cloned(),
+            redirects: hops,
+        };
+    }
+    LinkRoute {
+        url: url.to_string(),
+        final_url: places().find_map(|v| v.get("final_url")?.as_str().map(str::to_string)),
+        redirects: Vec::new(),
+    }
+}
+
+/// The email telling a reporter their report was decided: (to, subject,
+/// body). `None` when there's no address to send to.
+pub fn decision_email(
+    should_be: ShouldBe,
+    confirmed: bool,
+    scan_link: &str,
+    to: Option<&str>,
+) -> Option<(String, String, String)> {
+    let to = to.map(str::trim).filter(|t| !t.is_empty())?;
+    let (subject, outcome) = if confirmed {
+        (
+            "Your report on a Verdyx scan was confirmed",
+            format!(
+                "You reported that this scan should be {}, and we agree. Thank you: confirmed \
+                 reports help Verdyx's models avoid the same mistake.",
+                should_be.as_str()
+            ),
+        )
+    } else {
+        (
+            "Your report on a Verdyx scan was reviewed",
+            format!(
+                "You reported that this scan should be {}. We looked at it and are keeping the \
+                 verdict as it is.",
+                should_be.as_str()
+            ),
+        )
+    };
+    let body = format!("Hello,\n\n{outcome}\n\nThe scan: {scan_link}\n\nVerdyx\n");
+    Some((to.to_string(), subject.to_string(), body))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Confirm,
+    Reject,
+}
+
+/// What the example builder needs to know about a report's scan.
+#[derive(Debug, Clone)]
+pub struct ReportFacts {
+    pub id: Uuid,
+    pub submission_id: Uuid,
+    pub url: Option<String>,
+    pub should_be: ShouldBe,
+    pub reporter_id: Uuid,
+}
+
+/// A saved example: kind ("pe", "url" or "none"), its JSON, and a note when
+/// none was saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Example {
+    pub kind: &'static str,
+    pub value: Option<Value>,
+    pub note: Option<String>,
+}
+
+impl Example {
+    pub fn none(note: &str) -> Self {
+        Self {
+            kind: "none",
+            value: None,
+            note: Some(note.to_string()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum DecideError {
+    NotFound,
+    NotOpen,
+    /// The example couldn't be built; the report stays open.
+    Example(String),
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for DecideError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Db(e)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Decided {
+    pub status: &'static str,
+    pub example: Option<Example>,
+    pub facts: ReportFacts,
+}
+
+/// Confirm or reject an open report. On confirm the example is built first
+/// (by `build`, for a PE or link plan); if that fails nothing changes. The
+/// final update only applies to a report that is still open.
+pub async fn decide<F, Fut>(
+    pool: &PgPool,
+    report_id: Uuid,
+    decision: Decision,
+    decided_by: Uuid,
+    build: F,
+) -> Result<Decided, DecideError>
+where
+    F: FnOnce(ReportFacts, ExamplePlan) -> Fut,
+    Fut: std::future::Future<Output = Result<Example, String>>,
+{
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Uuid,
+        String,
+        bool,
+        bool,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        r#"SELECT r.submission_id, r.status, r.should_be, r.reporter_id, s.submission_type,
+                  COALESCE(s.may_train, FALSE), s.file_purged_at IS NOT NULL, s.url
+           FROM verdict_reports r JOIN submissions s ON s.id = r.submission_id
+           WHERE r.id = $1"#,
+    )
+    .bind(report_id)
+    .fetch_optional(pool)
+    .await?;
+    let (submission_id, status, should_be, reporter_id, kind, may_train, purged, url) =
+        row.ok_or(DecideError::NotFound)?;
+    if status != "open" {
+        return Err(DecideError::NotOpen);
+    }
+    let facts = ReportFacts {
+        id: report_id,
+        submission_id,
+        url,
+        should_be: ShouldBe::parse(&should_be).unwrap_or(ShouldBe::Safe),
+        reporter_id,
+    };
+    let example = match decision {
+        Decision::Reject => None,
+        Decision::Confirm => Some(match plan_example(&kind, may_train, purged) {
+            ExamplePlan::None(note) => Example::none(note),
+            plan => build(facts.clone(), plan)
+                .await
+                .map_err(DecideError::Example)?,
+        }),
+    };
+    let new_status = match decision {
+        Decision::Confirm => "confirmed",
+        Decision::Reject => "rejected",
+    };
+    let done = sqlx::query(
+        r#"UPDATE verdict_reports
+           SET status = $2, example_kind = $3, example = $4, example_note = $5,
+               decided_at = NOW(), decided_by = $6
+           WHERE id = $1 AND status = 'open'"#,
+    )
+    .bind(report_id)
+    .bind(new_status)
+    .bind(example.as_ref().map(|e| e.kind))
+    .bind(example.as_ref().and_then(|e| e.value.clone()))
+    .bind(example.as_ref().and_then(|e| e.note.clone()))
+    .bind(decided_by)
+    .execute(pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(DecideError::NotOpen);
+    }
+    Ok(Decided {
+        status: new_status,
+        example,
+        facts,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::middleware::auth::Claims;
     use serde_json::json;
 
     #[test]
@@ -165,6 +416,192 @@ mod tests {
             (1, 0)
         );
         assert_eq!(ShouldBe::parse("malicious"), Some(ShouldBe::Malicious));
+    }
+
+    #[test]
+    fn link_route_prefers_the_stored_chain() {
+        let reports = [
+            json!({"reason": "Not listed"}),
+            json!({"final_url": "http://c/", "redirect_chain": ["http://a/", "http://b/", "http://c/"]}),
+        ];
+        let r = link_route("http://a/", &reports);
+        assert_eq!(r.url, "http://a/");
+        assert_eq!(r.final_url.as_deref(), Some("http://c/"));
+        assert_eq!(r.redirects, ["http://a/", "http://b/", "http://c/"]);
+        // Also found one level down, under "metadata".
+        let nested = [json!({"metadata": {"redirect_chain": ["http://a/", "http://d/"]}})];
+        assert_eq!(
+            link_route("http://a/", &nested).final_url.as_deref(),
+            Some("http://d/")
+        );
+    }
+
+    #[test]
+    fn link_route_without_a_chain_uses_the_submitted_url() {
+        let r = link_route("http://a/", &[json!({"final_url": "http://x/"})]);
+        assert_eq!(r.final_url.as_deref(), Some("http://x/"));
+        assert!(r.redirects.is_empty());
+        let r = link_route("http://a/", &[]);
+        assert_eq!(
+            (r.url.as_str(), r.final_url, r.redirects.len()),
+            ("http://a/", None, 0)
+        );
+    }
+
+    #[test]
+    fn plan_example_follows_opt_out_then_purge_then_type() {
+        assert_eq!(
+            plan_example("file", false, false),
+            ExamplePlan::None(NOTE_OPTED_OUT)
+        );
+        assert_eq!(
+            plan_example("url", false, false),
+            ExamplePlan::None(NOTE_OPTED_OUT)
+        );
+        assert_eq!(
+            plan_example("file", true, true),
+            ExamplePlan::None(NOTE_PURGED)
+        );
+        assert_eq!(plan_example("file", true, false), ExamplePlan::Pe);
+        assert_eq!(
+            plan_example("email", true, false),
+            ExamplePlan::None(NOTE_FILE_TYPE)
+        );
+        assert_eq!(plan_example("url", true, false), ExamplePlan::Url);
+        assert_eq!(
+            NOTE_PURGED,
+            "file already deleted (after 30 days): confirming records the verdict but can't make a model example"
+        );
+    }
+
+    fn claims(role: &str, is_admin: bool, team: Option<Uuid>) -> Claims {
+        let mut c = Claims::new(Uuid::new_v4(), "a@b.c".into(), role.into(), 1);
+        c.is_admin = is_admin;
+        c.org_id = team;
+        c
+    }
+
+    #[test]
+    fn only_the_owner_reviews() {
+        assert!(is_owner(&claims("admin", false, None)));
+        assert!(is_owner(&claims("user", true, None)));
+        assert!(!is_owner(&claims("moderator", false, None)));
+        assert!(!is_owner(&claims("admin", false, Some(Uuid::new_v4()))));
+    }
+
+    #[test]
+    fn decision_email_is_none_without_an_address() {
+        assert!(
+            decision_email(ShouldBe::Safe, true, "https://verdyx.dev/analysis/1", None).is_none()
+        );
+        assert!(decision_email(
+            ShouldBe::Safe,
+            true,
+            "https://verdyx.dev/analysis/1",
+            Some(" ")
+        )
+        .is_none());
+        let (to, subject, body) = decision_email(
+            ShouldBe::Safe,
+            true,
+            "https://verdyx.dev/analysis/1",
+            Some("a@b.c"),
+        )
+        .unwrap();
+        assert_eq!(
+            (to.as_str(), subject.as_str()),
+            ("a@b.c", "Your report on a Verdyx scan was confirmed")
+        );
+        assert!(body.contains("https://verdyx.dev/analysis/1") && body.contains("safe"));
+        let (_, subject, _) =
+            decision_email(ShouldBe::Malicious, false, "x", Some("a@b.c")).unwrap();
+        assert_eq!(subject, "Your report on a Verdyx scan was reviewed");
+    }
+
+    #[tokio::test]
+    async fn confirm_keeps_the_report_open_when_features_fail() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let carol = Uuid::new_v4();
+        let name = format!("dec-{}", &carol.to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO users (id, username, email, password_hash, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'x', NOW(), NOW())",
+        )
+        .bind(carol)
+        .bind(&name)
+        .bind(format!("{name}@example.com"))
+        .execute(&db)
+        .await
+        .unwrap();
+        let scan = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO submissions (id, submitter_id, submission_type, analysis_status, file_hash, file_path, may_train) \
+             VALUES ($1, $2, 'file', 'completed', $3, 'uploads/x', TRUE)",
+        )
+        .bind(scan)
+        .bind(carol)
+        .bind(&name)
+        .execute(&db)
+        .await
+        .unwrap();
+        let report = insert_report(
+            &db,
+            scan,
+            carol,
+            carol,
+            None,
+            ShouldBe::Safe,
+            "a reason long enough",
+        )
+        .await
+        .unwrap();
+
+        let failed = decide(&db, report, Decision::Confirm, carol, |_, _| async {
+            Err("ML service unreachable".to_string())
+        })
+        .await;
+        assert!(matches!(failed, Err(DecideError::Example(_))));
+        let (status, decided): (String, Option<chrono::DateTime<chrono::Utc>>) =
+            sqlx::query_as("SELECT status, decided_at FROM verdict_reports WHERE id = $1")
+                .bind(report)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!((status.as_str(), decided), ("open", None));
+
+        let done = decide(&db, report, Decision::Reject, carol, |_, _| async {
+            Err("not called".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(done.status, "rejected");
+        assert!(matches!(
+            decide(&db, report, Decision::Confirm, carol, |_, _| async {
+                Err(String::new())
+            })
+            .await,
+            Err(DecideError::NotOpen)
+        ));
+
+        sqlx::query("DELETE FROM submissions WHERE id = $1")
+            .bind(scan)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(carol)
+            .execute(&db)
+            .await
+            .unwrap();
     }
 
     /// Against a real database; runs only when API_GATEWAY_DATABASE_URL is

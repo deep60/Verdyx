@@ -377,6 +377,18 @@ fn admin_routes() -> Router<AppState> {
             "/teams/{org_id}/plan",
             get(p::admin_get_plan).put(p::admin_set_plan),
         )
+        .route(
+            "/verdict-reports",
+            get(crate::handlers::feedback::admin_list),
+        )
+        .route(
+            "/verdict-reports/{id}/evidence",
+            get(crate::handlers::feedback::admin_evidence),
+        )
+        .route(
+            "/verdict-reports/{id}/decision",
+            post(crate::handlers::feedback::admin_decide),
+        )
 }
 
 fn retrohunt_routes() -> Router<AppState> {

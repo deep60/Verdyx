@@ -6,13 +6,22 @@
 //!   20 open at once.
 //! - `GET /submissions/{id}/report`: your report on a scan and its status.
 //!
-//! Only the site owner decides reports (see `services::feedback`).
+//! The site owner (an admin session; never a moderator or a team key):
+//!
+//! - `GET /admin/verdict-reports?status=open|confirmed|rejected`: newest
+//!   first, at most 100, with the scan's verdict and engine votes.
+//! - `GET /admin/verdict-reports/{id}/evidence`: what MalwareBazaar or Safe
+//!   Browsing and URLhaus say now (asked through the analysis engine).
+//! - `POST /admin/verdict-reports/{id}/decision {"decision": "confirm"|"reject"}`:
+//!   on confirm, saves the training example first; if that fails the report
+//!   stays open (502). The reporter is emailed either way.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::Json,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -137,4 +146,322 @@ pub async fn my_report(
         "createdAt": created_at,
         "decidedAt": decided_at,
     })))
+}
+
+// ─── The owner's review ────────────────────────────────────────────────────
+
+fn owner_only(claims: &Claims) -> Result<(), ApiError> {
+    if feedback::is_owner(claims) {
+        Ok(())
+    } else {
+        Err(err(
+            StatusCode::FORBIDDEN,
+            "only the site owner can review reports",
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery {
+    status: Option<String>,
+}
+
+/// `GET /admin/verdict-reports`
+pub async fn admin_list(
+    State(state): State<AppState>,
+    claims: Claims,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<Value>, ApiError> {
+    owner_only(&claims)?;
+    let status = q.status.unwrap_or_else(|| "open".into());
+    if !["open", "confirmed", "rejected"].contains(&status.as_str()) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "status is open, confirmed or rejected",
+        ));
+    }
+    let pool = state.db.pool();
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        String,
+        String,
+        chrono::DateTime<chrono::Utc>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<f64>,
+        Option<String>,
+        bool,
+        bool,
+        Option<String>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        r#"SELECT r.id, r.submission_id, r.should_be, r.reason, r.status, r.created_at,
+                  s.submission_type, s.url, s.original_filename,
+                  s.metadata ->> 'consensus_verdict', s.confidence_score::float8,
+                  u.username, COALESCE(s.may_train, FALSE), s.file_purged_at IS NOT NULL,
+                  r.example_note
+           FROM verdict_reports r
+           JOIN submissions s ON s.id = r.submission_id
+           LEFT JOIN users u ON u.id = r.reporter_id
+           WHERE r.status = $1
+           ORDER BY r.created_at DESC
+           LIMIT 100"#,
+    )
+    .bind(&status)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.1).collect();
+    let votes: Vec<(Uuid, String, String, Option<f64>)> = sqlx::query_as(
+        r#"SELECT submission_id, engine_name, verdict, confidence::float8
+           FROM analysis_results WHERE submission_id = ANY($1)
+           ORDER BY engine_name"#,
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let reports: Vec<Value> = rows
+        .into_iter()
+        .map(
+            |(
+                id,
+                sub,
+                should_be,
+                reason,
+                status,
+                created,
+                kind,
+                url,
+                name,
+                verdict,
+                conf,
+                who,
+                train,
+                purged,
+                note,
+            )| {
+                let preview = match status.as_str() {
+                    "open" => match feedback::plan_example(&kind, train, purged) {
+                        feedback::ExamplePlan::None(n) => Some(n.to_string()),
+                        _ => None,
+                    },
+                    _ => note,
+                };
+                let engines: Vec<Value> = votes
+                    .iter()
+                    .filter(|v| v.0 == sub)
+                    .map(|v| json!({"name": v.1, "verdict": v.2, "confidence": v.3}))
+                    .collect();
+                json!({
+                    "id": id,
+                    "submissionId": sub,
+                    "shouldBe": should_be,
+                    "reason": reason,
+                    "status": status,
+                    "createdAt": created,
+                    "scan": {
+                        "type": kind,
+                        "target": url.or(name).unwrap_or_default(),
+                        "verdict": verdict,
+                        "confidence": conf,
+                    },
+                    "engines": engines,
+                    "reporter": who.filter(|u| !u.starts_with("deleted_")),
+                    "preview": preview,
+                })
+            },
+        )
+        .collect();
+    Ok(Json(json!({ "reports": reports })))
+}
+
+async fn report_scan_id(state: &AppState, id: Uuid) -> Result<Uuid, ApiError> {
+    sqlx::query_scalar("SELECT submission_id FROM verdict_reports WHERE id = $1")
+        .bind(id)
+        .fetch_optional(state.db.pool())
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "report not found"))
+}
+
+/// Ask the analysis engine; answers its status and JSON body.
+async fn ask_engine(
+    state: &AppState,
+    path: &str,
+    submission: Uuid,
+) -> Result<(u16, Value), String> {
+    let resp = state
+        .proxy
+        .post(
+            "analysis-engine",
+            path,
+            json!({ "submissionId": submission }),
+            None,
+        )
+        .await
+        .map_err(|e| format!("analysis engine unreachable: {e}"))?;
+    let status = resp.status().as_u16();
+    let body = resp.json().await.unwrap_or(Value::Null);
+    Ok((status, body))
+}
+
+/// `GET /admin/verdict-reports/{id}/evidence`
+pub async fn admin_evidence(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    owner_only(&claims)?;
+    let scan = report_scan_id(&state, id).await?;
+    match ask_engine(&state, "/feedback/evidence", scan).await {
+        Ok((200, body)) => Ok(Json(body)),
+        Ok((s, _)) => Err(err(
+            StatusCode::BAD_GATEWAY,
+            &format!("the analysis engine answered {s}"),
+        )),
+        Err(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
+    }
+}
+
+/// The training example for a confirmed report.
+async fn build_example(
+    state: &AppState,
+    facts: feedback::ReportFacts,
+    plan: feedback::ExamplePlan,
+) -> Result<feedback::Example, String> {
+    match plan {
+        feedback::ExamplePlan::Pe => {
+            let (status, body) =
+                ask_engine(state, "/feedback/pe-features", facts.submission_id).await?;
+            match status {
+                200 => Ok(feedback::Example {
+                    kind: "pe",
+                    value: Some(
+                        json!({"featureset": body["featureset"], "vector": body["vector"]}),
+                    ),
+                    note: None,
+                }),
+                404 => Ok(feedback::Example::none(feedback::NOTE_PURGED)),
+                422 => Ok(feedback::Example::none(feedback::NOTE_FILE_TYPE)),
+                s => Err(body["error"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("the analysis engine answered {s}"))),
+            }
+        }
+        feedback::ExamplePlan::Url => {
+            let url = facts.url.clone().unwrap_or_default();
+            let reports: Vec<Value> = sqlx::query_scalar(
+                "SELECT metadata FROM analysis_results WHERE submission_id = $1 AND metadata IS NOT NULL",
+            )
+            .bind(facts.submission_id)
+            .fetch_all(state.db.pool())
+            .await
+            .map_err(|e| format!("couldn't read the scan's results: {e}"))?;
+            let r = feedback::link_route(&url, &reports);
+            Ok(feedback::Example {
+                kind: "url",
+                value: Some(
+                    json!({"url": r.url, "final_url": r.final_url, "redirects": r.redirects}),
+                ),
+                note: None,
+            })
+        }
+        feedback::ExamplePlan::None(note) => Ok(feedback::Example::none(note)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DecisionBody {
+    decision: String,
+}
+
+/// `POST /admin/verdict-reports/{id}/decision`
+pub async fn admin_decide(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DecisionBody>,
+) -> Result<Json<Value>, ApiError> {
+    owner_only(&claims)?;
+    let decision = match body.decision.as_str() {
+        "confirm" => feedback::Decision::Confirm,
+        "reject" => feedback::Decision::Reject,
+        _ => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "decision is confirm or reject",
+            ))
+        }
+    };
+    let pool = state.db.pool();
+    let done = feedback::decide(pool, id, decision, claims.sub, |facts, plan| {
+        build_example(&state, facts, plan)
+    })
+    .await
+    .map_err(|e| match e {
+        feedback::DecideError::NotFound => err(StatusCode::NOT_FOUND, "report not found"),
+        feedback::DecideError::NotOpen => {
+            err(StatusCode::CONFLICT, "this report was already decided")
+        }
+        feedback::DecideError::Example(m) => {
+            tracing::warn!("feedback: no example for report {id}: {m}");
+            err(
+                StatusCode::BAD_GATEWAY,
+                &format!("couldn't save the training example, so nothing changed: {m}"),
+            )
+        }
+        feedback::DecideError::Db(e) => db_err(e),
+    })?;
+    audit::Event::by(&claims, "feedback.decided")
+        .target("submission", done.facts.submission_id)
+        .detail("status", json!(done.status))
+        .detail("exampleKind", json!(done.example.as_ref().map(|e| e.kind)))
+        .record(pool)
+        .await;
+    notify_reporter(&state, &done).await;
+    Ok(Json(json!({
+        "status": done.status,
+        "exampleKind": done.example.as_ref().map(|e| e.kind),
+        "exampleNote": done.example.as_ref().and_then(|e| e.note.clone()),
+    })))
+}
+
+/// Email the reporter. A failure is logged; the decision stands.
+async fn notify_reporter(state: &AppState, done: &feedback::Decided) {
+    let email: Option<String> =
+        sqlx::query_scalar("SELECT email FROM users WHERE id = $1 AND is_active IS NOT FALSE")
+            .bind(done.facts.reporter_id)
+            .fetch_optional(state.db.pool())
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("feedback: couldn't read the reporter's address: {e}");
+                None
+            })
+            .filter(|e: &String| !e.ends_with("@removed.invalid"));
+    let link = format!(
+        "{}/analysis/{}",
+        crate::services::webhook_delivery::web_url(),
+        done.facts.submission_id
+    );
+    let Some((to, subject, body)) = feedback::decision_email(
+        done.facts.should_be,
+        done.status == "confirmed",
+        &link,
+        email.as_deref(),
+    ) else {
+        return;
+    };
+    let Some(mailer) = crate::services::mailer::Mailer::from_env() else {
+        tracing::info!("feedback: SMTP isn't configured; the reporter isn't emailed");
+        return;
+    };
+    if let Err(e) = mailer.send_text(&to, &subject, body).await {
+        tracing::warn!("feedback: emailing the reporter failed: {e}");
+    }
 }
