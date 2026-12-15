@@ -9,6 +9,7 @@ pub mod chat;
 pub mod consensus_client;
 pub mod database;
 pub mod event_bus;
+pub mod feedback;
 pub mod github_issues;
 pub mod mailer;
 pub mod monitoring;

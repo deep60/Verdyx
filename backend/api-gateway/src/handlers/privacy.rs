@@ -1,10 +1,11 @@
 //! Privacy: whether files may leave Verdyx, and who can open a scan.
 //!
 //! - `GET /users/me/privacy`: your setting and your teams'.
-//! - `PUT /users/me/privacy {"shareFilesWithVirusTotal"}`: for scans you
-//!   save to your own account. Sessions only.
-//! - `PUT /orgs/{id}/privacy {"shareFilesWithVirusTotal"}`: for scans saved
-//!   to the team. Owners and admins.
+//! - `PUT /users/me/privacy {"shareFilesWithVirusTotal", "trainOnFiles"}`:
+//!   for scans you save to your own account. Sessions only. Send either or
+//!   both.
+//! - `PUT /orgs/{id}/privacy {"shareFilesWithVirusTotal", "trainOnFiles"}`:
+//!   for scans saved to the team. Owners and admins.
 //! - `PUT /submissions/{id}/sharing {"sharedByLink"}`: let anyone with the
 //!   report's link open it, or stop that. Whoever may delete the scan.
 //!
@@ -13,6 +14,9 @@
 //! account (or team) the scan was saved to allows it. The choice is recorded
 //! on each scan when it's created (`submissions.may_upload_file`), so a later
 //! change never reaches back to earlier scans.
+//!
+//! `trainOnFiles` works the same way for model training (on unless turned
+//! off; recorded as `submissions.may_train`).
 
 use axum::{
     extract::{Path, State},
@@ -48,6 +52,37 @@ fn flag(body: &Value, key: &str) -> Result<bool, ApiError> {
             &format!("send {key}: true or false"),
         )
     })
+}
+
+/// The settings a privacy `PUT` changes: (`shareFilesWithVirusTotal`,
+/// `trainOnFiles`). At least one, and each a boolean.
+fn privacy_flags(body: &Value) -> Result<(Option<bool>, Option<bool>), ApiError> {
+    const NEITHER: &str = "send shareFilesWithVirusTotal or trainOnFiles: true or false";
+    let read = |key: &str| match body.get(key) {
+        None => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| err(StatusCode::BAD_REQUEST, NEITHER)),
+    };
+    let share = read("shareFilesWithVirusTotal")?;
+    let train = read("trainOnFiles")?;
+    if share.is_none() && train.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, NEITHER));
+    }
+    Ok((share, train))
+}
+
+/// The answer to a privacy `PUT`: only what changed.
+fn changed(share: Option<bool>, train: Option<bool>) -> Value {
+    let mut out = serde_json::Map::new();
+    if let Some(s) = share {
+        out.insert("shareFilesWithVirusTotal".into(), json!(s));
+    }
+    if let Some(t) = train {
+        out.insert("trainOnFiles".into(), json!(t));
+    }
+    Value::Object(out)
 }
 
 /// May the file of a new scan be uploaded to VirusTotal? Signed-out scans
@@ -87,14 +122,15 @@ pub async fn get_my_privacy(
     State(state): State<AppState>,
     claims: Claims,
 ) -> Result<Json<Value>, ApiError> {
-    let mine: Option<bool> =
-        sqlx::query_scalar("SELECT share_files_with_virustotal FROM users WHERE id = $1")
-            .bind(claims.sub)
-            .fetch_optional(state.db.pool())
-            .await
-            .map_err(db_err)?;
-    let teams: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
-        r#"SELECT o.id, o.name, m.role, o.share_files_with_virustotal
+    let mine: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT share_files_with_virustotal, train_on_files FROM users WHERE id = $1",
+    )
+    .bind(claims.sub)
+    .fetch_optional(state.db.pool())
+    .await
+    .map_err(db_err)?;
+    let teams: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
+        r#"SELECT o.id, o.name, m.role, o.share_files_with_virustotal, o.train_on_files
            FROM organization_members m JOIN organizations o ON o.id = m.organization_id
            WHERE m.user_id = $1 ORDER BY o.name"#,
     )
@@ -102,13 +138,16 @@ pub async fn get_my_privacy(
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;
+    let (share, train) = mine.unwrap_or((false, true));
     Ok(Json(json!({
-        "shareFilesWithVirusTotal": mine.unwrap_or(false),
-        "teams": teams.into_iter().map(|(id, name, role, share)| json!({
+        "shareFilesWithVirusTotal": share,
+        "trainOnFiles": train,
+        "teams": teams.into_iter().map(|(id, name, role, share, train)| json!({
             "id": id,
             "name": name,
             "canEdit": can_manage(&role),
             "shareFilesWithVirusTotal": share,
+            "trainOnFiles": train,
         })).collect::<Vec<_>>(),
     })))
 }
@@ -125,21 +164,34 @@ pub async fn set_my_privacy(
             "a team key can't change an account's settings",
         ));
     }
-    let share = flag(&body, "shareFilesWithVirusTotal")?;
-    let done = sqlx::query("UPDATE users SET share_files_with_virustotal = $2 WHERE id = $1")
-        .bind(claims.sub)
-        .bind(share)
-        .execute(state.db.pool())
-        .await
-        .map_err(db_err)?;
+    let (share, train) = privacy_flags(&body)?;
+    let done = sqlx::query(
+        "UPDATE users SET share_files_with_virustotal = COALESCE($2, share_files_with_virustotal),
+                          train_on_files = COALESCE($3, train_on_files)
+         WHERE id = $1",
+    )
+    .bind(claims.sub)
+    .bind(share)
+    .bind(train)
+    .execute(state.db.pool())
+    .await
+    .map_err(db_err)?;
     if done.rows_affected() == 0 {
         return Err(err(StatusCode::NOT_FOUND, "account not found"));
     }
-    audit::Event::by(&claims, "account.file_sharing_changed")
-        .detail("shareFilesWithVirusTotal", json!(share))
-        .record(state.db.pool())
-        .await;
-    Ok(Json(json!({ "shareFilesWithVirusTotal": share })))
+    if let Some(share) = share {
+        audit::Event::by(&claims, "account.file_sharing_changed")
+            .detail("shareFilesWithVirusTotal", json!(share))
+            .record(state.db.pool())
+            .await;
+    }
+    if let Some(train) = train {
+        audit::Event::by(&claims, "account.training_changed")
+            .detail("trainOnFiles", json!(train))
+            .record(state.db.pool())
+            .await;
+    }
+    Ok(Json(changed(share, train)))
 }
 
 /// `PUT /orgs/{id}/privacy`
@@ -168,21 +220,35 @@ pub async fn set_team_privacy(
         }
         None => return Err(err(StatusCode::NOT_FOUND, "team not found")),
     }
-    let share = flag(&body, "shareFilesWithVirusTotal")?;
+    let (share, train) = privacy_flags(&body)?;
     sqlx::query(
-        "UPDATE organizations SET share_files_with_virustotal = $2, updated_at = NOW() WHERE id = $1",
+        "UPDATE organizations
+         SET share_files_with_virustotal = COALESCE($2, share_files_with_virustotal),
+             train_on_files = COALESCE($3, train_on_files),
+             updated_at = NOW()
+         WHERE id = $1",
     )
     .bind(org_id)
     .bind(share)
+    .bind(train)
     .execute(state.db.pool())
     .await
     .map_err(db_err)?;
-    audit::Event::by(&claims, "team.file_sharing_changed")
-        .team(org_id)
-        .detail("shareFilesWithVirusTotal", json!(share))
-        .record(state.db.pool())
-        .await;
-    Ok(Json(json!({ "shareFilesWithVirusTotal": share })))
+    if let Some(share) = share {
+        audit::Event::by(&claims, "team.file_sharing_changed")
+            .team(org_id)
+            .detail("shareFilesWithVirusTotal", json!(share))
+            .record(state.db.pool())
+            .await;
+    }
+    if let Some(train) = train {
+        audit::Event::by(&claims, "team.training_changed")
+            .team(org_id)
+            .detail("trainOnFiles", json!(train))
+            .record(state.db.pool())
+            .await;
+    }
+    Ok(Json(changed(share, train)))
 }
 
 /// `PUT /submissions/{id}/sharing`
@@ -237,6 +303,93 @@ pub async fn set_scan_sharing(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_body_needs_one_of_the_two_flags() {
+        assert!(privacy_flags(&json!({})).is_err());
+        assert!(privacy_flags(&json!({"trainOnFiles": "no"})).is_err());
+        assert_eq!(
+            privacy_flags(&json!({"trainOnFiles": false})).unwrap(),
+            (None, Some(false))
+        );
+        assert_eq!(
+            privacy_flags(&json!({"shareFilesWithVirusTotal": true, "trainOnFiles": true}))
+                .unwrap(),
+            (Some(true), Some(true))
+        );
+    }
+
+    /// Against a real database; runs only when API_GATEWAY_DATABASE_URL is
+    /// set, and removes what it adds.
+    #[tokio::test]
+    async fn training_follows_the_account_or_the_team() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        use crate::services::feedback::may_train;
+
+        let (alice, team) = (Uuid::new_v4(), Uuid::new_v4());
+        let name = format!("train-{}", &alice.to_string()[..8]);
+        sqlx::query(
+            "INSERT INTO users (id, username, email, password_hash, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'x', NOW(), NOW())",
+        )
+        .bind(alice)
+        .bind(&name)
+        .bind(format!("{name}@example.com"))
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, 'SOC', $2)")
+            .bind(team)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // On by default, for the account and the team.
+        assert!(may_train(&db, alice, None).await);
+        assert!(may_train(&db, alice, Some(team)).await);
+        // Signed-out scans never, and unknown accounts or teams never.
+        assert!(!may_train(&db, Uuid::nil(), None).await);
+        assert!(!may_train(&db, Uuid::new_v4(), None).await);
+        assert!(!may_train(&db, alice, Some(Uuid::new_v4())).await);
+        // The team decides for scans saved to it, the account for the rest.
+        sqlx::query("UPDATE organizations SET train_on_files = FALSE WHERE id = $1")
+            .bind(team)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!may_train(&db, alice, Some(team)).await);
+        assert!(may_train(&db, alice, None).await);
+
+        // A scan inserted without the column says no.
+        let train: bool = sqlx::query_scalar(
+            "INSERT INTO submissions (id, submitter_id, submission_type, analysis_status, file_hash) \
+             VALUES ($1, $2, 'file', 'pending', 'cd') RETURNING may_train",
+        )
+        .bind(Uuid::new_v4())
+        .bind(alice)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(!train);
+
+        for (sql, id) in [
+            ("DELETE FROM submissions WHERE submitter_id = $1", alice),
+            ("DELETE FROM organizations WHERE id = $1", team),
+            ("DELETE FROM users WHERE id = $1", alice),
+        ] {
+            sqlx::query(sql).bind(id).execute(&db).await.unwrap();
+        }
+    }
 
     /// Against a real database; runs only when API_GATEWAY_DATABASE_URL is
     /// set, and removes what it adds.

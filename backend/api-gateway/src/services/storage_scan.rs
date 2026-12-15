@@ -257,6 +257,8 @@ async fn make_scan(
     let may_upload_file =
         crate::handlers::privacy::may_upload_file(pool, due.created_by, Some(due.organization_id))
             .await;
+    let may_train =
+        crate::services::feedback::may_train(pool, due.created_by, Some(due.organization_id)).await;
     insert_and_queue(
         state,
         ScanRow {
@@ -273,6 +275,7 @@ async fn make_scan(
             created_at: Utc::now(),
             organization_id: Some(due.organization_id),
             may_upload_file,
+            may_train,
             priority: false,
         },
     )
