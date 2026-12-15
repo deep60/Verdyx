@@ -16,9 +16,11 @@ describe("trust page", () => {
     expect(privacy).toContain(`activity log is kept for ${RETENTION.activityLogMonths} months`);
   });
 
-  it("makes the privacy policy's no-training promise", () => {
-    expect(privacy).toContain("we don't use it to train AI or machine-learning models");
-    expect(trust).toContain("never used to train AI");
+  it("says the same thing about training as the privacy policy", () => {
+    expect(privacy).toContain("Your account details are never used to train AI or machine-learning models");
+    expect(privacy).toContain("Improving our models");
+    expect(trust).toContain("never used to train models");
+    expect(trust).toMatch(/unless you turn that off/);
   });
 
   it("names the same storage providers as the privacy policy", () => {
