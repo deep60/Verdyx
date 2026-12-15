@@ -182,7 +182,19 @@ def test_pe_features_returns_the_vector_for_a_pe(serve, tmp_path):
 
 
 def test_pe_features_refuses_a_non_pe(serve):
-    assert _post_features(serve(), b"hello")[0] == 422
+    status, body = _post_features(serve(), b"hello")
+    assert (status, body["reason"]) == (422, "not_pe")
+
+
+def test_pe_features_says_when_a_file_cannot_be_read(serve, monkeypatch):
+    import verdyx_ml.server as server
+
+    def broken(_data):
+        raise ValueError("bad section table")
+
+    monkeypatch.setattr(server, "extract", broken)
+    status, body = _post_features(serve(), b"MZ broken")
+    assert (status, body["reason"]) == (422, "unreadable")
 
 
 def test_pe_features_send_nan_as_null(serve, monkeypatch):

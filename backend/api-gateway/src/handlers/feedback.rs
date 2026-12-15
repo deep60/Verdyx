@@ -292,20 +292,24 @@ async fn report_scan_id(state: &AppState, id: Uuid) -> Result<Uuid, ApiError> {
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "report not found"))
 }
 
-/// Ask the analysis engine; answers its status and JSON body.
-async fn ask_engine(
-    state: &AppState,
-    path: &str,
-    submission: Uuid,
-) -> Result<(u16, Value), String> {
-    let resp = state
-        .proxy
-        .post(
-            "analysis-engine",
-            path,
-            json!({ "submissionId": submission }),
-            None,
-        )
+/// How long the owner waits for the engine: a PE feature run (ML timeout
+/// 20 s) or three outside lookups (20 s each, run in turn).
+const ENGINE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(75);
+
+/// Ask the analysis engine once, directly: not through the proxy, whose
+/// retries and shared circuit breaker suit scans, not an owner waiting on a
+/// button. Answers its status and JSON body.
+async fn ask_engine(path: &str, submission: Uuid) -> Result<(u16, Value), String> {
+    let registry = crate::services::proxy_service::ServiceRegistry::default_services();
+    let base = registry
+        .get("analysis-engine")
+        .map(|e| e.base_url.clone())
+        .ok_or("the analysis engine isn't configured")?;
+    let resp = reqwest::Client::new()
+        .post(format!("{base}{path}"))
+        .timeout(ENGINE_TIMEOUT)
+        .json(&json!({ "submissionId": submission }))
+        .send()
         .await
         .map_err(|e| format!("analysis engine unreachable: {e}"))?;
     let status = resp.status().as_u16();
@@ -321,11 +325,13 @@ pub async fn admin_evidence(
 ) -> Result<Json<Value>, ApiError> {
     owner_only(&claims)?;
     let scan = report_scan_id(&state, id).await?;
-    match ask_engine(&state, "/feedback/evidence", scan).await {
+    match ask_engine("/feedback/evidence", scan).await {
         Ok((200, body)) => Ok(Json(body)),
-        Ok((s, _)) => Err(err(
+        Ok((s, body)) => Err(err(
             StatusCode::BAD_GATEWAY,
-            &format!("the analysis engine answered {s}"),
+            body["error"]
+                .as_str()
+                .unwrap_or(&format!("the analysis engine answered {s}")),
         )),
         Err(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
     }
@@ -339,23 +345,8 @@ async fn build_example(
 ) -> Result<feedback::Example, String> {
     match plan {
         feedback::ExamplePlan::Pe => {
-            let (status, body) =
-                ask_engine(state, "/feedback/pe-features", facts.submission_id).await?;
-            match status {
-                200 => Ok(feedback::Example {
-                    kind: "pe",
-                    value: Some(
-                        json!({"featureset": body["featureset"], "vector": body["vector"]}),
-                    ),
-                    note: None,
-                }),
-                404 => Ok(feedback::Example::none(feedback::NOTE_PURGED)),
-                422 => Ok(feedback::Example::none(feedback::NOTE_FILE_TYPE)),
-                s => Err(body["error"]
-                    .as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| format!("the analysis engine answered {s}"))),
-            }
+            let (status, body) = ask_engine("/feedback/pe-features", facts.submission_id).await?;
+            feedback::example_from_engine(status, &body)
         }
         feedback::ExamplePlan::Url => {
             let url = facts.url.clone().unwrap_or_default();

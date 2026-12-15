@@ -301,11 +301,11 @@ class Handler(BaseHTTPRequestHandler):
             ext = extract(data)
         except Exception as e:
             log.exception("feature extraction failed")
-            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"could not read the file: {type(e).__name__}"})
+            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"could not read the file: {type(e).__name__}", "reason": "unreadable"})
         finally:
             self.slots.release()
         if not ext.is_pe:
-            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "not a Windows PE file"})
+            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "not a Windows PE file", "reason": "not_pe"})
         vector = [None if not math.isfinite(v) else float(v) for v in ext.vector.tolist()]
         self._send(HTTPStatus.OK, {"featureset": featureset_id(PE_FEATURES), "dim": len(vector), "vector": vector})
 

@@ -153,6 +153,36 @@ pub const NOTE_OPTED_OUT: &str = "the scan's owner turned off model training";
 pub const NOTE_PURGED: &str =
     "file already deleted (after 30 days): confirming records the verdict but can't make a model example";
 pub const NOTE_FILE_TYPE: &str = "no model for this file type yet";
+pub const NOTE_UNREADABLE: &str =
+    "the PE model couldn't read this file, so it can't make an example";
+pub const NOTE_TOO_LARGE: &str =
+    "file is larger than the PE model reads, so it can't make an example";
+
+/// The analysis engine's answer to `/feedback/pe-features` as an example: a
+/// PE vector, a no-example note for answers that won't change on retry
+/// (file deleted, not a Windows program, unreadable, too large), or an
+/// error that leaves the report open.
+pub fn example_from_engine(status: u16, body: &Value) -> Result<Example, String> {
+    let reason = body.get("reason").and_then(Value::as_str);
+    match (status, reason) {
+        (200, _) => Ok(Example {
+            kind: "pe",
+            value: Some(
+                serde_json::json!({"featureset": body["featureset"], "vector": body["vector"]}),
+            ),
+            note: None,
+        }),
+        (404, Some("file_deleted")) => Ok(Example::none(NOTE_PURGED)),
+        (422, Some("not_pe")) => Ok(Example::none(NOTE_FILE_TYPE)),
+        (422, Some("unreadable")) => Ok(Example::none(NOTE_UNREADABLE)),
+        (422, Some("too_large")) => Ok(Example::none(NOTE_TOO_LARGE)),
+        _ => Err(body
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("the analysis engine answered {status}"))),
+    }
+}
 
 /// What confirming a report would save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,10 +236,13 @@ pub fn link_route(url: &str, reports: &[Value]) -> LinkRoute {
             .collect();
         (!hops.is_empty()).then_some(hops)
     });
-    if let Some(hops) = chain {
+    // Shaped as the engine hands a link to the URL model (url_model_route):
+    // the final address apart, and only the hops that redirected.
+    if let Some(mut hops) = chain {
+        let final_url = hops.pop();
         return LinkRoute {
             url: url.to_string(),
-            final_url: hops.last().cloned(),
+            final_url,
             redirects: hops,
         };
     }
@@ -462,7 +495,9 @@ mod tests {
         let r = link_route("http://a/", &reports);
         assert_eq!(r.url, "http://a/");
         assert_eq!(r.final_url.as_deref(), Some("http://c/"));
-        assert_eq!(r.redirects, ["http://a/", "http://b/", "http://c/"]);
+        // As the model scores a link (url_model_route): the hops that
+        // redirected, without the final address.
+        assert_eq!(r.redirects, ["http://a/", "http://b/"]);
         // Also found one level down, under "metadata".
         let nested = [json!({"metadata": {"redirect_chain": ["http://a/", "http://d/"]}})];
         assert_eq!(
@@ -693,6 +728,41 @@ mod tests {
                 sqlx::query(q).bind(u).execute(&db).await.unwrap();
             }
         }
+    }
+
+    #[test]
+    fn engine_answers_become_an_example_a_note_or_an_error() {
+        let ok = example_from_engine(
+            200,
+            &json!({"featureset": "1:ab", "dim": 2, "vector": [1.0, null]}),
+        )
+        .unwrap();
+        assert_eq!(ok.kind, "pe");
+        assert_eq!(ok.value.unwrap()["vector"], json!([1.0, null]));
+        let note = |status, reason: &str| {
+            example_from_engine(status, &json!({"error": "x", "reason": reason}))
+                .unwrap()
+                .note
+                .unwrap()
+        };
+        assert_eq!(note(404, "file_deleted"), NOTE_PURGED);
+        assert_eq!(note(422, "not_pe"), NOTE_FILE_TYPE);
+        assert_eq!(note(422, "unreadable"), NOTE_UNREADABLE);
+        assert_eq!(note(422, "too_large"), NOTE_TOO_LARGE);
+        // Anything else leaves the report open, with the engine's reason.
+        assert_eq!(
+            example_from_engine(503, &json!({"error": "PE model service not configured"}))
+                .unwrap_err(),
+            "PE model service not configured"
+        );
+        assert_eq!(
+            example_from_engine(404, &json!({"error": "scan not found"})).unwrap_err(),
+            "scan not found"
+        );
+        assert_eq!(
+            example_from_engine(502, &Value::Null).unwrap_err(),
+            "the analysis engine answered 502"
+        );
     }
 
     #[tokio::test]

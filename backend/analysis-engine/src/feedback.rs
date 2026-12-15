@@ -32,7 +32,21 @@ pub enum FeaturesError {
     NotConfigured,
     /// The ML service says the file isn't a Windows program.
     NotPe,
+    /// The ML service couldn't parse it (common with malformed malware).
+    Unreadable(String),
+    /// Larger than `PE_MODEL_MAX_BYTES`.
+    TooLarge,
     Failed(String),
+}
+
+/// The `reason` sent with a 422, for answers that won't change on retry.
+pub fn features_reason(e: &FeaturesError) -> Option<&'static str> {
+    match e {
+        FeaturesError::NotPe => Some("not_pe"),
+        FeaturesError::Unreadable(_) => Some("unreadable"),
+        FeaturesError::TooLarge => Some("too_large"),
+        FeaturesError::NotConfigured | FeaturesError::Failed(_) => None,
+    }
 }
 
 /// Has the scan's file been deleted (or was it never stored)?
@@ -48,11 +62,7 @@ pub async fn fetch_pe_features(
 ) -> Result<Value, FeaturesError> {
     let base = config.url.as_deref().ok_or(FeaturesError::NotConfigured)?;
     if data.len() > config.max_bytes {
-        return Err(FeaturesError::Failed(format!(
-            "file is {} bytes, above the PE model's {} byte limit",
-            data.len(),
-            config.max_bytes
-        )));
+        return Err(FeaturesError::TooLarge);
     }
     let mut req = http
         .post(format!("{base}/v1/pe/features"))
@@ -71,7 +81,15 @@ pub async fn fetch_pe_features(
             .json()
             .await
             .map_err(|e| FeaturesError::Failed(format!("unreadable answer: {e}"))),
-        422 => Err(FeaturesError::NotPe),
+        422 => {
+            let body: Value = resp.json().await.unwrap_or(Value::Null);
+            match body.get("reason").and_then(Value::as_str) {
+                Some("unreadable") => Err(FeaturesError::Unreadable(
+                    body["error"].as_str().unwrap_or_default().to_string(),
+                )),
+                _ => Err(FeaturesError::NotPe),
+            }
+        }
         s => Err(FeaturesError::Failed(format!("ML service answered {s}"))),
     }
 }
@@ -160,7 +178,7 @@ pub async fn pe_features(State(state): State<AppState>, Json(scan): Json<ScanRef
         "SELECT file_path, file_purged_at IS NOT NULL FROM submissions WHERE id = $1",
     )
     .bind(scan.submission_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&state.gateway_db)
     .await;
     let (path, purged) = match row {
         Ok(Some(r)) => r,
@@ -171,7 +189,10 @@ pub async fn pe_features(State(state): State<AppState>, Json(scan): Json<ScanRef
         }
     };
     if purged || file_gone(path.as_deref()) {
-        return answer(StatusCode::NOT_FOUND, json!({"error": "file deleted"}));
+        return answer(
+            StatusCode::NOT_FOUND,
+            json!({"error": "file deleted", "reason": "file_deleted"}),
+        );
     }
     let data = match crate::queue::consumer::load_artifact(
         &state.s3_client,
@@ -194,10 +215,20 @@ pub async fn pe_features(State(state): State<AppState>, Json(scan): Json<ScanRef
     let config = PeModelConfig::default();
     match fetch_pe_features(&reqwest::Client::new(), &config, data).await {
         Ok(body) => answer(StatusCode::OK, body),
-        Err(FeaturesError::NotPe) => answer(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"error": "not a Windows PE file"}),
-        ),
+        Err(
+            e @ (FeaturesError::NotPe | FeaturesError::Unreadable(_) | FeaturesError::TooLarge),
+        ) => {
+            let error = match &e {
+                FeaturesError::NotPe => "not a Windows PE file".to_string(),
+                FeaturesError::TooLarge => "file is larger than the PE model reads".to_string(),
+                FeaturesError::Unreadable(m) => format!("the PE model couldn't read the file: {m}"),
+                _ => unreachable!(),
+            };
+            answer(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": error, "reason": features_reason(&e)}),
+            )
+        }
         Err(FeaturesError::NotConfigured) => answer(
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"error": "PE model service not configured"}),
@@ -237,7 +268,7 @@ pub async fn evidence(State(state): State<AppState>, Json(scan): Json<ScanRef>) 
     let row: Result<Option<ScanKind>, sqlx::Error> =
         sqlx::query_as("SELECT submission_type, file_hash, url FROM submissions WHERE id = $1")
             .bind(scan.submission_id)
-            .fetch_optional(&state.db)
+            .fetch_optional(&state.gateway_db)
             .await;
     let (kind, hash, url) = match row {
         Ok(Some(r)) => r,
@@ -332,6 +363,21 @@ mod tests {
             Err(FeaturesError::NotPe)
         ));
 
+        let unreadable = serve(Router::new().route(
+            "/v1/pe/features",
+            post(|| async {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({"error": "could not read the file: ValueError", "reason": "unreadable"})),
+                )
+            }),
+        ))
+        .await;
+        assert!(matches!(
+            fetch_pe_features(&http, &config(Some(unreadable)), b"MZ".to_vec()).await,
+            Err(FeaturesError::Unreadable(_))
+        ));
+
         let broken = serve(Router::new().route(
             "/v1/pe/features",
             post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
@@ -347,8 +393,16 @@ mod tests {
         ));
         assert!(matches!(
             fetch_pe_features(&http, &config(Some("http://unused".into())), vec![0; 2048]).await,
-            Err(FeaturesError::Failed(_))
+            Err(FeaturesError::TooLarge)
         ));
+
+        assert_eq!(features_reason(&FeaturesError::NotPe), Some("not_pe"));
+        assert_eq!(features_reason(&FeaturesError::TooLarge), Some("too_large"));
+        assert_eq!(
+            features_reason(&FeaturesError::Unreadable(String::new())),
+            Some("unreadable")
+        );
+        assert_eq!(features_reason(&FeaturesError::NotConfigured), None);
 
         assert!(file_gone(None));
         assert!(file_gone(Some("")));

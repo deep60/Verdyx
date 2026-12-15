@@ -53,6 +53,9 @@ pub struct AppState {
     /// `analysis_engine` lock that file scans need.
     hash_analyzer: Arc<HashAnalyzer>,
     db: sqlx::PgPool,
+    /// The gateway's database, where `submissions` and `analysis_results`
+    /// live (GATEWAY_DATABASE_URL; the same pool as `db` when unset).
+    gateway_db: sqlx::PgPool,
     metrics: shared::MetricsRegistry,
 }
 #[derive(Deserialize)]
@@ -195,24 +198,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let hash_analyzer = Arc::new(HashAnalyzer::new(HashAnalyzerConfig::default())?);
 
     // Create application state
-    let app_state = AppState {
-        analysis_engine,
-        file_handler,
-        s3_client: s3_client.clone(),
-        file_scanner,
-        url_scanner,
-        hash_analyzer,
-        db: db_pool.clone(),
-        metrics: shared::MetricsRegistry::new("analysis-engine", env!("CARGO_PKG_VERSION")),
-    };
-
-    info!("Analysis engines initialized successfully");
-
-    // Spawn queue consumer worker in background.
-    // Submissions and per-engine analysis_results live in the gateway database
-    // (GATEWAY_DATABASE_URL when running per-service DBs, falling back to DATABASE_URL).
-    info!("Starting analysis queue consumer worker...");
-    let consumer_redis_client = redis_client.clone();
     let consumer_db_pool = match env::var("GATEWAY_DATABASE_URL") {
         Ok(gw_url) if !gw_url.trim().is_empty() && gw_url != database_url => {
             match sqlx::PgPool::connect(&gw_url).await {
@@ -228,6 +213,25 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         _ => db_pool.clone(),
     };
+    let app_state = AppState {
+        analysis_engine,
+        file_handler,
+        s3_client: s3_client.clone(),
+        file_scanner,
+        url_scanner,
+        hash_analyzer,
+        db: db_pool.clone(),
+        gateway_db: consumer_db_pool.clone(),
+        metrics: shared::MetricsRegistry::new("analysis-engine", env!("CARGO_PKG_VERSION")),
+    };
+
+    info!("Analysis engines initialized successfully");
+
+    // Spawn queue consumer worker in background.
+    // Submissions and per-engine analysis_results live in the gateway database
+    // (GATEWAY_DATABASE_URL when running per-service DBs, falling back to DATABASE_URL).
+    info!("Starting analysis queue consumer worker...");
+    let consumer_redis_client = redis_client.clone();
     {
         let (redis_client, db) = (consumer_redis_client.clone(), consumer_db_pool.clone());
         tokio::spawn(async move { crate::queue::retrohunt::run(redis_client, db).await });
