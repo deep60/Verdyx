@@ -22,6 +22,7 @@ pub mod cve;
 pub mod data;
 pub mod engines;
 pub mod exposure;
+pub mod feedback;
 pub mod findings;
 pub mod github;
 pub mod health;
