@@ -81,7 +81,9 @@ Scans made before this feature, and scans made while signed out, are never
 used.
 
 Deleting a scan, your account or a team deletes the reports and examples
-made from it. Training uses a file the owner exports from the admin page,
+made from it. Deleting your account covers the reports you filed and those
+on your personal scans; reports on a team's scans stay until the team
+deletes the scan or the team. Training uses a file the owner exports from the admin page,
 rebuilt in full each time, so the next export leaves them out.
 
 ## How long it's kept

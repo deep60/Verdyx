@@ -23,6 +23,12 @@ describe("trust page", () => {
     expect(trust).toMatch(/unless you turn that off/);
   });
 
+  it("states who can turn training off, which scans are never used, and what deleting removes", () => {
+    expect(privacy).toContain("team owners and admins can turn it off for their team");
+    expect(privacy).toContain("Scans made before this feature, and scans made while signed out, are never used");
+    expect(privacy).toContain("(for team scans, when the team deletes the scan or the team)");
+  });
+
   it("names the same storage providers as the privacy policy", () => {
     for (const p of ["Oracle Cloud (India)", "Cloudflare", "R2"]) expect(privacy).toContain(p);
     const where = AT_A_GLANCE.find(([q]) => q === "Where data is stored")![1];

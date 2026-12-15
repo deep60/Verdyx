@@ -99,11 +99,12 @@ export function PrivacyContent() {
         <ul>
           <li>
             You can turn this off under Profile → Privacy (&ldquo;Don&apos;t use my files to improve the models&rdquo;),
-            and team owners can turn it off for their team. It applies to scans made after the change.
+            and team owners and admins can turn it off for their team. It applies to scans made after the change.
           </li>
-          <li>Scans made while signed out are never used.</li>
+          <li>Scans made before this feature, and scans made while signed out, are never used.</li>
           <li>
-            Deleting a scan, your account or a team deletes the reports and examples made from it. Training copies
+            Deleting a scan, your account or a team deletes the reports and examples made from it (for team scans,
+            when the team deletes the scan or the team). Training copies
             already exported are replaced at the next export, which is rebuilt in full without them.
           </li>
         </ul>
