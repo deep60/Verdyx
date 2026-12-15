@@ -3,6 +3,9 @@
     GET  /health         status, version and quality gate of each model
     POST /v1/pe/score    body: the file's raw bytes (application/octet-stream)
     POST /v1/url/score   body: JSON {"url", "final_url", "redirects", "html"}
+    POST /v1/pe/features body: the file's raw bytes. Answers the EMBER2024
+                         feature vector (NaN as null) and its layout id, for
+                         analyst feedback. Needs no model.
 
 Only the analysis engine calls this, over the internal Docker network; the
 port is never published. Built on the standard library's HTTP server to keep
@@ -22,6 +25,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -35,7 +39,8 @@ import numpy as np
 from . import __version__
 from .bundle import MODEL_FILE, BundleMeta, read_calibration, read_meta
 from .explain import explain
-from .pe_features import extract
+from .featureset import featureset_id
+from .pe_features import PE_FEATURES, extract
 from .url_features import URL_FEATURES
 from .url_features import extract as extract_url
 
@@ -270,12 +275,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, result)
 
     def do_POST(self) -> None:
-        if self.path not in ("/v1/pe/score", "/v1/url/score"):
+        if self.path not in ("/v1/pe/score", "/v1/url/score", "/v1/pe/features"):
             return self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
         if not self._authorized():
             return self._send(HTTPStatus.UNAUTHORIZED, {"error": "missing or wrong service token"})
         if self.path == "/v1/url/score":
             return self._score_url()
+        if self.path == "/v1/pe/features":
+            return self._pe_features()
         data = self._read_body(self.max_bytes, "file")
         if data is None:
             return None
@@ -283,6 +290,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": self.load_error or "model not loaded"})
         model = self.model
         self._run(lambda: model.score(data), "file")
+
+    def _pe_features(self) -> None:
+        data = self._read_body(self.max_bytes, "file")
+        if data is None:
+            return None
+        if not self.slots.acquire(timeout=30):
+            return self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "busy, try again"})
+        try:
+            ext = extract(data)
+        except Exception as e:
+            log.exception("feature extraction failed")
+            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": f"could not read the file: {type(e).__name__}"})
+        finally:
+            self.slots.release()
+        if not ext.is_pe:
+            return self._send(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "not a Windows PE file"})
+        vector = [None if not math.isfinite(v) else float(v) for v in ext.vector.tolist()]
+        self._send(HTTPStatus.OK, {"featureset": featureset_id(PE_FEATURES), "dim": len(vector), "vector": vector})
 
     def _score_url(self) -> None:
         data = self._read_body(URL_MAX_BYTES, "request", drain_up_to=2 * URL_MAX_BYTES)

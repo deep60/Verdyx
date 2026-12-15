@@ -21,6 +21,7 @@ use tracing::info;
 use uuid::Uuid;
 
 mod analyzers;
+mod feedback;
 mod models;
 mod queue;
 mod sandbox;
@@ -265,6 +266,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/analysis/{id}", get(get_analysis_result))
         .route("/analysis/{id}/detailed", get(get_detailed_analysis))
         .route("/engines/status", get(engines_status))
+        .route("/feedback/pe-features", post(feedback::pe_features))
+        .route("/feedback/evidence", post(feedback::evidence))
         .with_state(app_state)
         .layer(axum::middleware::from_fn(move |req, next| {
             let r = prom_registry.clone();
