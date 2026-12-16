@@ -6,7 +6,7 @@
 //! event. The gateway's delivery worker sends them, signs them and retries.
 
 /// Events that are delivered, with a description for the API's event list.
-pub const EVENTS: [(&str, &str); 5] = [
+pub const EVENTS: [(&str, &str); 6] = [
     (
         ANALYSIS_COMPLETED,
         "A scan you submitted finished, with its verdict",
@@ -23,6 +23,10 @@ pub const EVENTS: [(&str, &str); 5] = [
         MONITOR_CHANGED,
         "A monitored domain has new live subdomains, new issues or reopened issues",
     ),
+    (
+        AUDIT_EVENT,
+        "Your audit log, or your team's (owners and admins)",
+    ),
     (TEST, "Sent by the test button; never by a real event"),
 ];
 
@@ -31,6 +35,9 @@ pub const ANALYSIS_UPDATED: &str = "analysis.updated";
 pub const LIVEHUNT_MATCH: &str = "livehunt.match";
 pub const MONITOR_CHANGED: &str = "monitor.changed";
 pub const TEST: &str = "webhook.test";
+/// One entry of the audit log. Only by name: `*` doesn't include it, and
+/// Slack and Teams can't have it.
+pub const AUDIT_EVENT: &str = "audit.event";
 
 /// Subscribing to this receives every event.
 pub const ALL: &str = "*";
@@ -44,6 +51,12 @@ pub fn is_known_event(name: &str) -> bool {
 /// may belong to a team.
 pub const KIND_SLACK: &str = "slack";
 pub const KIND_TEAMS: &str = "teams";
+
+/// False when a Slack or Teams destination asks for events it can't have
+/// (the audit log).
+pub fn chat_events_ok(events: &[String]) -> bool {
+    !events.iter().any(|e| e == AUDIT_EVENT)
+}
 
 /// True for Slack and Teams.
 pub fn is_chat_kind(kind: &str) -> bool {
@@ -110,6 +123,14 @@ WHERE COALESCE(w.is_active, TRUE)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_events_are_known_but_not_for_chat() {
+        assert!(is_known_event("audit.event"));
+        assert!(!chat_events_ok(&["audit.event".into()]));
+        assert!(chat_events_ok(&["*".into(), "livehunt.match".into()]));
+        assert!(!should_post("slack", AUDIT_EVENT, &serde_json::json!({})));
+    }
 
     #[test]
     fn known_events() {

@@ -171,6 +171,18 @@ fn events_ok(events: &[String]) -> bool {
         && events.iter().all(|e| shared::webhooks::is_known_event(e))
 }
 
+/// The events a destination of `kind` may subscribe to: known ones, and no
+/// audit log for Slack or Teams.
+fn check_events(kind: &str, events: &[String]) -> Result<(), &'static str> {
+    if !events_ok(events) {
+        return Err("choose at least one event");
+    }
+    if shared::webhooks::is_chat_kind(kind) && !shared::webhooks::chat_events_ok(events) {
+        return Err("Slack and Teams can't receive the audit log");
+    }
+    Ok(())
+}
+
 fn forbidden(msg: &str) -> ApiError {
     (
         StatusCode::FORBIDDEN,
@@ -187,11 +199,14 @@ fn can_manage(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
     }
 }
 
-/// May `user` see this destination and its deliveries?
+/// May `user` see this destination and its deliveries? Every member sees a
+/// team's Slack and Teams channels; only owners and admins see its webhook,
+/// Splunk and Sentinel destinations, which can carry the team's audit log.
 fn can_view(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
     match w.organization_id {
         None => w.user_id == user,
-        Some(_) => team_role.is_some(),
+        Some(_) if shared::webhooks::is_chat_kind(&w.kind) => team_role.is_some(),
+        Some(_) => matches!(team_role, Some("owner" | "admin")),
     }
 }
 
@@ -239,9 +254,27 @@ async fn visible(
     Ok(can_view(&w, user, role.as_deref()).then_some((w, role)))
 }
 
-/// Personal destinations plus those of every team the user is in.
+/// Switches off the webhook, Splunk and Sentinel destinations a person added
+/// for a team (`$1` team, `$2` person) when they leave it, are removed or
+/// lose admin rights, so the team's audit log and scans stop going where they
+/// chose. Owners still see them and can switch them back on. Slack and Teams
+/// channels carry only alerts and keep working, as before.
+pub const PAUSE_TEAM_DESTINATIONS_SQL: &str =
+    "UPDATE webhooks SET is_active = FALSE, updated_at = NOW() \
+     WHERE organization_id = $1 AND user_id = $2 AND kind NOT IN ('slack', 'teams')";
+
+/// The same for every team (`$1` person), when they leave them all.
+pub const PAUSE_ALL_TEAM_DESTINATIONS_SQL: &str =
+    "UPDATE webhooks SET is_active = FALSE, updated_at = NOW() \
+     WHERE user_id = $1 AND organization_id IS NOT NULL AND kind NOT IN ('slack', 'teams')";
+
+/// Personal destinations, the Slack and Teams channels of every team the
+/// user is in, and the other team destinations where they're owner or admin
+/// (the same rule as [`can_view`]).
 const VISIBLE_SQL: &str = "(organization_id IS NULL AND user_id = $1) \
-     OR organization_id IN (SELECT organization_id FROM organization_members WHERE user_id = $1)";
+     OR organization_id IN (SELECT m.organization_id FROM organization_members m \
+         WHERE m.user_id = $1 \
+           AND (webhooks.kind IN ('slack', 'teams') OR m.role IN ('owner', 'admin')))";
 
 // ─── Handlers ───
 
@@ -255,9 +288,7 @@ pub async fn create_webhook(
     if !siem::is_kind(kind) {
         return Err(bad("unknown destination type"));
     }
-    if !events_ok(&payload.events) {
-        return Err(bad("choose at least one event"));
-    }
+    check_events(kind, &payload.events).map_err(bad)?;
     let credential = payload
         .credential
         .as_deref()
@@ -268,9 +299,6 @@ pub async fn create_webhook(
     }
     let chat = shared::webhooks::is_chat_kind(kind);
     if let Some(team) = payload.team_id {
-        if !chat {
-            return Err(bad("only Slack and Teams can be team destinations"));
-        }
         let role = crate::handlers::organization::member_role(state.db.pool(), team, claims.sub)
             .await
             .map_err(internal)?;
@@ -409,9 +437,7 @@ pub async fn update_webhook(
         ));
     }
     if let Some(ref events) = payload.events {
-        if !events_ok(events) {
-            return Err(bad("choose at least one event"));
-        }
+        check_events(&current.kind, events).map_err(bad)?;
     }
     let credential = payload
         .credential
@@ -670,6 +696,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chat_destinations_cant_take_the_audit_log() {
+        let audit = vec!["audit.event".to_string()];
+        assert_eq!(
+            check_events("slack", &audit),
+            Err("Slack and Teams can't receive the audit log")
+        );
+        assert!(check_events("teams", &audit).is_err());
+        assert!(check_events("splunk", &audit).is_ok());
+        assert!(check_events("webhook", &["*".into()]).is_ok());
+        assert_eq!(
+            check_events("webhook", &[]),
+            Err("choose at least one event")
+        );
+    }
+
+    #[test]
     fn the_stored_credential_is_never_serialised() {
         let now = Utc::now();
         let w = Webhook {
@@ -745,6 +787,24 @@ mod tests {
     }
 
     #[test]
+    fn team_siem_destinations_are_for_owners_and_admins() {
+        let (alice, bob, team) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for kind in ["splunk", "sentinel", "webhook"] {
+            let w = Webhook {
+                kind: kind.into(),
+                ..hook(alice, Some(team))
+            };
+            for role in ["owner", "admin"] {
+                assert!(can_view(&w, bob, Some(role)), "{kind} {role}");
+            }
+            for role in ["member", "viewer"] {
+                assert!(!can_view(&w, bob, Some(role)), "{kind} {role}");
+            }
+        }
+        assert!(can_view(&hook(alice, Some(team)), bob, Some("member")));
+    }
+
+    #[test]
     fn chat_link_is_sealed_and_shown_masked() {
         let key = siem::CredentialKey::derive(b"test key material");
         let link = "https://hooks.slack.com/services/T1/B2/abcdef";
@@ -764,5 +824,91 @@ mod tests {
             "analysis.completed"
         );
         assert_eq!(test_event("webhook", "livehunt.match"), "livehunt.match");
+    }
+
+    /// Needs `API_GATEWAY_DATABASE_URL`; skipped without it.
+    #[tokio::test]
+    async fn leaving_admins_team_siem_destinations_are_switched_off() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let (alice, bob, team, other) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        for t in [team, other] {
+            sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, $2, $3)")
+                .bind(t)
+                .bind(format!("team-{t}"))
+                .bind(alice)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let add = |user: Uuid, kind: &'static str, org: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO webhooks (user_id, url, events, kind, organization_id)
+                     VALUES ($1, 'https://example.test/h', '{audit.event}', $2, $3) RETURNING id",
+                )
+                .bind(user)
+                .bind(kind)
+                .bind(org)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let a_splunk = add(alice, "splunk", Some(team)).await;
+        let a_slack = add(alice, "slack", Some(team)).await;
+        let a_other = add(alice, "webhook", Some(other)).await;
+        let a_mine = add(alice, "webhook", None).await;
+        let b_splunk = add(bob, "splunk", Some(team)).await;
+        let active = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<bool>>(
+                    "SELECT is_active FROM webhooks WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+                .unwrap_or(true)
+            }
+        };
+
+        // Removed from, or demoted in, one team.
+        sqlx::query(PAUSE_TEAM_DESTINATIONS_SQL)
+            .bind(team)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!active(a_splunk).await);
+        for still in [a_slack, a_other, a_mine, b_splunk] {
+            assert!(active(still).await);
+        }
+
+        // Leaving every team (account deletion).
+        sqlx::query(PAUSE_ALL_TEAM_DESTINATIONS_SQL)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!active(a_other).await);
+        for still in [a_slack, a_mine, b_splunk] {
+            assert!(active(still).await);
+        }
     }
 }

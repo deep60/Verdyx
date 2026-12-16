@@ -16,7 +16,8 @@ The response includes `secret` (`whsec_…`). Keep it somewhere safe; it's how y
 | Field | |
 |---|---|
 | `url` | `https://` or `http://`, on the public internet. Private, loopback, link-local and cloud-metadata addresses are refused. That covers IP addresses written in any notation, and names that resolve to such addresses, which are checked again each time a delivery connects. Credentials in the URL aren't allowed; use `headers` |
-| `events` | One or more of the events below, or `"*"` for all. At most 20 |
+| `events` | One or more of the events below, or `"*"` for all scan, hunt and monitor events. At most 20. `"*"` doesn't include `audit.event`: ask for it by name |
+| `team_id` | Optional. The destination belongs to that team: see [Team destinations](#team-destinations) |
 | `headers` | Optional extra headers, for example `{"Authorization": "Bearer …"}`. String values only, at most 10. `Host`, `Content-Type`, `Content-Length`, `User-Agent` and `X-Verdyx-*` can't be set |
 
 The **Test** button, or `POST /api/v1/webhooks/{id}/test {"event_type": "webhook.test"}`, sends a signed test delivery straight away and returns what your endpoint answered.
@@ -39,6 +40,62 @@ A webhook can send straight into a SIEM instead of to your own URL. Set `kind`:
 same as for webhooks. Setup guides: [Splunk](../integrations/splunk.md),
 [Microsoft Sentinel](../integrations/sentinel.md).
 
+## Team destinations
+
+Any destination can belong to a team: send `team_id` when creating it
+(`organization_id` in responses). Only the team's owners and admins may
+create, change, test or delete one.
+
+- It gets the scan events of everyone in the team, and `audit.event` for the
+  team's audit log if you ask for it.
+- Webhook, Splunk and Sentinel team destinations, and their deliveries, are
+  seen only by the team's owners and admins, since they can carry the audit
+  log. Every member can see a team's Slack and Teams channels.
+- When the person who added a webhook, Splunk or Sentinel team destination
+  leaves the team, is removed, loses admin rights or deletes their account,
+  it's switched off, so the team's data stops going where they chose. The
+  team's owners and admins still see it and can switch it back on. Slack and
+  Teams channels keep working.
+
+## Streaming the audit log
+
+Subscribe to `audit.event` to get each entry of the audit log as it's
+recorded, one delivery per entry. Webhook, Splunk and Sentinel only; Slack and
+Teams can't have it.
+
+- A personal destination gets what your own audit page shows: what you did,
+  and what happened to your account (failed sign-ins, reset requests, role
+  changes made to you), with the IP address and browser.
+- A team destination gets what the team's audit page shows: everything
+  recorded for the team, without IP addresses or browsers. Sign-ins aren't
+  tied to a team, so they reach personal destinations only.
+- `data` is one entry exactly as `GET /api/v1/users/me/audit` or
+  `GET /api/v1/orgs/{id}/audit` returns it:
+
+```json
+{
+  "id": "6f1d…",
+  "event": "audit.event",
+  "createdAt": "2026-12-16T10:00:00Z",
+  "data": {
+    "id": 81234,
+    "occurredAt": "2026-12-16T10:00:00Z",
+    "action": "team.member.role_changed",
+    "actor": { "id": "…", "username": "ana" },
+    "via": "session",
+    "apiKeyId": null,
+    "teamId": "…",
+    "subject": { "id": "…", "username": "ben" },
+    "targetType": null,
+    "targetId": null,
+    "details": { "from": "member", "to": "admin" }
+  }
+}
+```
+
+There's no back-fill: past entries are in the CSV export
+(`?format=csv` on either audit endpoint).
+
 ## Slack and Microsoft Teams
 
 `slack` and `teams` post a readable message instead of JSON, and only for bad
@@ -50,10 +107,9 @@ button. Setup guides: [Slack](../integrations/slack.md),
 - The link is the secret. It's stored encrypted; `url` in responses holds only
   its start, such as `https://hooks.slack.com/services/…`. Send a new `url`
   with `PUT` to change it. There is no `secret` and no custom `headers`.
-- With `team_id`, the destination belongs to that team and gets events from
-  everyone's scans in it (`organization_id` in responses). Only the team's
-  owners and admins may create, change, test or delete it; every member can
-  list it and read its deliveries.
+- With `team_id`, the channel belongs to that team and gets bad news from
+  everyone's scans in it (see [Team destinations](#team-destinations)).
+  Every member can list it and read its deliveries.
 - The Test button sends `webhook.test` to these kinds whatever `event_type`
   says, so a live channel never gets a realistic fake alert.
 
@@ -64,9 +120,10 @@ button. Setup guides: [Slack](../integrations/slack.md),
 | `analysis.completed` | A scan you submitted finished | `submissionId`, `status`, `type` (`file`, `url` or `email`), `target` (file name or URL), `sha256`, `isMalicious`, `confidence`, `engineResults` (how many engine results), `teamId`, `auditGrade` (the Android or iOS security audit's grade, `A`–`F`, or null), `wasMalicious` (null), `reportUrl` |
 | `analysis.updated` | A finished scan's verdict changed, for example when a sandbox report arrives later | The same as `analysis.completed`, with `wasMalicious` set to the verdict before the change |
 | `livehunt.match` | One of your live hunts matched a new upload | `huntId`, `huntName`, `teamId`, `submissionId`, `rules` (the rule names that matched), `target`, `sha256`, `reportUrl` |
+| `audit.event` | An entry was added to your audit log, or your team's. Only by name, and not for Slack or Teams | One audit entry; see [Streaming the audit log](#streaming-the-audit-log) |
 | `webhook.test` | Only from the Test button | What the test request sent |
 
-Events go to the person who caused them: the uploader for `analysis.*`, the hunt's owner for `livehunt.match`. Team destinations (Slack and Teams only) also get every event whose `teamId` is their team. Anonymous scans send nothing. For the full engine-by-engine result, call `GET /api/v1/submissions/{submissionId}/consensus` and `/analyses` with an API key.
+Events go to the person who caused them: the uploader for `analysis.*`, the hunt's owner for `livehunt.match`. Team destinations also get every event whose `teamId` is their team. Anonymous scans send nothing. For the full engine-by-engine result, call `GET /api/v1/submissions/{submissionId}/consensus` and `/analyses` with an API key.
 
 ## What a delivery looks like
 

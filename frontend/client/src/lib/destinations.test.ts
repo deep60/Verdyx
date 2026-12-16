@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CHAT_NOTE,
+  DUPLICATE_NOTE,
+  eventsFor,
+  teamHelp,
   apiErrorMessage,
   createBody,
   destinationSummary,
@@ -39,6 +42,12 @@ describe("missing", () => {
 });
 
 describe("createBody", () => {
+  it("sends the team for every kind of destination", () => {
+    expect(createBody(draft({ kind: "splunk", credential: "t", teamId: "t1", events: ["audit.event"] })).team_id).toBe("t1");
+    expect(createBody(draft({ teamId: "t1" })).team_id).toBe("t1");
+    expect(createBody(draft({ teamId: null })).team_id).toBeUndefined();
+  });
+
   it("sends no credential or settings for a plain webhook", () => {
     expect(createBody(draft({ credential: "ignored", config: { index: "x" } }))).toEqual({
       kind: "webhook",
@@ -133,5 +142,31 @@ describe("canManage", () => {
     // Teams not loaded yet, or a team the person left: hidden, not offered.
     expect(canManage("a", undefined)).toBe(false);
     expect(canManage("gone", teams)).toBe(false);
+  });
+});
+
+describe("audit log streaming", () => {
+  it("offers the audit log to webhook, Splunk and Sentinel, never to Slack or Teams", () => {
+    for (const k of ["webhook", "splunk", "sentinel"] as const) {
+      expect(eventsFor(k).map((e) => e.id)).toContain("audit.event");
+    }
+    for (const k of ["slack", "teams"] as const) {
+      expect(eventsFor(k).map((e) => e.id)).not.toContain("audit.event");
+    }
+    expect(eventsFor("slack").map((e) => e.id)).toEqual([
+      "analysis.completed",
+      "analysis.updated",
+      "livehunt.match",
+      "monitor.changed",
+    ]);
+  });
+
+  it("says what a team destination sends", () => {
+    expect(teamHelp("splunk", "t1")).toBe(
+      "Sends the team's audit log (if chosen) and everyone's scan results in this team.",
+    );
+    expect(teamHelp("splunk", null)).toBe("Sends only your own scans and, if chosen, your own audit log.");
+    expect(teamHelp("slack", "t1")).toBe("Posts bad results from everyone's scans in this team.");
+    expect(teamHelp("slack", null)).toBe(`Posts only your own scans. ${DUPLICATE_NOTE}`);
   });
 });

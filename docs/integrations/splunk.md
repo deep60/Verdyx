@@ -64,6 +64,17 @@ index=security sourcetype="verdyx:event" event="livehunt.match"
 | stats count by data.huntName, data.rules{}
 ```
 
+The audit log, if the destination subscribes to `audit.event`
+([what it holds](../api/webhooks.md#streaming-the-audit-log)):
+
+```
+index=security sourcetype="verdyx:event" event="audit.event"
+| table _time data.action data.actor.username data.subject.username data.ip data.details
+```
+
+To stream a team's audit log, add the destination **For** the team. Only the
+team's owners and admins can add or see it.
+
 ## If it doesn't arrive
 
 The destination's **Delivery logs** say what Splunk answered:

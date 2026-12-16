@@ -123,6 +123,46 @@ export function canManage(organizationId: string | null | undefined, teams: Team
   return teamChoices(teams).some((t) => t.id === organizationId);
 }
 
+export interface EventChoice {
+  id: string;
+  label: string;
+  desc: string;
+}
+
+/** The events the server delivers (shared::webhooks::EVENTS in the backend). */
+export const SCAN_EVENTS: EventChoice[] = [
+  { id: "analysis.completed", label: "analysis.completed", desc: "A scan you submitted finished, with its verdict" },
+  { id: "analysis.updated", label: "analysis.updated", desc: "A finished scan's verdict changed, e.g. a sandbox report arrived" },
+  { id: "livehunt.match", label: "livehunt.match", desc: "One of your live YARA hunts matched a new upload" },
+  {
+    id: "monitor.changed",
+    label: "monitor.changed",
+    desc: "A monitored domain has new live subdomains, new issues or reopened issues",
+  },
+];
+
+/** The audit log. Only by name ("All events" doesn't include it), and never for Slack or Teams. */
+export const AUDIT_EVENT: EventChoice = {
+  id: "audit.event",
+  label: "audit.event",
+  desc: "Your audit log, or your team's: sign-ins, role and key changes, deletions",
+};
+
+/** The events a destination of this kind can subscribe to. */
+export function eventsFor(kind: DestinationKind): EventChoice[] {
+  return isChatKind(kind) ? SCAN_EVENTS : [...SCAN_EVENTS, AUDIT_EVENT];
+}
+
+/** What the "For" choice means for this kind of destination. */
+export function teamHelp(kind: DestinationKind, teamId: string | null): string {
+  if (isChatKind(kind)) {
+    return teamId ? "Posts bad results from everyone's scans in this team." : `Posts only your own scans. ${DUPLICATE_NOTE}`;
+  }
+  return teamId
+    ? "Sends the team's audit log (if chosen) and everyone's scan results in this team."
+    : "Sends only your own scans and, if chosen, your own audit log.";
+}
+
 /** Teams the person may add a team channel for: where they're owner or admin. */
 export function teamChoices(teams: TeamSummary[] | undefined): TeamSummary[] {
   return (teams ?? []).filter((t) => t.role === "owner" || t.role === "admin");
@@ -185,7 +225,7 @@ export function createBody(d: DestinationDraft) {
     events: d.events,
     description: d.description.trim() || undefined,
     ...(spec.credentialLabel ? { credential: d.credential.trim(), config } : {}),
-    ...(isChatKind(d.kind) && d.teamId ? { team_id: d.teamId } : {}),
+    ...(d.teamId ? { team_id: d.teamId } : {}),
   };
 }
 

@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::middleware::auth::Claims;
+use crate::services::audit::{event_json, AuditRow};
 use crate::AppState;
 
 const PAGE_DEFAULT: i64 = 50;
@@ -76,30 +77,12 @@ pub fn csv_field(value: &str) -> String {
     format!("\"{}\"", defused.replace('"', "\"\""))
 }
 
-struct Row {
-    id: i64,
-    occurred_at: DateTime<Utc>,
-    action: String,
-    actor_id: Option<Uuid>,
-    actor_name: Option<String>,
-    via: String,
-    api_key_id: Option<Uuid>,
-    organization_id: Option<Uuid>,
-    subject_id: Option<Uuid>,
-    subject_name: Option<String>,
-    target_type: Option<String>,
-    target_id: Option<String>,
-    ip: Option<String>,
-    user_agent: Option<String>,
-    details: Value,
-}
-
 async fn fetch(
     state: &AppState,
     scope: &Scope,
     q: &AuditQuery,
     limit: i64,
-) -> Result<Vec<Row>, sqlx::Error> {
+) -> Result<Vec<AuditRow>, sqlx::Error> {
     let action = q.action.clone().unwrap_or_default();
     let (filter, id) = match scope {
         Scope::Person(u) => ("(e.actor_id = $1 OR e.subject_user_id = $1)", *u),
@@ -143,7 +126,7 @@ async fn fetch(
         .await?;
     Ok(rows
         .into_iter()
-        .map(|r| Row {
+        .map(|r| AuditRow {
             id: r.0,
             occurred_at: r.1,
             action: r.2,
@@ -163,28 +146,7 @@ async fn fetch(
         .collect())
 }
 
-fn to_json(r: &Row, personal: bool) -> Value {
-    let mut v = json!({
-        "id": r.id,
-        "occurredAt": r.occurred_at,
-        "action": r.action,
-        "actor": r.actor_id.map(|id| json!({ "id": id, "username": r.actor_name })),
-        "via": r.via,
-        "apiKeyId": r.api_key_id,
-        "teamId": r.organization_id,
-        "subject": r.subject_id.map(|id| json!({ "id": id, "username": r.subject_name })),
-        "targetType": r.target_type,
-        "targetId": r.target_id,
-        "details": r.details,
-    });
-    if personal {
-        v["ip"] = json!(r.ip);
-        v["userAgent"] = json!(r.user_agent);
-    }
-    v
-}
-
-fn to_csv(rows: &[Row], personal: bool) -> String {
+fn to_csv(rows: &[AuditRow], personal: bool) -> String {
     let mut out = String::from(if personal {
         "time,action,actor,via,subject,target_type,target_id,ip,user_agent,details\n"
     } else {
@@ -260,7 +222,7 @@ async fn respond(state: &AppState, scope: Scope, q: AuditQuery, filename: &str) 
         None
     };
     Json(json!({
-        "events": rows.iter().map(|r| to_json(r, personal)).collect::<Vec<_>>(),
+        "events": rows.iter().map(|r| event_json(r, personal)).collect::<Vec<_>>(),
         "nextBefore": next,
     }))
     .into_response()
@@ -303,8 +265,8 @@ pub async fn team_audit(
 mod tests {
     use super::*;
 
-    fn row(ip: Option<&str>) -> Row {
-        Row {
+    fn row(ip: Option<&str>) -> AuditRow {
+        AuditRow {
             id: 7,
             occurred_at: "2026-11-17T10:00:00Z".parse().unwrap(),
             action: "team.member.removed".into(),
@@ -356,7 +318,7 @@ mod tests {
         let team = to_csv(&[row(Some("203.0.113.9"))], false);
         assert!(!team.contains("203.0.113.9"));
         assert!(!team.contains("HYPERLINK"));
-        let j = to_json(&row(Some("203.0.113.9")), false);
+        let j = event_json(&row(Some("203.0.113.9")), false);
         assert!(j.get("ip").is_none());
         assert_eq!(j["actor"]["username"], "ana");
         // A deleted account shows by its id.

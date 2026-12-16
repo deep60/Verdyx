@@ -140,6 +140,20 @@ To raise Sentinel incidents, create a **scheduled analytics rule** with a query
 like the one above, for example every 5 minutes over the last 5 minutes, and
 map `Sha256` to a FileHash entity.
 
+The audit log, if the destination subscribes to `audit.event`
+([what it holds](../api/webhooks.md#streaming-the-audit-log)), arrives with
+`EventType == "audit.event"` and the entry in `Data`:
+
+```kusto
+VerdyxEvents_CL
+| where EventType == "audit.event"
+| project TimeGenerated, Action = tostring(Data.action),
+          Actor = tostring(Data.actor.username), Subject = tostring(Data.subject.username)
+```
+
+To stream a team's audit log, add the destination **For** the team. Only the
+team's owners and admins can add or see it.
+
 ## If it doesn't arrive
 
 The destination's **Delivery logs** say what went wrong:
