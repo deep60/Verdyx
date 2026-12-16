@@ -225,7 +225,7 @@ export function createBody(d: DestinationDraft) {
     events: d.events,
     description: d.description.trim() || undefined,
     ...(spec.credentialLabel ? { credential: d.credential.trim(), config } : {}),
-    ...(isChatKind(d.kind) && d.teamId ? { team_id: d.teamId } : {}),
+    ...(d.teamId ? { team_id: d.teamId } : {}),
   };
 }
 

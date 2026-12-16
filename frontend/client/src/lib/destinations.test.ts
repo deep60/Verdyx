@@ -42,6 +42,12 @@ describe("missing", () => {
 });
 
 describe("createBody", () => {
+  it("sends the team for every kind of destination", () => {
+    expect(createBody(draft({ kind: "splunk", credential: "t", teamId: "t1", events: ["audit.event"] })).team_id).toBe("t1");
+    expect(createBody(draft({ teamId: "t1" })).team_id).toBe("t1");
+    expect(createBody(draft({ teamId: null })).team_id).toBeUndefined();
+  });
+
   it("sends no credential or settings for a plain webhook", () => {
     expect(createBody(draft({ credential: "ignored", config: { index: "x" } }))).toEqual({
       kind: "webhook",
