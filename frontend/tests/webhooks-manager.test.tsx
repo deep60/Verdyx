@@ -80,4 +80,17 @@ describe("webhooks manager", () => {
     // Members can still read the delivery log.
     expect(html).toContain('data-testid="button-logs-webhook-mem"');
   });
+
+  it("lets an admin pick a team and the audit log for a plain webhook", () => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/orgs"], [{ id: "admin-team", name: "Sec", role: "admin", memberCount: 3 }]);
+    client.setQueryData(["/api/webhooks"], { total: 0, webhooks: [] });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <WebhooksManager />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('data-testid="select-destination-team"');
+    expect(html).toContain("audit.event");
+  });
 });

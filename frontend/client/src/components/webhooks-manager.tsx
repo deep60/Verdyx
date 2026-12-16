@@ -13,7 +13,6 @@ import {
   CHAT_NOTE,
   DESTINATIONS,
   DESTINATION_KINDS,
-  DUPLICATE_NOTE,
   apiErrorMessage,
   createBody,
   destinationSummary,
@@ -22,6 +21,8 @@ import {
   missing,
   canManage,
   teamChoices,
+  eventsFor,
+  teamHelp,
   testRequest,
   type DestinationKind,
 } from "@/lib/destinations";
@@ -63,18 +64,6 @@ interface DeliveryListResponse {
   total: number;
 }
 
-// The events the server delivers (shared::webhooks::EVENTS in the backend).
-const DEFAULT_EVENTS = [
-  { id: "analysis.completed", label: "analysis.completed", desc: "A scan you submitted finished, with its verdict" },
-  { id: "analysis.updated", label: "analysis.updated", desc: "A finished scan's verdict changed, e.g. a sandbox report arrived" },
-  { id: "livehunt.match", label: "livehunt.match", desc: "One of your live YARA hunts matched a new upload" },
-  {
-    id: "monitor.changed",
-    label: "monitor.changed",
-    desc: "A monitored domain has new live subdomains, new issues or reopened issues",
-  },
-];
-
 export function WebhooksManager() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -109,7 +98,7 @@ export function WebhooksManager() {
     events: selectedEvents,
     credential,
     config,
-    teamId: chat ? teamId : null,
+    teamId,
   };
   const spec = DESTINATIONS[kind];
   const notReady = missing(draft);
@@ -293,7 +282,7 @@ export function WebhooksManager() {
                   data-testid="input-webhook-description"
                 />
               </div>
-              {chat && manageable.length > 0 && (
+              {manageable.length > 0 && (
                 <div className="space-y-2">
                   <Label htmlFor="destination-team">For</Label>
                   <select
@@ -312,9 +301,7 @@ export function WebhooksManager() {
                     ))}
                   </select>
                   <p id="destination-team-help" className="text-[11px] text-muted-foreground">
-                    {teamId
-                      ? "Posts bad results from everyone's scans in this team."
-                      : `Posts only your own scans. ${DUPLICATE_NOTE}`}
+                    {teamHelp(kind, teamId)}
                   </p>
                 </div>
               )}
@@ -366,7 +353,7 @@ export function WebhooksManager() {
                 </label>
               )}
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {DEFAULT_EVENTS.filter(() => !(chat && selectedEvents.includes("*"))).map((ev) => (
+                {eventsFor(kind).filter(() => !(chat && selectedEvents.includes("*"))).map((ev) => (
                   <label
                     key={ev.id}
                     className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs cursor-pointer hover:border-primary/40"
