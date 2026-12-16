@@ -199,11 +199,14 @@ fn can_manage(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
     }
 }
 
-/// May `user` see this destination and its deliveries?
+/// May `user` see this destination and its deliveries? Every member sees a
+/// team's Slack and Teams channels; only owners and admins see its webhook,
+/// Splunk and Sentinel destinations, which can carry the team's audit log.
 fn can_view(w: &Webhook, user: Uuid, team_role: Option<&str>) -> bool {
     match w.organization_id {
         None => w.user_id == user,
-        Some(_) => team_role.is_some(),
+        Some(_) if shared::webhooks::is_chat_kind(&w.kind) => team_role.is_some(),
+        Some(_) => matches!(team_role, Some("owner" | "admin")),
     }
 }
 
@@ -251,9 +254,13 @@ async fn visible(
     Ok(can_view(&w, user, role.as_deref()).then_some((w, role)))
 }
 
-/// Personal destinations plus those of every team the user is in.
+/// Personal destinations, the Slack and Teams channels of every team the
+/// user is in, and the other team destinations where they're owner or admin
+/// (the same rule as [`can_view`]).
 const VISIBLE_SQL: &str = "(organization_id IS NULL AND user_id = $1) \
-     OR organization_id IN (SELECT organization_id FROM organization_members WHERE user_id = $1)";
+     OR organization_id IN (SELECT m.organization_id FROM organization_members m \
+         WHERE m.user_id = $1 \
+           AND (webhooks.kind IN ('slack', 'teams') OR m.role IN ('owner', 'admin')))";
 
 // ─── Handlers ───
 
@@ -278,9 +285,6 @@ pub async fn create_webhook(
     }
     let chat = shared::webhooks::is_chat_kind(kind);
     if let Some(team) = payload.team_id {
-        if !chat {
-            return Err(bad("only Slack and Teams can be team destinations"));
-        }
         let role = crate::handlers::organization::member_role(state.db.pool(), team, claims.sub)
             .await
             .map_err(internal)?;
@@ -766,6 +770,24 @@ mod tests {
         let mine = hook(alice, None);
         assert!(can_manage(&mine, alice, None) && can_view(&mine, alice, None));
         assert!(!can_manage(&mine, bob, Some("owner")) && !can_view(&mine, bob, Some("owner")));
+    }
+
+    #[test]
+    fn team_siem_destinations_are_for_owners_and_admins() {
+        let (alice, bob, team) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for kind in ["splunk", "sentinel", "webhook"] {
+            let w = Webhook {
+                kind: kind.into(),
+                ..hook(alice, Some(team))
+            };
+            for role in ["owner", "admin"] {
+                assert!(can_view(&w, bob, Some(role)), "{kind} {role}");
+            }
+            for role in ["member", "viewer"] {
+                assert!(!can_view(&w, bob, Some(role)), "{kind} {role}");
+            }
+        }
+        assert!(can_view(&hook(alice, Some(team)), bob, Some("member")));
     }
 
     #[test]
