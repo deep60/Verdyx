@@ -51,6 +51,11 @@ create, change, test or delete one.
 - Webhook, Splunk and Sentinel team destinations, and their deliveries, are
   seen only by the team's owners and admins, since they can carry the audit
   log. Every member can see a team's Slack and Teams channels.
+- When the person who added a webhook, Splunk or Sentinel team destination
+  leaves the team, is removed, loses admin rights or deletes their account,
+  it's switched off, so the team's data stops going where they chose. The
+  team's owners and admins still see it and can switch it back on. Slack and
+  Teams channels keep working.
 
 ## Streaming the audit log
 
@@ -83,7 +88,7 @@ Teams can't have it.
     "subject": { "id": "…", "username": "ben" },
     "targetType": null,
     "targetId": null,
-    "details": { "role": "admin" }
+    "details": { "from": "member", "to": "admin" }
   }
 }
 ```

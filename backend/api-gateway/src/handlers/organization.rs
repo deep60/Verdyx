@@ -236,6 +236,10 @@ pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::E
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
+    sqlx::query(crate::handlers::webhook::PAUSE_ALL_TEAM_DESTINATIONS_SQL)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     // A team deleted with its only member's account stops being charged.
     if let Some(c) = crate::services::billing::Config::from_env() {
@@ -556,6 +560,12 @@ pub async fn set_member_role(
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+        sqlx::query(crate::handlers::webhook::PAUSE_TEAM_DESTINATIONS_SQL)
+            .bind(org_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
     }
     tx.commit().await.map_err(db_err)?;
     audit::Event::by(&claims, "team.member.role_changed")
@@ -607,6 +617,12 @@ pub async fn remove_member(
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    sqlx::query(crate::handlers::webhook::PAUSE_TEAM_DESTINATIONS_SQL)
+        .bind(org_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     let action = if user_id == claims.sub {
         "team.member.left"

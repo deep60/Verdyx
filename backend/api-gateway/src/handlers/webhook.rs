@@ -254,6 +254,20 @@ async fn visible(
     Ok(can_view(&w, user, role.as_deref()).then_some((w, role)))
 }
 
+/// Switches off the webhook, Splunk and Sentinel destinations a person added
+/// for a team (`$1` team, `$2` person) when they leave it, are removed or
+/// lose admin rights, so the team's audit log and scans stop going where they
+/// chose. Owners still see them and can switch them back on. Slack and Teams
+/// channels carry only alerts and keep working, as before.
+pub const PAUSE_TEAM_DESTINATIONS_SQL: &str =
+    "UPDATE webhooks SET is_active = FALSE, updated_at = NOW() \
+     WHERE organization_id = $1 AND user_id = $2 AND kind NOT IN ('slack', 'teams')";
+
+/// The same for every team (`$1` person), when they leave them all.
+pub const PAUSE_ALL_TEAM_DESTINATIONS_SQL: &str =
+    "UPDATE webhooks SET is_active = FALSE, updated_at = NOW() \
+     WHERE user_id = $1 AND organization_id IS NOT NULL AND kind NOT IN ('slack', 'teams')";
+
 /// Personal destinations, the Slack and Teams channels of every team the
 /// user is in, and the other team destinations where they're owner or admin
 /// (the same rule as [`can_view`]).
@@ -810,5 +824,91 @@ mod tests {
             "analysis.completed"
         );
         assert_eq!(test_event("webhook", "livehunt.match"), "livehunt.match");
+    }
+
+    /// Needs `API_GATEWAY_DATABASE_URL`; skipped without it.
+    #[tokio::test]
+    async fn leaving_admins_team_siem_destinations_are_switched_off() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let (alice, bob, team, other) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        for t in [team, other] {
+            sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, $2, $3)")
+                .bind(t)
+                .bind(format!("team-{t}"))
+                .bind(alice)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let add = |user: Uuid, kind: &'static str, org: Option<Uuid>| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO webhooks (user_id, url, events, kind, organization_id)
+                     VALUES ($1, 'https://example.test/h', '{audit.event}', $2, $3) RETURNING id",
+                )
+                .bind(user)
+                .bind(kind)
+                .bind(org)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let a_splunk = add(alice, "splunk", Some(team)).await;
+        let a_slack = add(alice, "slack", Some(team)).await;
+        let a_other = add(alice, "webhook", Some(other)).await;
+        let a_mine = add(alice, "webhook", None).await;
+        let b_splunk = add(bob, "splunk", Some(team)).await;
+        let active = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<bool>>(
+                    "SELECT is_active FROM webhooks WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+                .unwrap_or(true)
+            }
+        };
+
+        // Removed from, or demoted in, one team.
+        sqlx::query(PAUSE_TEAM_DESTINATIONS_SQL)
+            .bind(team)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!active(a_splunk).await);
+        for still in [a_slack, a_other, a_mine, b_splunk] {
+            assert!(active(still).await);
+        }
+
+        // Leaving every team (account deletion).
+        sqlx::query(PAUSE_ALL_TEAM_DESTINATIONS_SQL)
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!active(a_other).await);
+        for still in [a_slack, a_mine, b_splunk] {
+            assert!(active(still).await);
+        }
     }
 }
