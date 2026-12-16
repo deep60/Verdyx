@@ -46,10 +46,54 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use serde_json::{Map, Value};
+use chrono::{DateTime, Utc};
+use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::middleware::{auth::Claims, rate_limiter::ClientIp};
+
+/// One audit event as the audit API and the stream show it.
+#[derive(Debug, Clone)]
+pub struct AuditRow {
+    pub id: i64,
+    pub occurred_at: DateTime<Utc>,
+    pub action: String,
+    pub actor_id: Option<Uuid>,
+    pub actor_name: Option<String>,
+    pub via: String,
+    pub api_key_id: Option<Uuid>,
+    pub organization_id: Option<Uuid>,
+    pub subject_id: Option<Uuid>,
+    pub subject_name: Option<String>,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+    pub details: Value,
+}
+
+/// One event as JSON. `personal` adds the IP address and browser, which
+/// team views and team destinations never get.
+pub fn event_json(r: &AuditRow, personal: bool) -> Value {
+    let mut v = json!({
+        "id": r.id,
+        "occurredAt": r.occurred_at,
+        "action": r.action,
+        "actor": r.actor_id.map(|id| json!({ "id": id, "username": r.actor_name })),
+        "via": r.via,
+        "apiKeyId": r.api_key_id,
+        "teamId": r.organization_id,
+        "subject": r.subject_id.map(|id| json!({ "id": id, "username": r.subject_name })),
+        "targetType": r.target_type,
+        "targetId": r.target_id,
+        "details": r.details,
+    });
+    if personal {
+        v["ip"] = json!(r.ip);
+        v["userAgent"] = json!(r.user_agent);
+    }
+    v
+}
 
 /// Events older than this many days are deleted.
 pub const DEFAULT_RETENTION_DAYS: i64 = 365;
@@ -267,6 +311,34 @@ mod tests {
         .unwrap();
         c.org_id = org;
         c
+    }
+
+    #[test]
+    fn team_payloads_leave_out_ip_and_browser() {
+        let row = AuditRow {
+            id: 7,
+            occurred_at: "2026-12-16T10:00:00Z".parse().unwrap(),
+            action: "auth.login".into(),
+            actor_id: None,
+            actor_name: None,
+            via: "session".into(),
+            api_key_id: None,
+            organization_id: None,
+            subject_id: None,
+            subject_name: None,
+            target_type: None,
+            target_id: None,
+            ip: Some("203.0.113.9".into()),
+            user_agent: Some("ua".into()),
+            details: json!({}),
+        };
+        let personal = event_json(&row, true);
+        assert_eq!(personal["ip"], "203.0.113.9");
+        assert_eq!(personal["userAgent"], "ua");
+        let team = event_json(&row, false);
+        assert!(team.get("ip").is_none() && team.get("userAgent").is_none());
+        assert_eq!(team["action"], "auth.login");
+        assert_eq!(team["id"], 7);
     }
 
     #[test]
