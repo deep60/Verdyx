@@ -14,6 +14,9 @@
 //! middleware around every request, so handlers don't pass them. Recording
 //! never fails the request: an error is logged instead.
 //!
+//! Each event is also queued for the destinations that stream the audit log
+//! (`audit.event`; see `docs/api/webhooks.md`).
+//!
 //! **Actions** (keep `docs/API.md` in step):
 //!
 //! | action | when |
