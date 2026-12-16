@@ -687,7 +687,10 @@ mod tests {
         assert!(check_events("teams", &audit).is_err());
         assert!(check_events("splunk", &audit).is_ok());
         assert!(check_events("webhook", &["*".into()]).is_ok());
-        assert_eq!(check_events("webhook", &[]), Err("choose at least one event"));
+        assert_eq!(
+            check_events("webhook", &[]),
+            Err("choose at least one event")
+        );
     }
 
     #[test]

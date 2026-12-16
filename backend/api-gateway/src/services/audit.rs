@@ -218,14 +218,17 @@ impl Event {
         self
     }
 
-    /// Writes the event. Never fails the caller.
+    /// Writes the event, then queues it for the destinations that stream the
+    /// audit log. Never fails the caller.
     pub async fn record(self, pool: &sqlx::PgPool) {
         let meta = current_meta();
-        let result = sqlx::query(
+        let details = Value::Object(self.details);
+        let inserted: Result<(i64, DateTime<Utc>), sqlx::Error> = sqlx::query_as(
             r#"INSERT INTO audit_events
                  (action, actor_id, via, api_key_id, organization_id, subject_user_id,
                   target_type, target_id, ip, user_agent, details)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"#,
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+               RETURNING id, occurred_at"#,
         )
         .bind(self.action)
         .bind(self.actor_id)
@@ -237,13 +240,101 @@ impl Event {
         .bind(&self.target_id)
         .bind(&meta.ip)
         .bind(&meta.user_agent)
-        .bind(Value::Object(self.details))
-        .execute(pool)
+        .bind(&details)
+        .fetch_one(pool)
         .await;
-        if let Err(e) = result {
-            tracing::error!(action = self.action, "failed to record audit event: {e}");
+        let (id, occurred_at) = match inserted {
+            Ok(row) => row,
+            Err(e) => {
+                tracing::error!(action = self.action, "failed to record audit event: {e}");
+                return;
+            }
+        };
+        let row = AuditRow {
+            id,
+            occurred_at,
+            action: self.action.to_string(),
+            actor_id: self.actor_id,
+            actor_name: None,
+            via: self.via.to_string(),
+            api_key_id: self.api_key_id,
+            organization_id: self.organization_id,
+            subject_id: self.subject_user_id,
+            subject_name: None,
+            target_type: self.target_type.map(str::to_string),
+            target_id: self.target_id,
+            ip: meta.ip,
+            user_agent: meta.user_agent,
+            details,
+        };
+        if let Err(e) = queue_deliveries(pool, row).await {
+            tracing::error!(action = self.action, "failed to queue audit event: {e}");
         }
     }
+}
+
+/// The destinations that stream an event: active, subscribed to
+/// `audit.event` by name (not `*`), not Slack or Teams, and either personal
+/// and owned by its actor or subject, or owned by its team.
+///
+/// `$1` actor, `$2` subject, `$3` team. Returns `(id, organization_id)`.
+pub const AUDIT_DESTINATIONS_SQL: &str = r#"
+SELECT w.id, w.organization_id
+FROM webhooks w
+WHERE COALESCE(w.is_active, TRUE)
+  AND 'audit.event' = ANY(w.events)
+  AND w.kind NOT IN ('slack', 'teams')
+  AND (
+        (w.organization_id IS NULL AND (w.user_id = $1 OR w.user_id = $2))
+     OR (w.organization_id IS NOT NULL AND w.organization_id = $3)
+  )
+"#;
+
+/// Queues one delivery per destination that streams this event, personal
+/// ones with the IP address and browser, team ones without. Returns how many.
+async fn queue_deliveries(pool: &sqlx::PgPool, mut row: AuditRow) -> Result<u64, sqlx::Error> {
+    if row.actor_id.is_none() && row.subject_id.is_none() && row.organization_id.is_none() {
+        return Ok(0);
+    }
+    let destinations: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(AUDIT_DESTINATIONS_SQL)
+        .bind(row.actor_id)
+        .bind(row.subject_id)
+        .bind(row.organization_id)
+        .fetch_all(pool)
+        .await?;
+    if destinations.is_empty() {
+        return Ok(0);
+    }
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, username FROM users WHERE id = ANY($1)")
+            .bind(
+                [row.actor_id, row.subject_id]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
+            .fetch_all(pool)
+            .await?;
+    let name = |id: Option<Uuid>| {
+        id.and_then(|id| names.iter().find(|(u, _)| *u == id).map(|(_, n)| n.clone()))
+    };
+    row.actor_name = name(row.actor_id);
+    row.subject_name = name(row.subject_id);
+    let mut queued = 0;
+    for (webhook, team) in destinations {
+        queued += sqlx::query(
+            "INSERT INTO webhook_deliveries
+               (id, webhook_id, event_type, payload, status, attempt_number, next_attempt_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'pending', 1, NOW())",
+        )
+        .bind(webhook)
+        .bind(shared::webhooks::AUDIT_EVENT)
+        .bind(event_json(&row, team.is_none()))
+        .execute(pool)
+        .await?
+        .rows_affected();
+    }
+    Ok(queued)
 }
 
 /// The account a sign-in identifier (email or username) belongs to, if any,
@@ -384,5 +475,118 @@ mod tests {
         let seen = REQUEST_META.scope(meta, async { current_meta() }).await;
         assert_eq!(seen.ip.as_deref(), Some("203.0.113.9"));
         assert!(current_meta().ip.is_none());
+    }
+
+    /// Against a real database: `API_GATEWAY_DATABASE_URL=… cargo test audit_events_stream`.
+    #[tokio::test]
+    async fn audit_events_stream_to_subscribed_destinations() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+
+        let (alice, bob, team) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for (id, name) in [(alice, "alice"), (bob, "bob")] {
+            sqlx::query(
+                "INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, 'x')",
+            )
+            .bind(id)
+            .bind(format!("{name}-{id}"))
+            .bind(format!("{name}-{id}@example.test"))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, $2, $3)")
+            .bind(team)
+            .bind(format!("team-{team}"))
+            .bind(alice)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO organization_members (organization_id, user_id, role) VALUES ($1, $2, 'owner')",
+        )
+        .bind(team)
+        .bind(alice)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let add = |user: Uuid,
+                   kind: &'static str,
+                   events: &'static str,
+                   org: Option<Uuid>,
+                   active: bool| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO webhooks (user_id, url, events, kind, organization_id, is_active)
+                     VALUES ($1, 'https://example.test/hook', $2::text[], $3, $4, $5) RETURNING id",
+                )
+                .bind(user)
+                .bind(events)
+                .bind(kind)
+                .bind(org)
+                .bind(active)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let p_alice = add(alice, "webhook", "{audit.event}", None, true).await;
+        let p_bob = add(bob, "webhook", "{audit.event}", None, true).await;
+        let all_alice = add(alice, "webhook", "{*}", None, true).await;
+        let t_splunk = add(alice, "splunk", "{audit.event}", Some(team), true).await;
+        let t_slack = add(alice, "slack", "{audit.event}", Some(team), true).await;
+        let off_alice = add(alice, "webhook", "{audit.event}", None, false).await;
+
+        let meta = RequestMeta {
+            ip: Some("203.0.113.9".into()),
+            user_agent: Some("ua".into()),
+        };
+        REQUEST_META
+            .scope(meta, async {
+                Event::by_user(alice, "auth.login").record(&db).await;
+                Event::by_user(alice, "team.renamed")
+                    .team(team)
+                    .record(&db)
+                    .await;
+                Event::system("scan.expired").record(&db).await;
+            })
+            .await;
+
+        let sent = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                sqlx::query_as::<_, (Value, String)>(
+                    "SELECT payload, status FROM webhook_deliveries
+                     WHERE webhook_id = $1 AND event_type = 'audit.event' ORDER BY payload->>'id'",
+                )
+                .bind(id)
+                .fetch_all(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let mine = sent(p_alice).await;
+        assert_eq!(mine.len(), 2);
+        assert!(mine
+            .iter()
+            .all(|(p, s)| p["ip"] == "203.0.113.9" && s == "pending"));
+        assert_eq!(mine[0].0["actor"]["username"], format!("alice-{alice}"));
+        let teams = sent(t_splunk).await;
+        assert_eq!(teams.len(), 1);
+        assert_eq!(teams[0].0["action"], "team.renamed");
+        assert!(teams[0].0.get("ip").is_none() && teams[0].0.get("userAgent").is_none());
+        for none in [p_bob, all_alice, t_slack, off_alice] {
+            assert!(sent(none).await.is_empty());
+        }
     }
 }

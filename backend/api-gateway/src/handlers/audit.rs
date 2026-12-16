@@ -77,7 +77,6 @@ pub fn csv_field(value: &str) -> String {
     format!("\"{}\"", defused.replace('"', "\"\""))
 }
 
-
 async fn fetch(
     state: &AppState,
     scope: &Scope,
@@ -146,7 +145,6 @@ async fn fetch(
         })
         .collect())
 }
-
 
 fn to_csv(rows: &[AuditRow], personal: bool) -> String {
     let mut out = String::from(if personal {
