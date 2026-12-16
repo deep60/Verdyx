@@ -171,6 +171,18 @@ fn events_ok(events: &[String]) -> bool {
         && events.iter().all(|e| shared::webhooks::is_known_event(e))
 }
 
+/// The events a destination of `kind` may subscribe to: known ones, and no
+/// audit log for Slack or Teams.
+fn check_events(kind: &str, events: &[String]) -> Result<(), &'static str> {
+    if !events_ok(events) {
+        return Err("choose at least one event");
+    }
+    if shared::webhooks::is_chat_kind(kind) && !shared::webhooks::chat_events_ok(events) {
+        return Err("Slack and Teams can't receive the audit log");
+    }
+    Ok(())
+}
+
 fn forbidden(msg: &str) -> ApiError {
     (
         StatusCode::FORBIDDEN,
@@ -255,9 +267,7 @@ pub async fn create_webhook(
     if !siem::is_kind(kind) {
         return Err(bad("unknown destination type"));
     }
-    if !events_ok(&payload.events) {
-        return Err(bad("choose at least one event"));
-    }
+    check_events(kind, &payload.events).map_err(bad)?;
     let credential = payload
         .credential
         .as_deref()
@@ -409,9 +419,7 @@ pub async fn update_webhook(
         ));
     }
     if let Some(ref events) = payload.events {
-        if !events_ok(events) {
-            return Err(bad("choose at least one event"));
-        }
+        check_events(&current.kind, events).map_err(bad)?;
     }
     let credential = payload
         .credential
@@ -668,6 +676,19 @@ pub async fn list_available_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_destinations_cant_take_the_audit_log() {
+        let audit = vec!["audit.event".to_string()];
+        assert_eq!(
+            check_events("slack", &audit),
+            Err("Slack and Teams can't receive the audit log")
+        );
+        assert!(check_events("teams", &audit).is_err());
+        assert!(check_events("splunk", &audit).is_ok());
+        assert!(check_events("webhook", &["*".into()]).is_ok());
+        assert_eq!(check_events("webhook", &[]), Err("choose at least one event"));
+    }
 
     #[test]
     fn the_stored_credential_is_never_serialised() {
