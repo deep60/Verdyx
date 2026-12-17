@@ -53,7 +53,10 @@ impl SecretKey {
             .expect("AES-GCM seal");
         let mut out = nonce.to_vec();
         out.extend_from_slice(&buf);
-        format!("v1:{}", base64::engine::general_purpose::STANDARD.encode(out))
+        format!(
+            "v1:{}",
+            base64::engine::general_purpose::STANDARD.encode(out)
+        )
     }
 
     /// The plain secret. A value without `v1:` is a secret stored before
@@ -154,7 +157,266 @@ pub fn normalise_recovery(s: &str) -> String {
 
 /// Hex SHA-256 of the normalised code.
 pub fn hash_recovery(s: &str) -> String {
-    hex::encode(ring::digest::digest(&ring::digest::SHA256, normalise_recovery(s).as_bytes()))
+    hex::encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        normalise_recovery(s).as_bytes(),
+    ))
+}
+
+// ─── Storage ─────────────────────────────────────────────────────────────
+
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::models::{UserError, UserResult};
+
+/// What a person offers in place of a code.
+#[derive(Debug, Clone)]
+pub enum Proof {
+    Code(String),
+    Recovery(String),
+}
+
+/// Which kind of proof was accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Used {
+    Code,
+    Recovery,
+}
+
+impl Used {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Used::Code => "code",
+            Used::Recovery => "recovery",
+        }
+    }
+}
+
+pub const INVALID: &str = "Invalid two-factor code";
+/// The sign-in error when the password was right and a code is needed.
+pub const TWO_FACTOR_REQUIRED: &str = "two_factor_required";
+
+/// What a sign-in offers: a code first, else a recovery code; blanks count
+/// as nothing.
+pub fn login_proof(code: Option<String>, recovery: Option<String>) -> Option<Proof> {
+    match (code, recovery) {
+        (Some(c), _) if !c.trim().is_empty() => Some(Proof::Code(c)),
+        (_, Some(r)) if !r.trim().is_empty() => Some(Proof::Recovery(r)),
+        _ => None,
+    }
+}
+
+fn db(e: sqlx::Error) -> UserError {
+    UserError::DatabaseError(e.to_string())
+}
+
+fn now() -> u64 {
+    chrono::Utc::now().timestamp() as u64
+}
+
+async fn row(pool: &PgPool, user: Uuid) -> UserResult<(bool, Option<String>, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT two_factor_enabled, two_factor_secret, two_factor_last_step FROM users WHERE id = $1",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)?
+    .ok_or(UserError::NotFound)
+}
+
+/// Starts setup: a new secret, stored sealed until a code confirms it.
+/// Refused while two-factor is on, so a live secret is never replaced.
+pub async fn begin_setup(pool: &PgPool, key: &SecretKey, user: Uuid) -> UserResult<String> {
+    let secret = new_secret();
+    let done = sqlx::query(
+        "UPDATE users SET two_factor_secret = $2, two_factor_last_step = NULL
+         WHERE id = $1 AND NOT two_factor_enabled",
+    )
+    .bind(user)
+    .bind(key.seal(&secret))
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    if done.rows_affected() == 0 {
+        row(pool, user).await?;
+        return Err(UserError::Conflict("Two-factor is already on".into()));
+    }
+    Ok(secret)
+}
+
+async fn store_recovery_codes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: Uuid,
+) -> UserResult<Vec<String>> {
+    sqlx::query("DELETE FROM two_factor_recovery_codes WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
+    let codes = new_recovery_codes();
+    for code in &codes {
+        sqlx::query("INSERT INTO two_factor_recovery_codes (user_id, code_hash) VALUES ($1, $2)")
+            .bind(user)
+            .bind(hash_recovery(code))
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+    }
+    Ok(codes)
+}
+
+/// Turns two-factor on once a code from the new secret checks out, and
+/// returns the recovery codes (shown once).
+pub async fn finish_setup(
+    pool: &PgPool,
+    key: &SecretKey,
+    user: Uuid,
+    code: &str,
+) -> UserResult<Vec<String>> {
+    let (enabled, stored, last) = row(pool, user).await?;
+    if enabled {
+        return Err(UserError::Conflict("Two-factor is already on".into()));
+    }
+    let secret = stored
+        .and_then(|s| key.open(&s))
+        .ok_or_else(|| UserError::ValidationError("Start two-factor setup first".into()))?;
+    let step = check_code(&secret, code, now(), last)
+        .ok_or_else(|| UserError::AuthenticationError(INVALID.into()))?;
+    let mut tx = pool.begin().await.map_err(db)?;
+    let on = sqlx::query(
+        "UPDATE users SET two_factor_enabled = TRUE, two_factor_last_step = $2
+         WHERE id = $1 AND NOT two_factor_enabled",
+    )
+    .bind(user)
+    .bind(step)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    if on.rows_affected() == 0 {
+        return Err(UserError::Conflict("Two-factor is already on".into()));
+    }
+    let codes = store_recovery_codes(&mut tx, user).await?;
+    tx.commit().await.map_err(db)?;
+    Ok(codes)
+}
+
+/// Checks a code or spends a recovery code. A code's step is recorded so it
+/// can't be used again; a secret stored before sealing is sealed now.
+pub async fn verify(pool: &PgPool, key: &SecretKey, user: Uuid, proof: Proof) -> UserResult<Used> {
+    let (enabled, stored, last) = row(pool, user).await?;
+    if !enabled {
+        return Err(UserError::ValidationError("Two-factor is off".into()));
+    }
+    match proof {
+        Proof::Code(code) => {
+            let stored = stored
+                .ok_or_else(|| UserError::DatabaseError("two-factor secret missing".into()))?;
+            let secret = key
+                .open(&stored)
+                .ok_or_else(|| UserError::DatabaseError("two-factor secret unreadable".into()))?;
+            let step = check_code(&secret, &code, now(), last)
+                .ok_or_else(|| UserError::AuthenticationError(INVALID.into()))?;
+            let resealed = (!stored.starts_with("v1:")).then(|| key.seal(&secret));
+            // Only one request can claim a step.
+            let claimed = sqlx::query(
+                "UPDATE users SET two_factor_last_step = $2,
+                        two_factor_secret = COALESCE($3, two_factor_secret)
+                 WHERE id = $1 AND (two_factor_last_step IS NULL OR two_factor_last_step < $2)",
+            )
+            .bind(user)
+            .bind(step)
+            .bind(resealed)
+            .execute(pool)
+            .await
+            .map_err(db)?;
+            if claimed.rows_affected() == 0 {
+                return Err(UserError::AuthenticationError(INVALID.into()));
+            }
+            Ok(Used::Code)
+        }
+        Proof::Recovery(code) => {
+            let spent = sqlx::query(
+                "UPDATE two_factor_recovery_codes SET used_at = NOW()
+                 WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL",
+            )
+            .bind(user)
+            .bind(hash_recovery(&code))
+            .execute(pool)
+            .await
+            .map_err(db)?;
+            if spent.rows_affected() == 0 {
+                return Err(UserError::AuthenticationError(INVALID.into()));
+            }
+            Ok(Used::Recovery)
+        }
+    }
+}
+
+/// Turns two-factor off after a code or recovery code.
+pub async fn turn_off(
+    pool: &PgPool,
+    key: &SecretKey,
+    user: Uuid,
+    proof: Proof,
+) -> UserResult<Used> {
+    let used = verify(pool, key, user, proof).await?;
+    clear(pool, user).await?;
+    Ok(used)
+}
+
+/// New recovery codes after a code or recovery code; the old ones stop working.
+pub async fn regenerate(
+    pool: &PgPool,
+    key: &SecretKey,
+    user: Uuid,
+    proof: Proof,
+) -> UserResult<Vec<String>> {
+    verify(pool, key, user, proof).await?;
+    let mut tx = pool.begin().await.map_err(db)?;
+    let codes = store_recovery_codes(&mut tx, user).await?;
+    tx.commit().await.map_err(db)?;
+    Ok(codes)
+}
+
+/// Whether it's on, and how many recovery codes are left.
+pub async fn status(pool: &PgPool, user: Uuid) -> UserResult<(bool, i64)> {
+    let (enabled, _, _) = row(pool, user).await?;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM two_factor_recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await
+    .map_err(db)?;
+    Ok((enabled, if enabled { left } else { 0 }))
+}
+
+/// Turns two-factor off without proof, for the site admin.
+pub async fn admin_reset(pool: &PgPool, user: Uuid) -> UserResult<()> {
+    row(pool, user).await?;
+    clear(pool, user).await
+}
+
+async fn clear(pool: &PgPool, user: Uuid) -> UserResult<()> {
+    let mut tx = pool.begin().await.map_err(db)?;
+    sqlx::query(
+        "UPDATE users SET two_factor_enabled = FALSE, two_factor_secret = NULL,
+                two_factor_last_step = NULL
+         WHERE id = $1",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    sqlx::query("DELETE FROM two_factor_recovery_codes WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -180,7 +442,10 @@ mod tests {
     #[test]
     fn open_passes_legacy_plain_secrets_through() {
         let key = SecretKey::derive(b"test key");
-        assert_eq!(key.open("JBSWY3DPEHPK3PXP").as_deref(), Some("JBSWY3DPEHPK3PXP"));
+        assert_eq!(
+            key.open("JBSWY3DPEHPK3PXP").as_deref(),
+            Some("JBSWY3DPEHPK3PXP")
+        );
     }
 
     #[test]
@@ -188,16 +453,25 @@ mod tests {
         let secret = new_secret();
         let now = 1_797_500_000u64;
         let step = (now / STEP_SECS) as i64;
-        assert_eq!(check_code(&secret, &code_at(&secret, now), now, None), Some(step));
+        assert_eq!(
+            check_code(&secret, &code_at(&secret, now), now, None),
+            Some(step)
+        );
         // The same code again is refused.
-        assert_eq!(check_code(&secret, &code_at(&secret, now), now, Some(step)), None);
+        assert_eq!(
+            check_code(&secret, &code_at(&secret, now), now, Some(step)),
+            None
+        );
         // The previous step still works if it wasn't used.
         assert_eq!(
             check_code(&secret, &code_at(&secret, now - 30), now, Some(step - 2)),
             Some(step - 1)
         );
         // Two steps away is too far.
-        assert_eq!(check_code(&secret, &code_at(&secret, now - 60), now, None), None);
+        assert_eq!(
+            check_code(&secret, &code_at(&secret, now - 60), now, None),
+            None
+        );
         assert_eq!(check_code(&secret, "12345", now, None), None);
         assert_eq!(check_code(&secret, "12a456", now, None), None);
         // Spaces people type are fine.
@@ -231,10 +505,136 @@ mod tests {
     }
 
     #[test]
+    fn sign_in_takes_a_code_first_and_ignores_blanks() {
+        assert!(matches!(
+            login_proof(Some("123456".into()), Some("x".into())),
+            Some(Proof::Code(_))
+        ));
+        assert!(matches!(
+            login_proof(Some(" ".into()), Some("ab3cd-ef4gh".into())),
+            Some(Proof::Recovery(_))
+        ));
+        assert!(login_proof(None, Some("".into())).is_none());
+        assert!(login_proof(None, None).is_none());
+    }
+
+    #[test]
     fn otpauth_url_names_the_account_and_issuer() {
         assert_eq!(
             otpauth_url("ana@example.com", "JBSWY3DPEHPK3PXP"),
             "otpauth://totp/Verdyx:ana%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Verdyx"
         );
+    }
+
+    /// Against a real database: `USER_SERVICE_DATABASE_URL=… cargo test two_factor_lifecycle`.
+    #[tokio::test]
+    async fn two_factor_lifecycle() {
+        let Ok(url) = std::env::var("USER_SERVICE_DATABASE_URL") else {
+            eprintln!("skipping: USER_SERVICE_DATABASE_URL not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let key = SecretKey::derive(b"test key");
+        let user = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, 'x')",
+        )
+        .bind(user)
+        .bind(format!("u{}", user.simple()))
+        .bind(format!("{}@example.test", user.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let stored = || async {
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT two_factor_secret FROM users WHERE id = $1",
+            )
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let now = || chrono::Utc::now().timestamp() as u64;
+
+        let secret = begin_setup(&pool, &key, user).await.unwrap();
+        assert!(stored().await.unwrap().starts_with("v1:"));
+        assert!(finish_setup(&pool, &key, user, "000000").await.is_err());
+        let codes = finish_setup(&pool, &key, user, &code_at(&secret, now()))
+            .await
+            .unwrap();
+        assert_eq!(codes.len(), 10);
+        assert_eq!(status(&pool, user).await.unwrap(), (true, 10));
+
+        // Setting up again is refused and leaves the live secret alone.
+        let live = stored().await;
+        assert!(matches!(
+            begin_setup(&pool, &key, user).await,
+            Err(crate::models::UserError::Conflict(_))
+        ));
+        assert_eq!(stored().await, live);
+
+        // The code used to turn it on can't be used again.
+        assert!(
+            verify(&pool, &key, user, Proof::Code(code_at(&secret, now())))
+                .await
+                .is_err()
+        );
+
+        // A recovery code works once.
+        assert!(matches!(
+            verify(&pool, &key, user, Proof::Recovery(codes[0].to_uppercase())).await,
+            Ok(Used::Recovery)
+        ));
+        assert!(verify(&pool, &key, user, Proof::Recovery(codes[0].clone()))
+            .await
+            .is_err());
+        assert_eq!(status(&pool, user).await.unwrap(), (true, 9));
+
+        // New codes, with a recovery code; the old ones stop working.
+        let fresh = regenerate(&pool, &key, user, Proof::Recovery(codes[1].clone()))
+            .await
+            .unwrap();
+        assert_eq!(fresh.len(), 10);
+        assert!(verify(&pool, &key, user, Proof::Recovery(codes[2].clone()))
+            .await
+            .is_err());
+
+        // A secret stored before sealing still works, and is sealed after.
+        sqlx::query(
+            "UPDATE users SET two_factor_secret = $2, two_factor_last_step = NULL WHERE id = $1",
+        )
+        .bind(user)
+        .bind(&secret)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            verify(&pool, &key, user, Proof::Code(code_at(&secret, now()))).await,
+            Ok(Used::Code)
+        ));
+        assert!(stored().await.unwrap().starts_with("v1:"));
+
+        // Turning it off needs proof, then clears everything.
+        assert!(turn_off(&pool, &key, user, Proof::Code("123456".into()))
+            .await
+            .is_err());
+        turn_off(&pool, &key, user, Proof::Recovery(fresh[0].clone()))
+            .await
+            .unwrap();
+        assert_eq!(status(&pool, user).await.unwrap(), (false, 0));
+        assert_eq!(stored().await, None);
+
+        // An admin reset clears it too.
+        let secret = begin_setup(&pool, &key, user).await.unwrap();
+        finish_setup(&pool, &key, user, &code_at(&secret, now() + 30))
+            .await
+            .unwrap();
+        admin_reset(&pool, user).await.unwrap();
+        assert_eq!(status(&pool, user).await.unwrap(), (false, 0));
     }
 }

@@ -1,5 +1,5 @@
 use axum::{extract::State, Extension, Json};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -18,22 +18,6 @@ pub struct UpdateSettingsRequest {
     pub privacy_show_stats: Option<bool>,
     pub language: Option<String>,
     pub timezone: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Enable2FAResponse {
-    pub secret: String,
-    pub qr_code_url: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Verify2FARequest {
-    pub code: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Disable2FARequest {
-    pub code: String,
 }
 
 /// Get user settings
@@ -104,59 +88,5 @@ pub async fn change_password(
 
     Ok(Json(MessageResponse {
         message: "Password changed successfully".to_string(),
-    }))
-}
-
-/// Enable 2FA
-pub async fn enable_2fa(
-    State(state): State<Arc<AppState>>,
-    Extension(claims): Extension<Claims>,
-) -> Result<Json<Enable2FAResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
-
-    let secret = state.user_service.enable_2fa(user_id).await?;
-
-    // Generate QR code URL for authenticator apps
-    let qr_code_url = format!(
-        "otpauth://totp/Verdyx:{}?secret={}&issuer=Verdyx",
-        claims.email, secret
-    );
-
-    Ok(Json(Enable2FAResponse {
-        secret,
-        qr_code_url,
-    }))
-}
-
-/// Verify and activate 2FA
-pub async fn verify_2fa(
-    State(state): State<Arc<AppState>>,
-    Extension(claims): Extension<Claims>,
-    Json(req): Json<Verify2FARequest>,
-) -> Result<Json<MessageResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
-
-    state.user_service.verify_2fa(user_id, &req.code).await?;
-
-    Ok(Json(MessageResponse {
-        message: "2FA enabled successfully".to_string(),
-    }))
-}
-
-/// Disable 2FA
-pub async fn disable_2fa(
-    State(state): State<Arc<AppState>>,
-    Extension(claims): Extension<Claims>,
-    Json(req): Json<Disable2FARequest>,
-) -> Result<Json<MessageResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
-
-    state.user_service.disable_2fa(user_id, &req.code).await?;
-
-    Ok(Json(MessageResponse {
-        message: "2FA disabled successfully".to_string(),
     }))
 }

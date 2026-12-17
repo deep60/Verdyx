@@ -205,36 +205,6 @@ impl AuthService {
             .collect()
     }
 
-    /// Generate a 2FA secret
-    pub fn generate_2fa_secret(&self) -> String {
-        use base32::Alphabet;
-        use rand::RngExt;
-
-        let secret: Vec<u8> = (0..20).map(|_| rand::rng().random()).collect();
-        base32::encode(Alphabet::Rfc4648 { padding: false }, &secret)
-    }
-
-    /// Verify a 2FA code
-    pub fn verify_2fa_code(&self, secret: &str, code: &str) -> UserResult<bool> {
-        use totp_lite::{totp_custom, Sha1};
-
-        let time_step = 30; // 30 seconds
-        let current_time = Utc::now().timestamp() as u64;
-
-        // Decode the base32 secret
-        let secret_bytes = base32::decode(base32::Alphabet::Rfc4648 { padding: false }, secret)
-            .ok_or_else(|| UserError::ValidationError("Invalid 2FA secret".to_string()))?;
-
-        // Generate current TOTP code
-        let expected_code = totp_custom::<Sha1>(time_step, 6, &secret_bytes, current_time);
-
-        // Also check the previous and next time windows for clock drift
-        let prev_code = totp_custom::<Sha1>(time_step, 6, &secret_bytes, current_time - time_step);
-        let next_code = totp_custom::<Sha1>(time_step, 6, &secret_bytes, current_time + time_step);
-
-        Ok(code == expected_code || code == prev_code || code == next_code)
-    }
-
     /// Get token expiry time in seconds
     pub fn get_access_token_expiry(&self) -> u64 {
         self.jwt_config.access_token_expiry_hours * 3600

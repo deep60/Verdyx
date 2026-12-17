@@ -31,6 +31,9 @@ pub enum UserError {
 
     #[error("Too many failed attempts")]
     TooManyAttempts,
+
+    #[error("Conflict: {0}")]
+    Conflict(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -135,6 +138,9 @@ pub struct LoginRequest {
     pub password: String,
 
     pub two_factor_code: Option<String>,
+
+    /// A one-time recovery code, in place of `two_factor_code`.
+    pub recovery_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -143,6 +149,9 @@ pub struct AuthResponse {
     pub refresh_token: String,
     pub user: UserPublic,
     pub expires_in: u64,
+    /// How two-factor was passed at sign-in: `code` or `recovery`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub two_factor: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

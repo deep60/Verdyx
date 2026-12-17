@@ -252,18 +252,6 @@ async fn main() -> Result<()> {
             "/api/v1/settings/password",
             put(handlers::settings::change_password),
         )
-        .route(
-            "/api/v1/settings/2fa/enable",
-            post(handlers::settings::enable_2fa),
-        )
-        .route(
-            "/api/v1/settings/2fa/disable",
-            post(handlers::settings::disable_2fa),
-        )
-        .route(
-            "/api/v1/settings/2fa/verify",
-            post(handlers::settings::verify_2fa),
-        )
         // KYC endpoints
         .route("/api/v1/kyc/submit", post(handlers::kyc::submit_kyc))
         .route("/api/v1/kyc/status", get(handlers::kyc::get_kyc_status))

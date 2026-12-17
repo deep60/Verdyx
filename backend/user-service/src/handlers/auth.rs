@@ -369,6 +369,7 @@ impl IntoResponse for AppError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "Too many failed attempts. Please try again in 15 minutes.".to_string(),
             ),
+            AppError::UserError(UserError::Conflict(msg)) => (StatusCode::CONFLICT, msg),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg),
             AppError::InternalError(msg) => {
                 tracing::error!("Internal error: {}", msg);

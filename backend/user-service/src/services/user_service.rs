@@ -8,6 +8,7 @@ use crate::auth::AuthService;
 use crate::config::Config;
 use crate::models::*;
 use crate::services::oauth::{self, OAuthConfig, Provider, ProviderIdentity};
+use crate::services::two_factor::{self, SecretKey};
 
 /// Failed logins allowed per account/identifier before it is temporarily locked.
 const MAX_LOGIN_FAILURES: i64 = 10;
@@ -25,6 +26,7 @@ pub struct UserService {
     db_pool: PgPool,
     redis_conn: redis::aio::ConnectionManager,
     auth_service: Arc<AuthService>,
+    two_factor_key: Arc<SecretKey>,
     oauth: OAuthConfig,
 }
 
@@ -35,14 +37,24 @@ impl UserService {
         redis_conn: redis::aio::ConnectionManager,
     ) -> UserResult<Self> {
         let auth_service = Arc::new(AuthService::new(config.jwt.clone()));
+        let two_factor_key = Arc::new(SecretKey::from_jwt_secret(&config.jwt.secret));
 
         Ok(Self {
             config,
             db_pool,
             redis_conn,
             auth_service,
+            two_factor_key,
             oauth: OAuthConfig::from_env(),
         })
+    }
+
+    pub fn two_factor_key(&self) -> &SecretKey {
+        &self.two_factor_key
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.db_pool
     }
 
     pub fn auth(&self) -> &AuthService {
@@ -159,6 +171,7 @@ impl UserService {
             refresh_token,
             user: user.into(),
             expires_in: self.auth_service.get_access_token_expiry(),
+            two_factor: None,
         })
     }
 
@@ -245,27 +258,27 @@ impl UserService {
             ));
         }
 
-        // Check 2FA if enabled
+        let mut used = None;
         if user.two_factor_enabled {
-            let code = req.two_factor_code.ok_or(UserError::AuthenticationError(
-                "2FA code required".to_string(),
-            ))?;
-
-            let secret = user
-                .two_factor_secret
-                .as_ref()
-                .ok_or(UserError::DatabaseError("2FA secret not found".to_string()))?;
-
-            if !self.auth_service.verify_2fa_code(secret, &code)? {
-                self.record_login_failure(&identifier).await;
-                return Err(UserError::AuthenticationError(
-                    "Invalid 2FA code".to_string(),
-                ));
+            // The password was right: with no code, ask for one without
+            // counting a failure.
+            let proof = two_factor::login_proof(req.two_factor_code, req.recovery_code)
+                .ok_or_else(|| {
+                    UserError::AuthenticationError(two_factor::TWO_FACTOR_REQUIRED.to_string())
+                })?;
+            match two_factor::verify(&self.db_pool, &self.two_factor_key, user.id, proof).await {
+                Ok(u) => used = Some(u),
+                Err(e) => {
+                    self.record_login_failure(&identifier).await;
+                    return Err(e);
+                }
             }
         }
 
         self.clear_login_failures(&identifier).await;
-        self.issue_session(&user).await
+        let mut session = self.issue_session(&user).await?;
+        session.two_factor = used.map(|u| u.as_str().to_string());
+        Ok(session)
     }
 
     /// Record the login and hand out tokens, keeping the refresh token as the
@@ -309,6 +322,7 @@ impl UserService {
             refresh_token,
             user: user.clone().into(),
             expires_in: self.auth_service.get_access_token_expiry(),
+            two_factor: None,
         })
     }
 
@@ -773,6 +787,7 @@ impl UserService {
             refresh_token: new_refresh_token,
             user: user.into(),
             expires_in: self.auth_service.get_access_token_expiry(),
+            two_factor: None,
         })
     }
 
@@ -990,90 +1005,6 @@ impl UserService {
             .execute(&self.db_pool)
             .await
             .map_err(|e| UserError::DatabaseError(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// Enable 2FA
-    pub async fn enable_2fa(&self, user_id: Uuid) -> UserResult<String> {
-        // Generate 2FA secret
-        let secret = self.auth_service.generate_2fa_secret();
-
-        // Store in database
-        sqlx::query("UPDATE users SET two_factor_secret = $1 WHERE id = $2")
-            .bind(&secret)
-            .bind(user_id)
-            .execute(&self.db_pool)
-            .await
-            .map_err(|e| UserError::DatabaseError(e.to_string()))?;
-
-        Ok(secret)
-    }
-
-    /// Verify and activate 2FA
-    pub async fn verify_2fa(&self, user_id: Uuid, code: &str) -> UserResult<()> {
-        // Get user
-        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&self.db_pool)
-            .await
-            .map_err(|e| UserError::DatabaseError(e.to_string()))?
-            .ok_or(UserError::NotFound)?;
-
-        let secret = user
-            .two_factor_secret
-            .ok_or(UserError::ValidationError("2FA not set up".to_string()))?;
-
-        // Verify code
-        if !self.auth_service.verify_2fa_code(&secret, code)? {
-            return Err(UserError::AuthenticationError(
-                "Invalid 2FA code".to_string(),
-            ));
-        }
-
-        // Enable 2FA
-        sqlx::query("UPDATE users SET two_factor_enabled = true WHERE id = $1")
-            .bind(user_id)
-            .execute(&self.db_pool)
-            .await
-            .map_err(|e| UserError::DatabaseError(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// Disable 2FA
-    pub async fn disable_2fa(&self, user_id: Uuid, code: &str) -> UserResult<()> {
-        // Get user
-        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&self.db_pool)
-            .await
-            .map_err(|e| UserError::DatabaseError(e.to_string()))?
-            .ok_or(UserError::NotFound)?;
-
-        if !user.two_factor_enabled {
-            return Err(UserError::ValidationError("2FA is not enabled".to_string()));
-        }
-
-        let secret = user.two_factor_secret.ok_or(UserError::ValidationError(
-            "2FA secret not found".to_string(),
-        ))?;
-
-        // Verify code before disabling
-        if !self.auth_service.verify_2fa_code(&secret, code)? {
-            return Err(UserError::AuthenticationError(
-                "Invalid 2FA code".to_string(),
-            ));
-        }
-
-        // Disable 2FA
-        sqlx::query(
-            "UPDATE users SET two_factor_enabled = false, two_factor_secret = NULL WHERE id = $1",
-        )
-        .bind(user_id)
-        .execute(&self.db_pool)
-        .await
-        .map_err(|e| UserError::DatabaseError(e.to_string()))?;
 
         Ok(())
     }
