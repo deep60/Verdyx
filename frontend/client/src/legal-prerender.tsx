@@ -33,7 +33,7 @@ import {
   type BenchmarkData,
 } from "@/lib/benchmark";
 import { TEAM_PRICE, YEARLY_SAVING, usd } from "@/lib/billing";
-import { DEV_SURFACES, FALLBACK_ENGINES, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
+import { BUSINESS, DEV_SURFACES, FALLBACK_ENGINES, HERO, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
 import {
   API_META,
   ARCHITECTURE_META,
@@ -163,13 +163,13 @@ function marketing(
 export function renderHomePage(): PrerenderedPage {
   const body = (
     <article className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
-      <p className="font-mono text-xs uppercase tracking-[0.2em]">File, link and email threat analysis</p>
+      <p className="font-mono text-xs uppercase tracking-[0.2em]">{HERO.eyebrow}</p>
       <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
-        A malware verdict you can audit, engine by engine.
+        {HERO.lead} {HERO.highlight}
+        {HERO.tail}
       </h1>
       <p className="mt-4 text-lg text-muted-foreground">
-        Every engine reads the same file or link. You get one verdict, plus each engine&apos;s vote, confidence and
-        evidence, and an engine that can&apos;t answer is named instead of counted as clean.
+        {HERO.text}
       </p>
       <p className="mt-4">
         <a href="/register" className="underline underline-offset-4">
@@ -182,7 +182,7 @@ export function renderHomePage(): PrerenderedPage {
         .
       </p>
 
-      <H2>How a case moves</H2>
+      <H2>How it works</H2>
       <ol className="mt-4 list-decimal space-y-2 pl-5">
         {STEPS.map((s) => (
           <li key={s.n}>
@@ -190,6 +190,15 @@ export function renderHomePage(): PrerenderedPage {
           </li>
         ))}
       </ol>
+
+      <H2>Built for businesses too</H2>
+      <List
+        items={BUSINESS.map((b) => (
+          <>
+            <strong>{b.title}.</strong> {b.text}
+          </>
+        ))}
+      />
 
       <H2>File engines</H2>
       <p className="mt-2">Engines that vote on the verdict, and advisory engines that are shown but don&apos;t count.</p>
