@@ -50,6 +50,41 @@ pub struct RegisterRequest {
 pub struct LoginRequest {
     pub identifier: String, // username or email
     pub password: String,
+    /// The authenticator-app code, on the second step of a two-factor sign-in.
+    #[serde(default, rename = "twoFactorCode")]
+    pub two_factor_code: Option<String>,
+    /// A one-time recovery code, in place of the app code.
+    #[serde(default, rename = "recoveryCode")]
+    pub recovery_code: Option<String>,
+}
+
+/// user-service's login messages for the two-factor step.
+pub(crate) const TWO_FACTOR_REQUIRED: &str = "two_factor_required";
+pub(crate) const INVALID_TWO_FACTOR: &str = "Invalid two-factor code";
+
+/// What user-service's login takes. It accepts an email or a username in
+/// its `email` field (no '@' => username lookup).
+fn login_body(req: &LoginRequest) -> serde_json::Value {
+    serde_json::json!({
+        "email": req.identifier,
+        "password": req.password,
+        "two_factor_code": req.two_factor_code,
+        "recovery_code": req.recovery_code,
+    })
+}
+
+/// The password was right and the account needs a code: the site shows the
+/// code step. Not a failed sign-in.
+fn two_factor_required_response() -> Response {
+    (
+        axum::http::StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({
+            "success": false,
+            "error": TWO_FACTOR_REQUIRED,
+            "code": TWO_FACTOR_REQUIRED,
+        })),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -186,13 +221,18 @@ pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> ApiResult<Response> {
-    // user-service accepts an email or a username in its `email` field
-    // (no '@' => username lookup), so pass the identifier straight through.
-    let body = serde_json::json!({
-        "email": payload.identifier,
-        "password": payload.password,
-    });
+    let body = login_body(&payload);
     let result = forward_auth(&state, &headers, "/api/v1/auth/login", body).await;
+    if matches!(&result, Err(ApiError::Rejected(m)) if m == TWO_FACTOR_REQUIRED) {
+        // Send them to their team's SSO before any code is asked for or spent.
+        if let Some(team) =
+            crate::handlers::sso::required_for_identifier(state.db.pool(), &payload.identifier)
+                .await
+        {
+            return Ok(sso_required(&team));
+        }
+        return Ok(two_factor_required_response());
+    }
     if let Ok((_, Json(resp))) = &result {
         if let Some(user) = resp.data.as_ref().map(|d| &d.user) {
             if let Some(team) =
@@ -208,14 +248,16 @@ pub async fn login(
             }
         }
     }
-    if matches!(result, Err(ApiError::Unauthorized)) {
+    let wrong_code = matches!(&result, Err(ApiError::Rejected(m)) if m == INVALID_TWO_FACTOR);
+    if wrong_code || matches!(result, Err(ApiError::Unauthorized)) {
         // Shown to the account's owner; unknown identifiers aren't recorded.
         if let Some(owner) = audit::user_for_identifier(state.db.pool(), &payload.identifier).await
         {
-            audit::Event::anonymous("auth.login_failed")
-                .subject(owner)
-                .record(state.db.pool())
-                .await;
+            let mut event = audit::Event::anonymous("auth.login_failed").subject(owner);
+            if wrong_code {
+                event = event.detail("reason", "invalid_two_factor");
+            }
+            event.record(state.db.pool()).await;
         }
     }
     result.map(IntoResponse::into_response)
@@ -716,6 +758,9 @@ pub(crate) struct UsAuthResponse {
     pub(crate) user: UserIdentity,
     #[serde(default)]
     pub(crate) expires_in: i64,
+    /// How two-factor was passed at sign-in: `code` or `recovery`.
+    #[serde(default)]
+    pub(crate) two_factor: Option<String>,
 }
 
 /// Map a downstream auth error status code to the gateway's ApiError.
@@ -758,10 +803,11 @@ async fn forward_auth(
         } else {
             "auth.login"
         };
-        audit::Event::by_user(ua.user.id, action)
-            .detail("method", "password")
-            .record(state.db.pool())
-            .await;
+        let mut event = audit::Event::by_user(ua.user.id, action).detail("method", "password");
+        if let Some(used) = &ua.two_factor {
+            event = event.detail("twoFactor", used.as_str());
+        }
+        event.record(state.db.pool()).await;
         let expires_in = if ua.expires_in > 0 {
             ua.expires_in
         } else {
@@ -804,6 +850,9 @@ async fn forward_auth(
         Err(match (status.as_u16(), msg) {
             (400, Some(m)) | (422, Some(m)) => ApiError::Validation(m),
             (409, Some(m)) => ApiError::BadRequest(m),
+            (401, Some(m)) if m == TWO_FACTOR_REQUIRED || m == INVALID_TWO_FACTOR => {
+                ApiError::Rejected(m)
+            }
             (c, _) => map_auth_status(c),
         })
     }
@@ -830,6 +879,34 @@ async fn identity_as_user_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_body_passes_codes_through() {
+        let req: LoginRequest = serde_json::from_value(serde_json::json!({
+            "identifier": "ana", "password": "pw", "twoFactorCode": "123 456"
+        }))
+        .unwrap();
+        let body = login_body(&req);
+        assert_eq!(body["email"], "ana");
+        assert_eq!(body["two_factor_code"], "123 456");
+        assert!(body["recovery_code"].is_null());
+        let req: LoginRequest = serde_json::from_value(serde_json::json!({
+            "identifier": "ana", "password": "pw", "recoveryCode": "ab3cd-ef4gh"
+        }))
+        .unwrap();
+        assert_eq!(login_body(&req)["recovery_code"], "ab3cd-ef4gh");
+    }
+
+    #[tokio::test]
+    async fn two_factor_required_is_a_401_with_a_code() {
+        let resp = two_factor_required_response();
+        assert_eq!(resp.status(), axum::http::StatusCode::UNAUTHORIZED);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"], "two_factor_required");
+        assert_eq!(v["code"], "two_factor_required");
+        assert_eq!(v["success"], false);
+    }
 
     const JWT_TEST_SECRET: &str = "test_secret_key_for_testing_only";
 

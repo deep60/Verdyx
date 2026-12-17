@@ -22,11 +22,14 @@
 //! | action | when |
 //! |---|---|
 //! | `auth.register` | an account was created |
-//! | `auth.login` | a sign-in succeeded (`details.method`: password or a provider) |
-//! | `auth.login_failed` | a wrong password for an existing account (subject = that account) |
+//! | `auth.login` | a sign-in succeeded (`details.method`: password or a provider; `details.twoFactor`: code or recovery, when used) |
+//! | `auth.login_failed` | a wrong password or two-factor code for an existing account (subject = that account; `details.reason`: `invalid_two_factor` for a wrong code) |
 //! | `auth.password_reset_requested` | a reset link was asked for (subject = that account) |
 //! | `account.updated` | profile changed (`details.fields`) |
 //! | `account.deleted` | the account was deleted |
+//! | `account.two_factor_enabled`, `account.two_factor_disabled` | two-factor sign-in turned on or off (`details.used`: code or recovery) |
+//! | `account.recovery_codes_regenerated` | new two-factor recovery codes |
+//! | `account.two_factor_reset` | a Verdyx administrator turned someone's two-factor off (actor = admin, subject = that person) |
 //! | `api_key.created`, `api_key.revoked` | personal keys |
 //! | `team.created`, `team.renamed`, `team.deleted` | |
 //! | `team.member.role_changed`, `team.member.removed`, `team.member.left` | |

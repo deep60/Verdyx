@@ -253,16 +253,24 @@ async fn main() -> Result<()> {
             put(handlers::settings::change_password),
         )
         .route(
+            "/api/v1/settings/2fa",
+            get(handlers::settings::two_factor_status),
+        )
+        .route(
+            "/api/v1/settings/2fa/setup",
+            post(handlers::settings::two_factor_setup),
+        )
+        .route(
             "/api/v1/settings/2fa/enable",
-            post(handlers::settings::enable_2fa),
+            post(handlers::settings::two_factor_enable),
         )
         .route(
             "/api/v1/settings/2fa/disable",
-            post(handlers::settings::disable_2fa),
+            post(handlers::settings::two_factor_disable),
         )
         .route(
-            "/api/v1/settings/2fa/verify",
-            post(handlers::settings::verify_2fa),
+            "/api/v1/settings/2fa/recovery-codes",
+            post(handlers::settings::two_factor_recovery_codes),
         )
         // KYC endpoints
         .route("/api/v1/kyc/submit", post(handlers::kyc::submit_kyc))
@@ -297,6 +305,10 @@ async fn main() -> Result<()> {
         .route(
             "/api/v1/admin/users/{user_id}/activate",
             post(handlers::admin::activate_user),
+        )
+        .route(
+            "/api/v1/admin/users/{user_id}/2fa/reset",
+            post(handlers::admin::reset_two_factor),
         )
         .route(
             "/api/v1/admin/kyc/{user_id}/approve",

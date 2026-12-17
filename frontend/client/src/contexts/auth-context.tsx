@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { clearAuthCookies } from "@/lib/cookie-auth";
+import { isTwoFactorRequired, loginBody, type TwoFactorProof } from "@/lib/two-factor";
 
 export interface User {
   id: string;
@@ -44,7 +45,7 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, proof?: TwoFactorProof) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   connectWallet: () => Promise<void>;
@@ -154,18 +155,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     throw new Error(body.message || body.error || "Request failed. Please try again.");
   };
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string, proof?: TwoFactorProof) => {
     try {
-      const authData = await requestAuth("/api/v1/auth/login", {
-        identifier: identifier.trim(),
-        password,
-      });
+      const authData = await requestAuth("/api/v1/auth/login", loginBody(identifier, password, proof));
       persistSession(authData);
       toast({
         title: "Welcome back!",
         description: `Logged in as ${authData.user.username}`,
       });
     } catch (err) {
+      // Not a failure: the login page asks for the code next.
+      if (isTwoFactorRequired(err)) throw err;
       toast({
         title: "Login failed",
         description: err instanceof Error ? err.message : "Invalid username/email or password",

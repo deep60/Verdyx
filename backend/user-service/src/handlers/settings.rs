@@ -1,5 +1,6 @@
 use axum::{extract::State, Extension, Json};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -18,22 +19,6 @@ pub struct UpdateSettingsRequest {
     pub privacy_show_stats: Option<bool>,
     pub language: Option<String>,
     pub timezone: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Enable2FAResponse {
-    pub secret: String,
-    pub qr_code_url: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Verify2FARequest {
-    pub code: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Disable2FARequest {
-    pub code: String,
 }
 
 /// Get user settings
@@ -107,56 +92,179 @@ pub async fn change_password(
     }))
 }
 
-/// Enable 2FA
-pub async fn enable_2fa(
-    State(state): State<Arc<AppState>>,
-    Extension(claims): Extension<Claims>,
-) -> Result<Json<Enable2FAResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
+// ─── Two-factor sign-in ──────────────────────────────────────────────────
 
-    let secret = state.user_service.enable_2fa(user_id).await?;
+use crate::services::mailer::{self, Notice};
+use crate::services::two_factor::{self, Proof};
 
-    // Generate QR code URL for authenticator apps
-    let qr_code_url = format!(
-        "otpauth://totp/Verdyx:{}?secret={}&issuer=Verdyx",
-        claims.email, secret
-    );
-
-    Ok(Json(Enable2FAResponse {
-        secret,
-        qr_code_url,
-    }))
+#[derive(Debug, Deserialize)]
+pub struct SetupRequest {
+    pub password: String,
 }
 
-/// Verify and activate 2FA
-pub async fn verify_2fa(
-    State(state): State<Arc<AppState>>,
-    Extension(claims): Extension<Claims>,
-    Json(req): Json<Verify2FARequest>,
-) -> Result<Json<MessageResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
-
-    state.user_service.verify_2fa(user_id, &req.code).await?;
-
-    Ok(Json(MessageResponse {
-        message: "2FA enabled successfully".to_string(),
-    }))
+#[derive(Debug, Deserialize)]
+pub struct CodeRequest {
+    pub code: Option<String>,
+    #[serde(alias = "recoveryCode")]
+    pub recovery_code: Option<String>,
 }
 
-/// Disable 2FA
-pub async fn disable_2fa(
+fn me(claims: &Claims) -> Result<Uuid, AppError> {
+    Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized("Invalid token".to_string()))
+}
+
+/// Takes an attempt before anything is checked (so parallel guesses can't
+/// all pass the limit), then gives it back unless the code or password was
+/// wrong.
+async fn guard(state: &AppState, user: Uuid) -> Result<(), AppError> {
+    if !state.user_service.reserve_two_factor_attempt(user).await {
+        return Err(UserError::TooManyAttempts.into());
+    }
+    Ok(())
+}
+
+async fn counted<T>(state: &AppState, user: Uuid, r: UserResult<T>) -> Result<T, AppError> {
+    if !matches!(&r, Err(UserError::AuthenticationError(_))) {
+        state.user_service.release_two_factor_attempt(user).await;
+    }
+    Ok(r?)
+}
+
+fn proof(req: CodeRequest) -> Result<Proof, AppError> {
+    two_factor::login_proof(req.code, req.recovery_code)
+        .ok_or_else(|| UserError::ValidationError("Enter a code or a recovery code".into()).into())
+}
+
+/// A fresh session for this browser, replacing the stored one, then the email.
+async fn after_change(
+    state: &AppState,
+    user: Uuid,
+    notice: Option<Notice>,
+) -> Result<Value, AppError> {
+    let u = state.user_service.get_user_by_id(user).await?;
+    let session = state.user_service.issue_session(&u).await?;
+    if let Some(n) = notice {
+        if let Err(e) = mailer::send_two_factor_notice(&state.config.email, &u.email, n).await {
+            tracing::warn!("two-factor email not sent: {e}");
+        }
+    }
+    Ok(serde_json::to_value(session).unwrap_or(Value::Null))
+}
+
+/// GET /api/v1/settings/2fa
+pub async fn two_factor_status(
     State(state): State<Arc<AppState>>,
     Extension(claims): Extension<Claims>,
-    Json(req): Json<Disable2FARequest>,
-) -> Result<Json<MessageResponse>, AppError> {
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
+) -> Result<Json<Value>, AppError> {
+    let user = me(&claims)?;
+    let (enabled, left) = two_factor::status(&state.db_pool, user).await?;
+    Ok(Json(
+        json!({ "enabled": enabled, "recoveryCodesLeft": left }),
+    ))
+}
 
-    state.user_service.disable_2fa(user_id, &req.code).await?;
+/// POST /api/v1/settings/2fa/setup {password}
+pub async fn two_factor_setup(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<SetupRequest>,
+) -> Result<Json<Value>, AppError> {
+    let user = me(&claims)?;
+    let u = state.user_service.get_user_by_id(user).await?;
+    guard(&state, user).await?;
+    let right = state
+        .user_service
+        .auth()
+        .verify_password(&req.password, &u.password_hash)
+        .unwrap_or(false);
+    if !right {
+        return Err(UserError::AuthenticationError("Wrong password".into()).into());
+    }
+    let secret = counted(
+        &state,
+        user,
+        two_factor::begin_setup(&state.db_pool, state.user_service.two_factor_key(), user).await,
+    )
+    .await?;
+    let url = two_factor::otpauth_url(&u.email, &secret);
+    Ok(Json(json!({
+        "secret": secret,
+        "otpauthUrl": url,
+        "qrSvg": two_factor::qr_svg(&url),
+    })))
+}
 
-    Ok(Json(MessageResponse {
-        message: "2FA disabled successfully".to_string(),
-    }))
+/// POST /api/v1/settings/2fa/enable {code}
+pub async fn two_factor_enable(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<CodeRequest>,
+) -> Result<Json<Value>, AppError> {
+    let user = me(&claims)?;
+    guard(&state, user).await?;
+    let code = req.code.unwrap_or_default();
+    let codes = counted(
+        &state,
+        user,
+        two_factor::finish_setup(
+            &state.db_pool,
+            state.user_service.two_factor_key(),
+            user,
+            &code,
+        )
+        .await,
+    )
+    .await?;
+    let session = after_change(&state, user, Some(Notice::On)).await?;
+    Ok(Json(json!({ "recoveryCodes": codes, "session": session })))
+}
+
+/// POST /api/v1/settings/2fa/disable {code | recoveryCode}
+pub async fn two_factor_disable(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<CodeRequest>,
+) -> Result<Json<Value>, AppError> {
+    let user = me(&claims)?;
+    let proof = proof(req)?;
+    guard(&state, user).await?;
+    let used = counted(
+        &state,
+        user,
+        two_factor::turn_off(
+            &state.db_pool,
+            state.user_service.two_factor_key(),
+            user,
+            proof,
+        )
+        .await,
+    )
+    .await?;
+    let session = after_change(&state, user, Some(Notice::Off)).await?;
+    Ok(Json(json!({ "used": used.as_str(), "session": session })))
+}
+
+/// POST /api/v1/settings/2fa/recovery-codes {code | recoveryCode}
+pub async fn two_factor_recovery_codes(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<CodeRequest>,
+) -> Result<Json<Value>, AppError> {
+    let user = me(&claims)?;
+    let proof = proof(req)?;
+    guard(&state, user).await?;
+    let codes = counted(
+        &state,
+        user,
+        two_factor::regenerate(
+            &state.db_pool,
+            state.user_service.two_factor_key(),
+            user,
+            proof,
+        )
+        .await,
+    )
+    .await?;
+    let session = after_change(&state, user, None).await?;
+    Ok(Json(json!({ "recoveryCodes": codes, "session": session })))
 }

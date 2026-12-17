@@ -5850,6 +5850,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quanta"
 version = "0.12.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8676,16 +8682,20 @@ dependencies = [
  "aws-sdk-s3",
  "axum",
  "base32",
+ "base64 0.22.1",
  "bcrypt",
  "chrono",
  "config",
  "dotenvy",
  "email_address",
+ "hex",
  "jsonwebtoken",
  "lettre",
+ "qrcode",
  "rand 0.10.3",
  "redis",
  "reqwest 0.12.28",
+ "ring",
  "serde",
  "serde_json",
  "shared",
@@ -8698,6 +8708,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "urlencoding",
  "uuid",
  "validator",
 ]

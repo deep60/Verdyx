@@ -209,6 +209,23 @@ fn user_routes() -> Router<AppState> {
         .route("/me/usage", get(crate::handlers::plans::my_usage))
         .route("/me/api-keys", get(user::list_api_keys))
         .route("/me/api-keys/{key_id}", delete(user::revoke_api_key))
+        .route("/me/two-factor", get(crate::handlers::two_factor::status))
+        .route(
+            "/me/two-factor/setup",
+            post(crate::handlers::two_factor::setup),
+        )
+        .route(
+            "/me/two-factor/enable",
+            post(crate::handlers::two_factor::enable),
+        )
+        .route(
+            "/me/two-factor/disable",
+            post(crate::handlers::two_factor::disable),
+        )
+        .route(
+            "/me/two-factor/recovery-codes",
+            post(crate::handlers::two_factor::recovery_codes),
+        )
 }
 
 fn submission_routes(state: AppState) -> Router<AppState> {
@@ -392,6 +409,10 @@ fn admin_routes() -> Router<AppState> {
         .route(
             "/verdict-reports/{id}/decision",
             post(crate::handlers::feedback::admin_decide),
+        )
+        .route(
+            "/users/two-factor-reset",
+            post(crate::handlers::two_factor::admin_reset),
         )
 }
 

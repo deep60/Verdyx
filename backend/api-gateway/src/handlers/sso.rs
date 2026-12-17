@@ -295,6 +295,18 @@ pub async fn required_for(pool: &sqlx::PgPool, user_id: Uuid, email: &str) -> Op
     })
 }
 
+/// `required_for`, by what someone typed at sign-in (email or username).
+pub async fn required_for_identifier(pool: &sqlx::PgPool, identifier: &str) -> Option<String> {
+    let user = crate::services::audit::user_for_identifier(pool, identifier).await?;
+    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+        .bind(user)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()?;
+    required_for(pool, user, &email).await
+}
+
 /// The message shown when SSO is required.
 pub fn required_message(team: &str) -> String {
     format!("{team} signs in with single sign-on. Use \"Sign in with SSO\" and your work email.")
@@ -1398,6 +1410,22 @@ mod tests {
             required_for(&db, member, "ada@elsewhere.example").await,
             None
         );
+        // By what someone types at sign-in, before a two-factor code is asked for.
+        let name = format!("ada_{}", &member.simple().to_string()[..12]);
+        sqlx::query(
+            "INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, 'x')",
+        )
+        .bind(member)
+        .bind(&name)
+        .bind(&ada)
+        .execute(&db)
+        .await
+        .unwrap();
+        assert_eq!(
+            required_for_identifier(&db, &name).await.as_deref(),
+            Some("Acme SOC")
+        );
+        assert_eq!(required_for_identifier(&db, "nobody-here").await, None);
         assert_eq!(
             verified_domains(&db, team).await.unwrap(),
             vec![domain.clone()]
@@ -1428,6 +1456,11 @@ mod tests {
         let role = member_role(&db, team, member).await.unwrap();
         assert_eq!(role.as_deref(), Some("viewer"));
 
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(member)
+            .execute(&db)
+            .await
+            .unwrap();
         for t in [team, other_team] {
             sqlx::query("DELETE FROM organizations WHERE id = $1")
                 .bind(t)

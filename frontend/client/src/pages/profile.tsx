@@ -16,6 +16,7 @@ import { ApiKeysManager } from "@/components/api-keys-manager";
 import { AuditLog } from "@/components/audit-log";
 import { DataControls } from "@/components/data-controls";
 import { PrivacySettings } from "@/components/privacy-settings";
+import { TwoFactorCard } from "@/components/two-factor-card";
 import { ThreatFeedCard } from "@/components/threat-feed-card";
 import { SEO } from "@/components/seo";
 import {
@@ -274,6 +275,8 @@ export default function Profile() {
                     </div>
                   </CardContent>
                 </Card>
+
+                <TwoFactorCard />
 
                 <PrivacySettings />
                 <DataControls />

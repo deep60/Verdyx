@@ -16,6 +16,10 @@ pub enum ApiError {
     Database(sqlx::Error),
     Conflict(String),
     TooManyRequests(String),
+    /// 401 with a message the person should see (a wrong code, say).
+    Rejected(String),
+    /// 403 with a reason.
+    Refused(String),
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -35,6 +39,8 @@ impl IntoResponse for ApiError {
             ),
             ApiError::Conflict(msg) => (StatusCode::CONFLICT, msg),
             ApiError::TooManyRequests(msg) => (StatusCode::TOO_MANY_REQUESTS, msg),
+            ApiError::Rejected(msg) => (StatusCode::UNAUTHORIZED, msg),
+            ApiError::Refused(msg) => (StatusCode::FORBIDDEN, msg),
         };
 
         let error_response = json!({
