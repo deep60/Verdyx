@@ -283,7 +283,7 @@ impl UserService {
 
     /// Record the login and hand out tokens, keeping the refresh token as the
     /// user's session.
-    async fn issue_session(&self, user: &User) -> UserResult<AuthResponse> {
+    pub async fn issue_session(&self, user: &User) -> UserResult<AuthResponse> {
         // Update last login
         sqlx::query("UPDATE users SET last_login = NOW() WHERE id = $1")
             .bind(user.id)
@@ -712,6 +712,25 @@ impl UserService {
         .await
         .map_err(|e| UserError::DatabaseError(e.to_string()))?;
         Ok(())
+    }
+
+    /// Wrong two-factor codes or passwords on the settings pages in the
+    /// current 15 minutes. Separate from the sign-in lockout.
+    pub async fn two_factor_failures(&self, user_id: Uuid) -> i64 {
+        let mut conn = self.redis_conn.clone();
+        conn.get::<_, Option<i64>>(format!("2fa_attempts:{user_id}"))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+    }
+
+    pub async fn two_factor_failed(&self, user_id: Uuid) {
+        let key = format!("2fa_attempts:{user_id}");
+        let mut conn = self.redis_conn.clone();
+        if let Ok(1) = conn.incr::<_, _, i64>(&key, 1).await {
+            let _ = conn.expire::<_, ()>(&key, 900).await;
+        }
     }
 
     /// Logout user

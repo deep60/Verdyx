@@ -96,6 +96,18 @@ pub fn otpauth_url(account: &str, secret: &str) -> String {
     )
 }
 
+/// The otpauth link as an SVG QR code, for the setup screen.
+pub fn qr_svg(url: &str) -> String {
+    match qrcode::QrCode::new(url.as_bytes()) {
+        Ok(code) => code
+            .render::<qrcode::render::svg::Color>()
+            .min_dimensions(200, 200)
+            .quiet_zone(true)
+            .build(),
+        Err(_) => String::new(),
+    }
+}
+
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
@@ -516,6 +528,12 @@ mod tests {
         ));
         assert!(login_proof(None, Some("".into())).is_none());
         assert!(login_proof(None, None).is_none());
+    }
+
+    #[test]
+    fn qr_is_an_svg() {
+        let svg = qr_svg(&otpauth_url("ana@example.com", "JBSWY3DPEHPK3PXP"));
+        assert!(svg.contains("<svg") && svg.contains("</svg>"));
     }
 
     #[test]

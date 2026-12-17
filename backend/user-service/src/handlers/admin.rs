@@ -278,3 +278,55 @@ pub async fn reject_kyc(
         message: "KYC rejected successfully".to_string(),
     }))
 }
+
+/// Admins reset other people's two-factor; their own goes through the card.
+pub fn reset_allowed(admin: Uuid, target: Uuid) -> bool {
+    admin != target
+}
+
+/// POST /api/v1/admin/users/{id}/2fa/reset (admin only): turns two-factor
+/// off, signs the person out and emails them.
+pub async fn reset_two_factor(
+    State(state): State<Arc<AppState>>,
+    Extension(claims): Extension<Claims>,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<MessageResponse>, AppError> {
+    if !claims.is_admin {
+        return Err(AppError::Unauthorized("Admin access required".to_string()));
+    }
+    let admin = Uuid::parse_str(&claims.sub)
+        .map_err(|_| AppError::Unauthorized("Invalid token".to_string()))?;
+    if !reset_allowed(admin, user_id) {
+        return Err(UserError::ValidationError(
+            "Turn off your own two-factor from your profile".into(),
+        )
+        .into());
+    }
+    crate::services::two_factor::admin_reset(&state.db_pool, user_id).await?;
+    state.user_service.logout(user_id).await?;
+    let user = state.user_service.get_user_by_id(user_id).await?;
+    if let Err(e) = crate::services::mailer::send_two_factor_notice(
+        &state.config.email,
+        &user.email,
+        crate::services::mailer::Notice::Reset,
+    )
+    .await
+    {
+        tracing::warn!("two-factor reset email not sent: {e}");
+    }
+    Ok(Json(MessageResponse {
+        message: "Two-factor sign-in reset".to_string(),
+    }))
+}
+
+#[cfg(test)]
+mod two_factor_tests {
+    use super::*;
+
+    #[test]
+    fn admin_cant_reset_own_two_factor() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert!(reset_allowed(a, b));
+        assert!(!reset_allowed(a, a));
+    }
+}

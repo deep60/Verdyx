@@ -90,6 +90,10 @@ pub async fn send_password_reset(config: &EmailConfig, to: &str, token: &str) ->
         ))
         .context("could not build reset email")?;
 
+    deliver(config, message).await
+}
+
+async fn deliver(config: &EmailConfig, message: Message) -> Result<()> {
     let builder = if config.smtp_port == 465 {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)
     } else {
@@ -110,9 +114,82 @@ pub async fn send_password_reset(config: &EmailConfig, to: &str, token: &str) ->
     Ok(())
 }
 
+/// Emails about two-factor sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    On,
+    Off,
+    Reset,
+}
+
+/// The subject and body of a two-factor email.
+pub fn notice_text(notice: Notice) -> (&'static str, String) {
+    const TAIL: &str = "If this wasn't you, reset your password now and write to \
+                        privacy@verdyx.dev.";
+    match notice {
+        Notice::On => (
+            "Two-factor sign-in is on",
+            format!(
+                "Two-factor sign-in was turned on for your Verdyx account. Signing in \
+                 with your password now also needs a code from your authenticator app, \
+                 or one of your recovery codes.\n\n{TAIL}"
+            ),
+        ),
+        Notice::Off => (
+            "Two-factor sign-in is off",
+            format!(
+                "Two-factor sign-in was turned off for your Verdyx account. Signing in \
+                 now needs only your password.\n\n{TAIL}"
+            ),
+        ),
+        Notice::Reset => (
+            "Two-factor sign-in was reset",
+            format!(
+                "A Verdyx administrator turned off two-factor sign-in for your account. \
+                 This usually follows a request after a lost phone and recovery codes. \
+                 You can turn it on again from your profile.\n\n{TAIL}"
+            ),
+        ),
+    }
+}
+
+/// Sends a two-factor email. Without SMTP it's only logged.
+pub async fn send_two_factor_notice(config: &EmailConfig, to: &str, notice: Notice) -> Result<()> {
+    let (subject, body) = notice_text(notice);
+    if !smtp_configured(config) {
+        tracing::info!("SMTP not configured; two-factor email \"{subject}\" not sent");
+        return Ok(());
+    }
+    let message = Message::builder()
+        .from(config.from_address.parse().context("invalid EMAIL_FROM")?)
+        .to(to.parse().context("invalid recipient address")?)
+        .subject(subject)
+        .header(ContentType::TEXT_PLAIN)
+        .body(body)
+        .context("could not build two-factor email")?;
+    deliver(config, message).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_texts() {
+        let (subject, body) = notice_text(Notice::On);
+        assert_eq!(subject, "Two-factor sign-in is on");
+        assert!(body.starts_with("Two-factor sign-in was turned on for your Verdyx account."));
+        let (subject, body) = notice_text(Notice::Off);
+        assert_eq!(subject, "Two-factor sign-in is off");
+        assert!(body.starts_with("Two-factor sign-in was turned off for your Verdyx account."));
+        let (subject, body) = notice_text(Notice::Reset);
+        assert_eq!(subject, "Two-factor sign-in was reset");
+        assert!(body
+            .starts_with("A Verdyx administrator turned off two-factor sign-in for your account."));
+        for n in [Notice::On, Notice::Off, Notice::Reset] {
+            assert!(notice_text(n).1.contains("If this wasn't you"));
+        }
+    }
 
     fn config(host: &str, user: &str) -> EmailConfig {
         EmailConfig {
