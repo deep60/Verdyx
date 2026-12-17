@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SEO } from "@/components/seo";
 import { HOME_META } from "@/lib/page-meta";
-import { DEV_SURFACES, FALLBACK_ENGINES, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
+import { BUSINESS, DEV_SURFACES, FALLBACK_ENGINES, HERO, PRINCIPLES, RECON, STEPS } from "@/lib/home-content";
 import type { ApiEngine } from "@/lib/api-types";
 import { ENGINE_STATE_LABEL, engineState, isMlEngine, votingEngines } from "@/lib/engines";
 
@@ -62,30 +62,30 @@ export default function Home() {
             <div className="animate-fade-up lg:col-span-5 lg:pt-2">
               <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                 <span className="h-2 w-2 rounded-full bg-mark" aria-hidden />
-                File, link and email threat analysis
+                {HERO.eyebrow}
               </p>
               <h1 className="mt-4 font-display text-[2.25rem] font-medium leading-[1.02] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[4rem]">
-                A malware verdict you can <span className="mark-highlight">audit</span>, engine by engine.
+                {HERO.lead} <span className="mark-highlight">{HERO.highlight}</span>
+                {HERO.tail}
               </h1>
               <p className="mt-5 max-w-md text-[15px] leading-relaxed text-foreground/80 sm:text-base">
-                Every engine reads the same file or link. You get one verdict, plus each engine's vote,
-                confidence and evidence, and an engine that can't answer is named instead of counted as clean.
+                {HERO.text}
               </p>
               <div className="mt-7 flex flex-col gap-3 sm:flex-row">
                 <Link href="/dashboard">
                   <Button size="lg" variant="mark" className="w-full sm:w-auto">
-                    Open the console
+                    Check a file or link
                   </Button>
                 </Link>
                 <Link href="/api">
                   <Button size="lg" variant="outline" className="w-full bg-transparent sm:w-auto">
-                    CLI and API
+                    For developers
                   </Button>
                 </Link>
               </div>
               <dl className="mt-10 grid grid-cols-3 gap-3 border-t border-border pt-5">
                 <div>
-                  <dt className="text-xs text-muted-foreground">Voting engines</dt>
+                  <dt className="text-xs text-muted-foreground">Scanners</dt>
                   <dd className="mt-1 font-mono text-lg tabular-nums" aria-busy={voting === null && !enginesFailed}>
                     {voting !== null ? (
                       voting
@@ -101,7 +101,7 @@ export default function Home() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-muted-foreground">Site checks</dt>
+                  <dt className="text-xs text-muted-foreground">Website checks</dt>
                   <dd className="mt-1 font-mono text-lg tabular-nums">36</dd>
                 </div>
                 <div>
@@ -117,7 +117,7 @@ export default function Home() {
         </section>
 
         <section className="border-b border-border">
-          <h2 className="sr-only">How a case moves</h2>
+          <h2 className="sr-only">How it works</h2>
           <ol className="mx-auto grid max-w-7xl sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((step) => (
               <li
@@ -130,6 +130,40 @@ export default function Home() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section id="business" className="scroll-mt-14 border-b border-border" aria-labelledby="business-heading">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:gap-16 lg:px-8 lg:py-20">
+            <div className="lg:col-span-4">
+              <h2 id="business-heading" className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">
+                Built for businesses too.
+              </h2>
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+                The same checks, running on your own websites and inside your team's tools, with evidence you can
+                show a client or an auditor.
+              </p>
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:flex-col xl:flex-row">
+                <Link href="/pricing">
+                  <Button size="lg" variant="mark" className="w-full sm:w-auto">
+                    See plans
+                  </Button>
+                </Link>
+                <Link href="/api">
+                  <Button size="lg" variant="outline" className="w-full bg-transparent sm:w-auto">
+                    Read the API docs
+                  </Button>
+                </Link>
+              </div>
+            </div>
+            <ul className="grid border-t border-border sm:grid-cols-2 lg:col-span-8">
+              {BUSINESS.map((b) => (
+                <li key={b.title} className="border-b border-border py-5 sm:px-5 sm:[&:nth-child(odd)]:border-r sm:[&:nth-child(odd)]:pl-0">
+                  <h3 className="text-base font-medium tracking-[-0.02em]">{b.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{b.text}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         <section id="capabilities" className="scroll-mt-14 border-b border-border">
@@ -286,16 +320,16 @@ export default function Home() {
             <div className="mark-neon flex flex-col gap-6 rounded-lg bg-foreground px-5 py-8 text-background sm:px-8 sm:py-10 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-xl">
                 <h2 className="text-2xl font-medium leading-[1.1] tracking-[-0.035em] sm:text-3xl lg:text-[2.5rem]">
-                  Open a file or a URL.
+                  Check something now.
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-background/70">
-                  The console keeps the engine votes, the site report, and the export. The API takes the same submission.
+                  Free during the beta. Drop in a file or paste a link to get your answer.
                 </p>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Link href="/dashboard">
                   <Button size="lg" variant="mark" className="w-full sm:w-auto">
-                    Open the console
+                    Check a file or link
                   </Button>
                 </Link>
                 <Link href="/pricing">

@@ -74,7 +74,7 @@ describe("prerendered pages", () => {
     const pages = renderAllPages();
     const home = pages.find((p) => p.path === "");
     expect(home?.html).toContain("<h1");
-    expect(home?.html).toContain("A malware verdict you can audit");
+    expect(home?.html).toContain("Is this file or link safe?");
     expect(pages.find((p) => p.path === "register")?.noindex).toBeFalsy();
     expect(pages.find((p) => p.path === "login")?.noindex).toBe(true);
   });

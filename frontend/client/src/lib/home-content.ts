@@ -30,11 +30,42 @@ export const RECON: { name: string; detail: string }[] = [
   { name: "Bug bounty recon", detail: "Subdomains, takeovers, archived URLs, JS endpoints, exposed keys." },
 ];
 
+/** The top of the page, in plain words for someone who has never used a scanner. */
+export const HERO = {
+  eyebrow: "Free beta · files, links and emails",
+  lead: "Is this file or link",
+  highlight: "safe",
+  tail: "?",
+  text:
+    "Find out before you open it. Drop in a file or paste a link. Verdyx checks it with several virus scanners and AI models at the same time, " +
+    "then tells you in plain words whether it's safe, suspicious or dangerous, and shows you why.",
+};
+
 export const STEPS = [
-  { n: "1", title: "Ingest", text: "The gateway stores the file or URL with its SHA-256." },
-  { n: "2", title: "Engines", text: "Every engine reads the same artifact, in parallel." },
-  { n: "3", title: "Consensus", text: "A majority vote of the engines that returned a verdict. The rest are named, not counted." },
-  { n: "4", title: "Report", text: "The case keeps each vote, its confidence, and the evidence behind it." },
+  { n: "1", title: "Drop it in", text: "A file, a link, or an email you're not sure about." },
+  { n: "2", title: "Many scanners check it", text: "Each one looks at the same thing, all at the same time." },
+  { n: "3", title: "One clear answer", text: "Safe, suspicious or dangerous, decided by what most scanners found." },
+  { n: "4", title: "See the reasons", text: "What each scanner found, so you don't have to just take our word for it." },
+];
+
+/** For businesses: what Verdyx does beyond a one-off check. */
+export const BUSINESS = [
+  {
+    title: "Watch your websites",
+    text: "Verdyx rescans your verified domains on a schedule and alerts you when something new turns up, instantly or in a daily email.",
+  },
+  {
+    title: "Reports you can share",
+    text: "A security report for each domain, ready to keep on file or send to a client.",
+  },
+  {
+    title: "Fits how your team works",
+    text: "An API, a CLI, and a GitHub Action that stops risky builds. Findings can open GitHub issues that close when a retest passes.",
+  },
+  {
+    title: "Evidence, not a black box",
+    text: "Every result shows which scanner found what, so your team and your auditors can check the work.",
+  },
 ];
 
 export const PRINCIPLES = [
