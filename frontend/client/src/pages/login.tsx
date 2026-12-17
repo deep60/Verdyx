@@ -16,6 +16,7 @@ import { BOUNTIES_ENABLED } from "@/lib/features";
 import { oauthErrorFromUrl } from "@/lib/oauth-errors";
 import { SsoSignIn } from "@/components/sso-sign-in";
 import { isSsoRequired, ssoErrorFromUrl, ssoRequestedInUrl } from "@/lib/sso";
+import { cleanCode, loginErrorText, nextLoginStep, type LoginStep } from "@/lib/two-factor";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -25,6 +26,12 @@ export default function Login() {
   const [error, setError] = useState(() => oauthErrorFromUrl() || ssoErrorFromUrl());
   const [ssoMode, setSsoMode] = useState(ssoRequestedInUrl);
   const [isLoading, setIsLoading] = useState(false);
+  // After a right password on a two-factor account. The password stays in
+  // memory only until the code is accepted or the person goes back.
+  const [step, setStep] = useState<LoginStep>("password");
+  const [code, setCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
 
   // Return the user to where they were headed before being redirected to login.
   const getRedirectTarget = () => {
@@ -39,19 +46,39 @@ export default function Login() {
     setIsLoading(true);
 
     try {
-      await login(identifier, password);
+      const proof =
+        step === "code"
+          ? useRecovery
+            ? { recoveryCode: recoveryCode.trim() }
+            : { twoFactorCode: code }
+          : undefined;
+      await login(identifier, password, proof);
+      setPassword("");
       setLocation(getRedirectTarget());
     } catch (err) {
-      if (isSsoRequired(err)) {
+      const next = nextLoginStep(step, err);
+      if (next !== step) {
+        setStep(next);
+      } else if (isSsoRequired(err)) {
         // The team requires its identity provider: switch to that.
         setError((err as Error).message);
         setSsoMode(true);
       } else {
-        setError("Invalid credentials. Please try again.");
+        setError(loginErrorText(step, err));
+        setCode("");
       }
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const backToPassword = () => {
+    setStep("password");
+    setPassword("");
+    setCode("");
+    setRecoveryCode("");
+    setUseRecovery(false);
+    setError("");
   };
 
   const handleWalletConnect = async () => {
@@ -86,7 +113,67 @@ export default function Login() {
             </Alert>
           )}
 
-          {ssoMode ? (
+          {step === "code" ? (
+            <form onSubmit={handleSubmit} className="space-y-4" data-testid="two-factor-step">
+              <p className="text-sm text-muted-foreground">
+                {useRecovery
+                  ? "Enter one of your recovery codes. Each one works once."
+                  : "Enter the 6-digit code from your authenticator app."}
+              </p>
+              {useRecovery ? (
+                <div className="space-y-2">
+                  <Label htmlFor="recovery-code">Recovery code</Label>
+                  <Input
+                    id="recovery-code"
+                    autoComplete="off"
+                    placeholder="xxxxx-xxxxx"
+                    value={recoveryCode}
+                    onChange={(e) => setRecoveryCode(e.target.value)}
+                    autoFocus
+                    required
+                    disabled={isLoading}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label htmlFor="two-factor-code">Code</Label>
+                  <Input
+                    id="two-factor-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="123456"
+                    value={code}
+                    onChange={(e) => setCode(cleanCode(e.target.value))}
+                    autoFocus
+                    required
+                    disabled={isLoading}
+                  />
+                </div>
+              )}
+              <Button
+                type="submit"
+                className="w-full glow-effect"
+                disabled={isLoading || (useRecovery ? !recoveryCode.trim() : code.length !== 6)}
+              >
+                {isLoading ? "Checking..." : "Verify"}
+              </Button>
+              <div className="flex justify-between text-sm">
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => {
+                    setUseRecovery(!useRecovery);
+                    setError("");
+                  }}
+                >
+                  {useRecovery ? "Use a code from your app instead" : "Use a recovery code instead"}
+                </button>
+                <button type="button" className="text-muted-foreground hover:underline" onClick={backToPassword}>
+                  Back
+                </button>
+              </div>
+            </form>
+          ) : ssoMode ? (
             <>
               <SsoSignIn initialEmail={identifier.includes("@") ? identifier : ""} onError={setError} />
               <Button
