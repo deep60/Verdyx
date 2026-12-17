@@ -191,10 +191,13 @@ Both take:
 
 | Action | Recorded when |
 |---|---|
-| `auth.register`, `auth.login` | an account is created, a sign-in succeeds (`details.method`: `password`, `google`, `github`) |
-| `auth.login_failed` | a wrong password for an existing account (no actor; `subject` is the account). Unknown addresses aren't recorded |
+| `auth.register`, `auth.login` | an account is created, a sign-in succeeds (`details.method`: `password`, `google`, `github`; `details.twoFactor`: `code` or `recovery` when two-factor was used) |
+| `auth.login_failed` | a wrong password or two-factor code for an existing account (no actor; `subject` is the account; `details.reason`: `invalid_two_factor` for a wrong code). Unknown addresses aren't recorded |
 | `auth.password_reset_requested` | a reset link was asked for an existing account |
 | `account.updated`, `account.deleted` | profile changes (`details.fields`), account deletion |
+| `account.two_factor_enabled`, `account.two_factor_disabled` | two-factor sign-in turned on or off (`details.used`: `code` or `recovery`) |
+| `account.recovery_codes_regenerated` | new recovery codes were made |
+| `account.two_factor_reset` | a Verdyx administrator turned someone's two-factor off (actor is the admin, `subject` the person) |
 | `api_key.created`, `api_key.revoked` | personal keys (`details`: name, scopes, prefix; never the key) |
 | `team.created`, `team.renamed`, `team.deleted` | |
 | `team.member.role_changed`, `team.member.removed`, `team.member.left` | `subject` is the member |
@@ -508,6 +511,33 @@ curl -X POST http://localhost:8080/api/v1/auth/login \
     "password": "StrongPassword123!"
   }'
 ```
+
+### Two-factor sign-in
+
+When the account has two-factor on, a right password without a code gets
+`401 {"error": "two_factor_required", "code": "two_factor_required"}`. Send
+the same request again with `"twoFactorCode": "123456"` (from the
+authenticator app) or `"recoveryCode": "abcde-fghjk"` (each works once). A
+wrong code is `401 {"error": "Invalid two-factor code"}` and counts toward the
+sign-in lockout.
+
+Settings, for a signed-in session only (API keys get 403):
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /users/me/two-factor` | | `enabled`, `recoveryCodesLeft` |
+| `POST /users/me/two-factor/setup` | `password` | `secret`, `otpauthUrl`, `qrSvg` (nothing is on until `enable`) |
+| `POST /users/me/two-factor/enable` | `code` | `recoveryCodes` (shown once) |
+| `POST /users/me/two-factor/disable` | `code` or `recoveryCode` | |
+| `POST /users/me/two-factor/recovery-codes` | `code` or `recoveryCode` | new `recoveryCodes`; the old ones stop working |
+
+`enable`, `disable` and `recovery-codes` start a fresh session (new cookies
+for the website, new tokens in the answer otherwise). Five wrong codes or
+passwords in 15 minutes give `429` for the rest of that window.
+
+A Verdyx administrator can turn it off for someone who lost their phone and
+their recovery codes: `POST /admin/users/two-factor-reset {"identifier":
+"<username or email>"}`. The person is signed out and emailed.
 
 ## Posting a bounty
 
