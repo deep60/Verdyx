@@ -97,11 +97,6 @@ pub async fn change_password(
 use crate::services::mailer::{self, Notice};
 use crate::services::two_factor::{self, Proof};
 
-/// Wrong codes or passwords allowed on the settings pages per 15 minutes.
-pub fn over_limit(failures: i64) -> bool {
-    failures >= 5
-}
-
 #[derive(Debug, Deserialize)]
 pub struct SetupRequest {
     pub password: String,
@@ -118,17 +113,19 @@ fn me(claims: &Claims) -> Result<Uuid, AppError> {
     Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized("Invalid token".to_string()))
 }
 
+/// Takes an attempt before anything is checked (so parallel guesses can't
+/// all pass the limit), then gives it back unless the code or password was
+/// wrong.
 async fn guard(state: &AppState, user: Uuid) -> Result<(), AppError> {
-    if over_limit(state.user_service.two_factor_failures(user).await) {
+    if !state.user_service.reserve_two_factor_attempt(user).await {
         return Err(UserError::TooManyAttempts.into());
     }
     Ok(())
 }
 
-/// Counts a wrong code or password against the limit, then passes the error on.
 async fn counted<T>(state: &AppState, user: Uuid, r: UserResult<T>) -> Result<T, AppError> {
-    if let Err(UserError::AuthenticationError(_)) = &r {
-        state.user_service.two_factor_failed(user).await;
+    if !matches!(&r, Err(UserError::AuthenticationError(_))) {
+        state.user_service.release_two_factor_attempt(user).await;
     }
     Ok(r?)
 }
@@ -173,19 +170,22 @@ pub async fn two_factor_setup(
     Json(req): Json<SetupRequest>,
 ) -> Result<Json<Value>, AppError> {
     let user = me(&claims)?;
-    guard(&state, user).await?;
     let u = state.user_service.get_user_by_id(user).await?;
+    guard(&state, user).await?;
     let right = state
         .user_service
         .auth()
         .verify_password(&req.password, &u.password_hash)
         .unwrap_or(false);
     if !right {
-        state.user_service.two_factor_failed(user).await;
         return Err(UserError::AuthenticationError("Wrong password".into()).into());
     }
-    let secret =
-        two_factor::begin_setup(&state.db_pool, state.user_service.two_factor_key(), user).await?;
+    let secret = counted(
+        &state,
+        user,
+        two_factor::begin_setup(&state.db_pool, state.user_service.two_factor_key(), user).await,
+    )
+    .await?;
     let url = two_factor::otpauth_url(&u.email, &secret);
     Ok(Json(json!({
         "secret": secret,
@@ -226,6 +226,7 @@ pub async fn two_factor_disable(
     Json(req): Json<CodeRequest>,
 ) -> Result<Json<Value>, AppError> {
     let user = me(&claims)?;
+    let proof = proof(req)?;
     guard(&state, user).await?;
     let used = counted(
         &state,
@@ -234,7 +235,7 @@ pub async fn two_factor_disable(
             &state.db_pool,
             state.user_service.two_factor_key(),
             user,
-            proof(req)?,
+            proof,
         )
         .await,
     )
@@ -250,6 +251,7 @@ pub async fn two_factor_recovery_codes(
     Json(req): Json<CodeRequest>,
 ) -> Result<Json<Value>, AppError> {
     let user = me(&claims)?;
+    let proof = proof(req)?;
     guard(&state, user).await?;
     let codes = counted(
         &state,
@@ -258,24 +260,11 @@ pub async fn two_factor_recovery_codes(
             &state.db_pool,
             state.user_service.two_factor_key(),
             user,
-            proof(req)?,
+            proof,
         )
         .await,
     )
     .await?;
     let session = after_change(&state, user, None).await?;
     Ok(Json(json!({ "recoveryCodes": codes, "session": session })))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn over_limit_after_five_failures() {
-        assert!(!over_limit(0));
-        assert!(!over_limit(4));
-        assert!(over_limit(5));
-        assert!(over_limit(9));
-    }
 }

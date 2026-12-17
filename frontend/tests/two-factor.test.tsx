@@ -70,6 +70,11 @@ describe("the sign-in code step", () => {
     expect(nextLoginStep("password", new Error("Invalid credentials"))).toBe("password");
   });
 
+  it("leaves the code step when the team requires single sign-on", () => {
+    const sso = new Error("Acme SOC requires single sign-on. Sign in with SSO.");
+    expect(nextLoginStep("code", sso)).toBe("password");
+  });
+
   it("says what went wrong on each step", () => {
     expect(loginErrorText("code", wrong)).toBe("That code didn't work. Check your app and try again.");
     expect(loginErrorText("password", new Error("Invalid credentials"))).toBe("Invalid credentials. Please try again.");

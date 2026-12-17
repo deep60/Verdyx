@@ -224,6 +224,13 @@ pub async fn login(
     let body = login_body(&payload);
     let result = forward_auth(&state, &headers, "/api/v1/auth/login", body).await;
     if matches!(&result, Err(ApiError::Rejected(m)) if m == TWO_FACTOR_REQUIRED) {
+        // Send them to their team's SSO before any code is asked for or spent.
+        if let Some(team) =
+            crate::handlers::sso::required_for_identifier(state.db.pool(), &payload.identifier)
+                .await
+        {
+            return Ok(sso_required(&team));
+        }
         return Ok(two_factor_required_response());
     }
     if let Ok((_, Json(resp))) = &result {

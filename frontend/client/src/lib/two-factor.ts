@@ -1,3 +1,5 @@
+import { isSsoRequired } from "@/lib/sso";
+
 // Two-factor sign-in: what the login page, the profile card and the admin
 // page share. The server checks everything; these decide what to show.
 
@@ -64,9 +66,14 @@ export function codesLeftText(n: number): string {
 
 export type LoginStep = "password" | "code";
 
-/** The password step moves to the code step when a code is needed; a wrong code stays there. */
+/**
+ * The password step moves to the code step when a code is needed; a wrong
+ * code stays there. A team that requires SSO sends them back to the start.
+ */
 export function nextLoginStep(step: LoginStep, err: unknown): LoginStep {
-  return isTwoFactorRequired(err) ? "code" : step;
+  if (isTwoFactorRequired(err)) return "code";
+  if (isSsoRequired(err)) return "password";
+  return step;
 }
 
 /** What the login page says after a failed attempt. */

@@ -19,16 +19,32 @@ pub const STEP_SECS: u64 = 30;
 pub const RECOVERY_ALPHABET: &str = "23456789abcdefghjkmnpqrstuvwxyz";
 pub const RECOVERY_CODES: usize = 10;
 
-/// Seals and opens stored secrets.
-pub struct SecretKey(LessSafeKey);
+/// Seals and opens stored secrets. With `TWO_FACTOR_ENCRYPTION_KEY` set,
+/// secrets sealed earlier with the JWT-derived key still open, and are
+/// re-sealed with the new key on their next use.
+pub struct SecretKey {
+    key: LessSafeKey,
+    fallback: Option<LessSafeKey>,
+}
 
 impl SecretKey {
     pub fn from_jwt_secret(jwt_secret: &str) -> Self {
-        let ikm = std::env::var("TWO_FACTOR_ENCRYPTION_KEY")
+        let jwt = Self::derive(jwt_secret.as_bytes());
+        match std::env::var("TWO_FACTOR_ENCRYPTION_KEY")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| jwt_secret.to_string());
-        Self::derive(ikm.as_bytes())
+        {
+            Some(own) => Self::with_fallback(Self::derive(own.as_bytes()), jwt),
+            None => jwt,
+        }
+    }
+
+    /// Seals with `key`; opens with `key`, else `older`.
+    pub fn with_fallback(key: SecretKey, older: SecretKey) -> Self {
+        Self {
+            key: key.key,
+            fallback: Some(older.key),
+        }
     }
 
     pub fn derive(ikm: &[u8]) -> Self {
@@ -38,7 +54,10 @@ impl SecretKey {
             .expand(&[b"two-factor"], &AES_256_GCM)
             .expect("HKDF output length matches AES-256");
         let key: UnboundKey = okm.into();
-        Self(LessSafeKey::new(key))
+        Self {
+            key: LessSafeKey::new(key),
+            fallback: None,
+        }
     }
 
     /// `v1:<base64(nonce || ciphertext || tag)>`
@@ -48,7 +67,7 @@ impl SecretKey {
             .fill(&mut nonce)
             .expect("system randomness");
         let mut buf = plain.as_bytes().to_vec();
-        self.0
+        self.key
             .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut buf)
             .expect("AES-GCM seal");
         let mut out = nonce.to_vec();
@@ -62,8 +81,14 @@ impl SecretKey {
     /// The plain secret. A value without `v1:` is a secret stored before
     /// sealing existed, returned as it is so it can be re-sealed.
     pub fn open(&self, stored: &str) -> Option<String> {
+        self.open_checked(stored).map(|(plain, _)| plain)
+    }
+
+    /// The plain secret, and whether it should be sealed again with the
+    /// current key (it was plain, or sealed with the older key).
+    pub fn open_checked(&self, stored: &str) -> Option<(String, bool)> {
         let Some(sealed) = stored.strip_prefix("v1:") else {
-            return Some(stored.to_string());
+            return Some((stored.to_string(), true));
         };
         let raw = base64::engine::general_purpose::STANDARD
             .decode(sealed)
@@ -71,12 +96,62 @@ impl SecretKey {
         if raw.len() < NONCE_LEN {
             return None;
         }
-        let (nonce, rest) = raw.split_at(NONCE_LEN);
-        let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
-        let mut buf = rest.to_vec();
-        let plain = self.0.open_in_place(nonce, Aad::empty(), &mut buf).ok()?;
-        String::from_utf8(plain.to_vec()).ok()
+        if let Some(plain) = open_with(&self.key, &raw) {
+            return Some((plain, false));
+        }
+        let plain = open_with(self.fallback.as_ref()?, &raw)?;
+        Some((plain, true))
     }
+}
+
+fn open_with(key: &LessSafeKey, raw: &[u8]) -> Option<String> {
+    let (nonce, rest) = raw.split_at(NONCE_LEN);
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+    let mut buf = rest.to_vec();
+    let plain = key.open_in_place(nonce, Aad::empty(), &mut buf).ok()?;
+    String::from_utf8(plain.to_vec()).ok()
+}
+
+/// Google and GitHub sign-in are refused while two-factor is on (they'd skip
+/// the code). A team's own SSO is allowed: its identity provider handles
+/// the second factor.
+pub fn provider_allowed(provider: &str, two_factor_on: bool) -> bool {
+    !two_factor_on || provider == "sso"
+}
+
+/// Takes one attempt from a limit before checking anything, so parallel
+/// requests can't all slip under it. False once `limit` are taken in the
+/// window. If Redis is down, allows it.
+pub async fn reserve_attempt(
+    conn: &mut redis::aio::ConnectionManager,
+    key: &str,
+    limit: i64,
+    window_secs: i64,
+) -> bool {
+    use redis::AsyncCommands;
+    match conn.incr::<_, _, i64>(key, 1).await {
+        Ok(n) => {
+            if n == 1 {
+                let _ = conn.expire::<_, ()>(key, window_secs).await;
+            }
+            if n > limit {
+                // A refused request isn't an attempt: keep the count at the limit.
+                let _ = conn.decr::<_, _, i64>(key, 1).await;
+                return false;
+            }
+            true
+        }
+        Err(e) => {
+            tracing::warn!("attempt limit unavailable: {e}");
+            true
+        }
+    }
+}
+
+/// Gives back an attempt that didn't fail.
+pub async fn release_attempt(conn: &mut redis::aio::ConnectionManager, key: &str) {
+    use redis::AsyncCommands;
+    let _ = conn.decr::<_, _, i64>(key, 1).await;
 }
 
 /// A new secret: 20 random bytes, base32 as authenticator apps expect.
@@ -258,6 +333,27 @@ pub async fn begin_setup(pool: &PgPool, key: &SecretKey, user: Uuid) -> UserResu
     Ok(secret)
 }
 
+/// Turns it on only if the secret the code was checked against is still the
+/// stored one (a setup in another tab may have replaced it).
+pub(crate) async fn turn_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: Uuid,
+    checked: &str,
+    step: i64,
+) -> UserResult<bool> {
+    let on = sqlx::query(
+        "UPDATE users SET two_factor_enabled = TRUE, two_factor_last_step = $2
+         WHERE id = $1 AND NOT two_factor_enabled AND two_factor_secret = $3",
+    )
+    .bind(user)
+    .bind(step)
+    .bind(checked)
+    .execute(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(on.rows_affected() == 1)
+}
+
 async fn store_recovery_codes(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user: Uuid,
@@ -291,23 +387,18 @@ pub async fn finish_setup(
     if enabled {
         return Err(UserError::Conflict("Two-factor is already on".into()));
     }
-    let secret = stored
-        .and_then(|s| key.open(&s))
+    let stored =
+        stored.ok_or_else(|| UserError::ValidationError("Start two-factor setup first".into()))?;
+    let secret = key
+        .open(&stored)
         .ok_or_else(|| UserError::ValidationError("Start two-factor setup first".into()))?;
     let step = check_code(&secret, code, now(), last)
         .ok_or_else(|| UserError::AuthenticationError(INVALID.into()))?;
     let mut tx = pool.begin().await.map_err(db)?;
-    let on = sqlx::query(
-        "UPDATE users SET two_factor_enabled = TRUE, two_factor_last_step = $2
-         WHERE id = $1 AND NOT two_factor_enabled",
-    )
-    .bind(user)
-    .bind(step)
-    .execute(&mut *tx)
-    .await
-    .map_err(db)?;
-    if on.rows_affected() == 0 {
-        return Err(UserError::Conflict("Two-factor is already on".into()));
+    if !turn_on(&mut tx, user, &stored, step).await? {
+        return Err(UserError::Conflict(
+            "Setup changed in another window. Start again.".into(),
+        ));
     }
     let codes = store_recovery_codes(&mut tx, user).await?;
     tx.commit().await.map_err(db)?;
@@ -325,12 +416,12 @@ pub async fn verify(pool: &PgPool, key: &SecretKey, user: Uuid, proof: Proof) ->
         Proof::Code(code) => {
             let stored = stored
                 .ok_or_else(|| UserError::DatabaseError("two-factor secret missing".into()))?;
-            let secret = key
-                .open(&stored)
+            let (secret, reseal) = key
+                .open_checked(&stored)
                 .ok_or_else(|| UserError::DatabaseError("two-factor secret unreadable".into()))?;
             let step = check_code(&secret, &code, now(), last)
                 .ok_or_else(|| UserError::AuthenticationError(INVALID.into()))?;
-            let resealed = (!stored.starts_with("v1:")).then(|| key.seal(&secret));
+            let resealed = reseal.then(|| key.seal(&secret));
             // Only one request can claim a step.
             let claimed = sqlx::query(
                 "UPDATE users SET two_factor_last_step = $2,
@@ -531,6 +622,82 @@ mod tests {
     }
 
     #[test]
+    fn a_key_override_still_opens_secrets_sealed_before_it() {
+        let jwt = SecretKey::derive(b"jwt secret");
+        let sealed = jwt.seal("JBSWY3DPEHPK3PXP");
+        let both = SecretKey::with_fallback(
+            SecretKey::derive(b"override"),
+            SecretKey::derive(b"jwt secret"),
+        );
+        assert_eq!(
+            both.open_checked(&sealed),
+            Some(("JBSWY3DPEHPK3PXP".to_string(), true))
+        );
+        let fresh = both.seal("JBSWY3DPEHPK3PXP");
+        assert_eq!(
+            both.open_checked(&fresh),
+            Some(("JBSWY3DPEHPK3PXP".to_string(), false))
+        );
+        // Without an override nothing needs re-sealing.
+        assert_eq!(
+            jwt.open_checked(&sealed),
+            Some(("JBSWY3DPEHPK3PXP".to_string(), false))
+        );
+        assert_eq!(
+            jwt.open_checked("JBSWY3DPEHPK3PXP"),
+            Some(("JBSWY3DPEHPK3PXP".to_string(), true))
+        );
+    }
+
+    #[test]
+    fn sso_still_works_with_two_factor_but_google_and_github_dont() {
+        assert!(provider_allowed("sso", true));
+        assert!(!provider_allowed("google", true));
+        assert!(!provider_allowed("github", true));
+        assert!(provider_allowed("google", false));
+    }
+
+    /// Against a real Redis: `USER_SERVICE_REDIS_URL=… cargo test parallel_guesses`.
+    #[tokio::test]
+    async fn parallel_guesses_get_at_most_the_limit() {
+        let Ok(url) = std::env::var("USER_SERVICE_REDIS_URL") else {
+            eprintln!("skipping: USER_SERVICE_REDIS_URL not set");
+            return;
+        };
+        let client = redis::Client::open(url).unwrap();
+        let conn = redis::aio::ConnectionManager::new(client).await.unwrap();
+        let key = format!("test_attempts:{}", uuid::Uuid::new_v4());
+        let tries = (0..40).map(|_| {
+            let mut c = conn.clone();
+            let k = key.clone();
+            tokio::spawn(async move { reserve_attempt(&mut c, &k, 5, 900).await })
+        });
+        let mut allowed = 0;
+        for t in tries {
+            if t.await.unwrap() {
+                allowed += 1;
+            }
+        }
+        assert_eq!(allowed, 5);
+        // A success gives its attempt back.
+        let mut c = conn.clone();
+        release_attempt(&mut c, &key).await;
+        assert!(reserve_attempt(&mut c, &key, 5, 900).await);
+        assert!(!reserve_attempt(&mut c, &key, 5, 900).await);
+        let ttl: i64 = redis::cmd("TTL")
+            .arg(&key)
+            .query_async(&mut c)
+            .await
+            .unwrap();
+        assert!(ttl > 0 && ttl <= 900);
+        let _: () = redis::cmd("DEL")
+            .arg(&key)
+            .query_async(&mut c)
+            .await
+            .unwrap();
+    }
+
+    #[test]
     fn qr_is_an_svg() {
         let svg = qr_svg(&otpauth_url("ana@example.com", "JBSWY3DPEHPK3PXP"));
         assert!(svg.contains("<svg") && svg.contains("</svg>"));
@@ -579,7 +746,14 @@ mod tests {
         };
         let now = || chrono::Utc::now().timestamp() as u64;
 
+        // A setup started in another tab after the code was checked: the
+        // key that was checked is no longer stored, so nothing turns on.
+        begin_setup(&pool, &key, user).await.unwrap();
+        let checked = stored().await.unwrap();
         let secret = begin_setup(&pool, &key, user).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        assert!(!turn_on(&mut tx, user, &checked, 1).await.unwrap());
+        tx.rollback().await.unwrap();
         assert!(stored().await.unwrap().starts_with("v1:"));
         assert!(finish_setup(&pool, &key, user, "000000").await.is_err());
         let codes = finish_setup(&pool, &key, user, &code_at(&secret, now()))

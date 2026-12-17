@@ -18,13 +18,16 @@ You get an email whenever two-factor is turned on or off.
 Google and GitHub sign-in stop working while two-factor is on: sign in with
 your password and a code. If you only ever used Google or GitHub, set a
 password first with **Forgot password?** on the sign-in page. Team single
-sign-on is unaffected; your identity provider handles its own second factor.
+sign-on keeps working; your team's identity provider handles its own second
+factor. If your team requires SSO, the sign-in page sends you there before
+asking for a code.
 
 ## Signing in
 
 After your password, the sign-in page asks for the code. Choose **Use a
 recovery code instead** if you don't have your phone. A wrong code counts
-toward the same 15-minute lockout as a wrong password.
+toward the same 15-minute lockout as a wrong password, and an account gets at
+most 10 wrong codes in 15 minutes however its name is typed.
 
 ## Recovery codes
 
@@ -42,10 +45,11 @@ emailed, and can turn it on again.
 - Codes follow RFC 6238 (TOTP): 6 digits, 30-second steps, SHA-1. The step
   before and after are accepted for clock drift, and a code is never
   accepted twice.
-- The app's key is stored encrypted (AES-256-GCM). The key that encrypts it
-  comes from `TWO_FACTOR_ENCRYPTION_KEY`, or else the JWT signing key.
-  Changing whichever is used makes existing two-factor setups unreadable, so
-  set `TWO_FACTOR_ENCRYPTION_KEY` once and keep it.
+- The app's key is stored encrypted (AES-256-GCM), with a key derived from
+  the JWT signing key. Setting `TWO_FACTOR_ENCRYPTION_KEY` gives two-factor
+  its own key, so the JWT key can later change without breaking it. Setups
+  made before it was set still work, and move to it on their next sign-in.
+  Once set, keep it: changing or removing it breaks the setups using it.
 - Recovery codes are stored as SHA-256 hashes.
 - Turning it off or making new recovery codes needs a code or a recovery
   code, not just a signed-in session. Five wrong codes or passwords on these

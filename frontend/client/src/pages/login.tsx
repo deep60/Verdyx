@@ -57,12 +57,14 @@ export default function Login() {
       setLocation(getRedirectTarget());
     } catch (err) {
       const next = nextLoginStep(step, err);
-      if (next !== step) {
+      if (isSsoRequired(err)) {
         setStep(next);
-      } else if (isSsoRequired(err)) {
+        setPassword("");
         // The team requires its identity provider: switch to that.
         setError((err as Error).message);
         setSsoMode(true);
+      } else if (next !== step) {
+        setStep(next);
       } else {
         setError(loginErrorText(step, err));
         setCode("");

@@ -266,8 +266,25 @@ impl UserService {
                 .ok_or_else(|| {
                     UserError::AuthenticationError(two_factor::TWO_FACTOR_REQUIRED.to_string())
                 })?;
+            // Counted per account (not per name typed) and reserved before
+            // checking, so parallel guesses can't slip past the limit.
+            let limit_key = format!("2fa_login:{}", user.id);
+            let mut conn = self.redis_conn.clone();
+            if !two_factor::reserve_attempt(
+                &mut conn,
+                &limit_key,
+                MAX_LOGIN_FAILURES,
+                LOGIN_FAILURE_WINDOW_SECS,
+            )
+            .await
+            {
+                return Err(UserError::TooManyAttempts);
+            }
             match two_factor::verify(&self.db_pool, &self.two_factor_key, user.id, proof).await {
-                Ok(u) => used = Some(u),
+                Ok(u) => {
+                    let _ = conn.del::<_, ()>(&limit_key).await;
+                    used = Some(u);
+                }
                 Err(e) => {
                     self.record_login_failure(&identifier).await;
                     return Err(e);
@@ -341,7 +358,7 @@ impl UserService {
         }
         // The provider proves who someone is, not that they hold the second
         // factor, so it can't stand in for it.
-        if user.two_factor_enabled {
+        if !two_factor::provider_allowed(provider.as_str(), user.two_factor_enabled) {
             return Err(UserError::AuthenticationError(
                 "This account uses two-factor authentication. Sign in with your password and code."
                     .to_string(),
@@ -375,12 +392,8 @@ impl UserService {
         if !user.is_active {
             return Err(UserError::Unauthorized("Account is suspended".to_string()));
         }
-        if user.two_factor_enabled {
-            return Err(UserError::AuthenticationError(
-                "This account uses two-factor authentication. Sign in with your password and code."
-                    .to_string(),
-            ));
-        }
+        // The team's identity provider handles its own second factor.
+        debug_assert!(two_factor::provider_allowed("sso", user.two_factor_enabled));
         self.issue_session(&user).await
     }
 
@@ -714,23 +727,17 @@ impl UserService {
         Ok(())
     }
 
-    /// Wrong two-factor codes or passwords on the settings pages in the
-    /// current 15 minutes. Separate from the sign-in lockout.
-    pub async fn two_factor_failures(&self, user_id: Uuid) -> i64 {
+    /// Takes one of the 5 wrong-code-or-password attempts the two-factor
+    /// settings allow per 15 minutes. Separate from the sign-in lockout.
+    pub async fn reserve_two_factor_attempt(&self, user_id: Uuid) -> bool {
         let mut conn = self.redis_conn.clone();
-        conn.get::<_, Option<i64>>(format!("2fa_attempts:{user_id}"))
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(0)
+        two_factor::reserve_attempt(&mut conn, &format!("2fa_attempts:{user_id}"), 5, 900).await
     }
 
-    pub async fn two_factor_failed(&self, user_id: Uuid) {
-        let key = format!("2fa_attempts:{user_id}");
+    /// Gives an attempt back when it wasn't a wrong code or password.
+    pub async fn release_two_factor_attempt(&self, user_id: Uuid) {
         let mut conn = self.redis_conn.clone();
-        if let Ok(1) = conn.incr::<_, _, i64>(&key, 1).await {
-            let _ = conn.expire::<_, ()>(&key, 900).await;
-        }
+        two_factor::release_attempt(&mut conn, &format!("2fa_attempts:{user_id}")).await;
     }
 
     /// Logout user
