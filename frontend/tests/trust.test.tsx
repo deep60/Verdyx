@@ -29,6 +29,11 @@ describe("trust page", () => {
     expect(where).toMatch(/Oracle Cloud \(India\).*Cloudflare R2/);
   });
 
+  it("lists two-factor sign-in as in place", () => {
+    expect(trust).not.toContain("No two-factor sign-in");
+    expect(trust).toContain("two-factor sign-in with an authenticator app");
+  });
+
   it("links to the policies it summarises", () => {
     for (const href of ["/privacy", "/sla", "/status", "/benchmark", "/.well-known/security.txt"]) {
       expect(renderToStaticMarkup(<TrustContent />)).toContain(`href="${href}"`);
