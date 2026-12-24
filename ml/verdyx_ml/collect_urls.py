@@ -86,9 +86,12 @@ class Feed:
 
 # Checked 2026-12-11. openphish.com/feed.txt redirects to this GitHub copy.
 OPENPHISH = Feed("openphish", "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt", parse_lines)
+# The project's own download host. Its GitHub repo splits each list into numbered
+# files, so the old raw link is a 404 (checked 2026-12-24). The list is short,
+# a few links a day, and is empty until the day's first one.
 PHISHING_DATABASE = Feed(
     "phishing_database",
-    "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-links-NEW-today.txt",
+    "https://phish.co.za/latest/phishing-links-NEW-today.txt",
     parse_lines,
 )
 FEEDS = [OPENPHISH, PHISHING_DATABASE]
