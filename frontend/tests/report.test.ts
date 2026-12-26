@@ -4,6 +4,7 @@ import {
   decidedBy,
   engineFacts,
   engineRole,
+  familyLine,
   flaggedSummary,
   isMacMetadata,
   markdownReport,
@@ -190,6 +191,52 @@ describe("scan report", () => {
     expect(md).toContain("| URLhaus | No record | — | Why no vote: Not listed on URLhaus |");
     expect(md).not.toContain("should-not-appear");
     expect(md).not.toMatch(/ETH|stake/i);
+  });
+});
+
+describe("malware family", () => {
+  const model = engine("Verdyx PE Model", {
+    verdict: "malicious",
+    metadata: { likely_family: "AgentTesla", likely_family_probability: 0.94 },
+  });
+  const bazaar = engine("MalwareBazaar", { verdict: "malicious", metadata: { malware_family: "Formbook" } });
+
+  it("shows the model's guess as a guess", () => {
+    expect(engineFacts(model)).toContainEqual({
+      label: "Likely family",
+      value: "AgentTesla (model guess, 94%)",
+      tone: "warning",
+    });
+  });
+
+  it("prefers a known sample, then the model", () => {
+    expect(familyLine([model, bazaar], "malicious")).toBe("Malware family: Formbook (known sample)");
+    expect(familyLine([model], "suspicious")).toBe("Likely family: AgentTesla (Windows program model, 94%)");
+  });
+
+  it("says nothing for a clean verdict, an advisory model or no family", () => {
+    expect(familyLine([model, bazaar], "clean")).toBeNull();
+    const advisory = engine("Verdyx PE Model", {
+      verdict: "unknown",
+      vote: "advisory",
+      metadata: { likely_family: "AgentTesla", likely_family_probability: 0.94 },
+    });
+    expect(familyLine([advisory], "malicious")).toBeNull();
+    expect(familyLine([engine("YARA", { verdict: "malicious" })], "malicious")).toBeNull();
+  });
+
+  it("puts the family in the Markdown export", () => {
+    const md = markdownReport(
+      {
+        submissionId: "id-2",
+        target: "invoice.exe",
+        targetType: "file",
+        consensus: { finalVerdict: "malicious", totalVotes: 3, flaggedVotes: 2 },
+        analyses: [model],
+      },
+      new Date("2026-01-01T00:00:00Z"),
+    );
+    expect(md).toContain("Likely family: AgentTesla (Windows program model, 94%)");
   });
 });
 

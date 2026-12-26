@@ -117,13 +117,33 @@ button. Setup guides: [Slack](../integrations/slack.md),
 
 | Event | When | `data` |
 |---|---|---|
-| `analysis.completed` | A scan you submitted finished | `submissionId`, `status`, `type` (`file`, `url` or `email`), `target` (file name or URL), `sha256`, `isMalicious`, `confidence`, `engineResults` (how many engine results), `teamId`, `auditGrade` (the Android or iOS security audit's grade, `A`–`F`, or null), `wasMalicious` (null), `reportUrl` |
+| `analysis.completed` | A scan you submitted finished | `submissionId`, `status`, `type` (`file`, `url` or `email`), `target` (file name or URL), `sha256`, `isMalicious`, `confidence`, `engineResults` (how many engine results), `teamId`, `auditGrade` (the Android or iOS security audit's grade, `A`–`F`, or null), `family` (see [Malware family](#malware-family)), `wasMalicious` (null), `reportUrl` |
 | `analysis.updated` | A finished scan's verdict changed, for example when a sandbox report arrives later | The same as `analysis.completed`, with `wasMalicious` set to the verdict before the change |
 | `livehunt.match` | One of your live hunts matched a new upload | `huntId`, `huntName`, `teamId`, `submissionId`, `rules` (the rule names that matched), `target`, `sha256`, `reportUrl` |
 | `audit.event` | An entry was added to your audit log, or your team's. Only by name, and not for Slack or Teams | One audit entry; see [Streaming the audit log](#streaming-the-audit-log) |
 | `webhook.test` | Only from the Test button | What the test request sent |
 
 Events go to the person who caused them: the uploader for `analysis.*`, the hunt's owner for `livehunt.match`. Team destinations also get every event whose `teamId` is their team. Anonymous scans send nothing. For the full engine-by-engine result, call `GET /api/v1/submissions/{submissionId}/consensus` and `/analyses` with an API key.
+
+### Malware family
+
+`family` names the malware family of a malicious scan, or is null:
+
+```json
+{ "name": "Formbook", "source": "known_sample", "confidence": null }
+{ "name": "agenttesla", "source": "model", "confidence": 0.94 }
+```
+
+- `known_sample`: a curated list names the family: MalwareBazaar for a
+  file's hash, or a URL feed's listing. This wins when both are available.
+- `model`: the Windows program model's family guess for a file it flagged. It
+  only names a family when it is confident: `confidence` is the calibrated
+  chance the name is right, and names are shown only where at least 90% of them
+  were right on held-out data. Family names follow EMBER2024's labels (usually
+  lower case).
+
+A family never changes the verdict. Splunk receives it in the event; Sentinel
+has it in the `Data` column.
 
 ## What a delivery looks like
 

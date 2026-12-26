@@ -33,6 +33,7 @@ import { ErrorState } from "@/components/error-state";
 import type { ApiSubmission, ApiAnalysis, ApiConsensus } from "@/lib/api-types";
 import {
   decidedBy,
+  familyLine,
   engineFacts,
   engineRole,
   notVotingSummary,
@@ -397,6 +398,11 @@ export default function AnalysisDetails() {
                       {verdict.label}
                     </h2>
                     <p className="mt-2 text-foreground/90">{flaggedSummary(consensus)}.</p>
+                    {familyLine(analyses, consensus.finalVerdict) && (
+                      <p className="mt-2 font-medium text-foreground" data-testid="text-family">
+                        {familyLine(analyses, consensus.finalVerdict)}
+                      </p>
+                    )}
                     {decidedBy(consensus) && (
                       <p className="mt-2 text-sm text-destructive">
                         {decidedBy(consensus)} A match in a curated malware list decides the verdict.

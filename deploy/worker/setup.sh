@@ -82,7 +82,8 @@ cat <<EOF
 
 Done. Next:
   1. Copy the model bundle into $dest/ml-models/pe
-     (model.txt, calibration.json, bundle.json, report.md).
+     (model.txt, calibration.json, bundle.json, report.md, and
+     family-model.txt, family.json if you trained with --families).
   2. Start:   cd $dest && sudo docker compose up -d
   3. On the MAIN VM, add to /opt/verdyx/.env:
        ENABLE_CLAMAV=true

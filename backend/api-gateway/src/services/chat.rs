@@ -229,6 +229,20 @@ fn facts(envelope: &Value) -> Vec<(&'static str, String)> {
             if let Some(n) = data["engineResults"].as_u64() {
                 out.push(("Engines", n.to_string()));
             }
+            if let Some(name) = text(&data["family"], "name") {
+                let how = match (
+                    text(&data["family"], "source"),
+                    data["family"]["confidence"].as_f64(),
+                ) {
+                    (Some("known_sample"), _) => "known sample".to_string(),
+                    (_, Some(c)) => format!("likely, {}%", (c * 100.0).round() as i64),
+                    _ => "likely".to_string(),
+                };
+                out.push((
+                    "Family",
+                    format!("{} ({how})", defang_hosts(&cut(name, 60))),
+                ));
+            }
             if let Some(g) = text(data, "auditGrade") {
                 out.push(("Security audit", format!("Grade {}", cut(g, 2))));
             }
@@ -496,6 +510,27 @@ mod tests {
         );
         let out = slack_message(&hunt).to_string();
         assert!(!out.contains("<!here>") && !out.contains("<@U1>"), "{out}");
+    }
+
+    #[test]
+    fn scan_facts_name_the_family() {
+        let known = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "target": "a.exe",
+                   "family": {"name": "Formbook", "source": "known_sample", "confidence": null}}),
+        );
+        assert!(facts(&known).contains(&("Family", "Formbook (known sample)".to_string())));
+        let model = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "target": "a.exe",
+                   "family": {"name": "AgentTesla", "source": "model", "confidence": 0.94}}),
+        );
+        assert!(facts(&model).contains(&("Family", "AgentTesla (likely, 94%)".to_string())));
+        let none = env(
+            "analysis.completed",
+            json!({"isMalicious": true, "family": null}),
+        );
+        assert!(facts(&none).iter().all(|(k, _)| *k != "Family"));
     }
 
     #[test]
