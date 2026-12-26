@@ -84,6 +84,43 @@ The report includes:
 - a calibration table, month-by-month drift, per file type, and the biggest
   malware families
 
+### Malware family labels
+
+Add `--families` to also train the family model, which names the likely
+family of a flagged file ("likely agenttesla, 94%"):
+
+```bash
+python -m verdyx_ml.train_pe --data-dir ~/ember2024 --out-dir ./bundle --families
+```
+
+To add it to a bundle you already have, without retraining the verdict model
+(it reuses the cached features; pass the same `--train-sample` as before):
+
+```bash
+python -m verdyx_ml.family --data-dir ~/ember2024 --bundle-dir ./bundle
+```
+
+It is a second LightGBM model, trained only on malicious files that EMBER2024
+labels with a family, on the same time split. It picks one of the 100 most
+common families (each needs 50 or more training files) or "other". It never
+decides whether a file is malicious: the service asks it only about files the
+verdict model flagged.
+
+A wrong family is worse than none, so it names a family only when confident:
+the threshold is set on the calibration weeks so that at least 90% of the
+names shown there were right. Its gate, on the test weeks: at least 90% of
+shown names right, and at least half of the files from a known family named
+correctly. A family model that fails its gate is installed but its names are
+not shown. `report.md` gets a **Malware families** section: how often names
+were right, how many files got one, how often a family the model never saw
+was given a name anyway, and precision and recall per family.
+
+It adds two files to the bundle: `family-model.txt` and `family.json`. Flags:
+`--family-classes`, `--family-min-count`, `--family-max-per-class` (training
+files kept per family, default 5000, which bounds time and memory),
+`--family-min-precision`, `--min-family-test-precision`,
+`--min-family-test-coverage`.
+
 ## Deploy it
 
 The service runs on the **worker**, an Always Free Ampere A1 VM next to the main
@@ -97,7 +134,10 @@ sent to the service.
 
 To update the model, replace the bundle files in
 `/opt/verdyx-worker/ml-models/pe` on the worker and run
-`sudo docker restart verdyx-ml-service`. The image itself is rebuilt by CI and kept
+`sudo docker restart verdyx-ml-service`. The family model's two files go in
+the same folder; `/health` shows `pe_model.family` once it is loaded, and
+flagged Windows programs then show "Likely family" on their report and in
+webhooks (`family`, with `source: "model"`). The image itself is rebuilt by CI and kept
 up to date by Watchtower.
 
 Settings on the engine side, in `.env`:
