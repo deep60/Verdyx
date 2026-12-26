@@ -323,6 +323,80 @@ def train_families(
     return meta
 
 
+# ── Serving ───────────────────────────────────────────────────────────────────
+
+
+class FamilyModel:
+    """A loaded family model. Asked only about files the PE model flagged."""
+
+    def __init__(self, bundle_dir: Path):
+        import lightgbm as lgb
+
+        meta = json.loads((bundle_dir / FAMILY_META_FILE).read_text())
+        if meta.get("format") != FAMILY_FORMAT:
+            raise ValueError(f"family model format {meta.get('format')} is not {FAMILY_FORMAT}")
+        if meta.get("feature_layout") != feature_layout_hash():
+            raise ValueError("family model feature layout does not match this extractor")
+        self.meta = meta
+        self.classes: list[str] = list(meta["classes"])
+        if len(self.classes) < 3 or self.classes[-1] != OTHER:
+            raise ValueError("family model classes must be two or more families, then \"other\"")
+        self.threshold = float(meta["threshold"])
+        self.calibrate = IsotonicCalibrator.from_json(meta["calibration"])
+        self.booster = lgb.Booster(model_file=str(bundle_dir / FAMILY_MODEL_FILE))
+        if self.booster.num_model_per_iteration() != len(self.classes):
+            raise ValueError("family model and family.json disagree on the number of classes")
+
+    @property
+    def version(self) -> str:
+        return self.meta["model_version"]
+
+    @property
+    def quality_gate_passed(self) -> bool:
+        return bool(self.meta.get("quality_gate", {}).get("passed"))
+
+    def guess(self, x: np.ndarray) -> dict[str, Any] | None:
+        """The likely family of one feature row, or None when not confident."""
+        p = self.booster.predict(x.reshape(1, -1))[0]
+        top = int(np.argmax(p))
+        if top == len(self.classes) - 1:
+            return None
+        confidence = float(self.calibrate(float(p[top])))
+        if confidence < self.threshold:
+            return None
+        return {
+            "name": self.classes[top],
+            "probability": round(confidence, 4),
+            "quality_gate_passed": self.quality_gate_passed,
+            "model_version": self.version,
+        }
+
+    def status(self) -> dict[str, Any]:
+        test = self.meta.get("evaluation", {}).get("test", {})
+        return {
+            "loaded": True,
+            "model_version": self.version,
+            "quality_gate_passed": self.quality_gate_passed,
+            "families": len(self.classes) - 1,
+            "test_precision": test.get("precision"),
+            "test_coverage": test.get("coverage"),
+        }
+
+
+def load_family(bundle_dir: Path) -> tuple[FamilyModel | None, str | None]:
+    """The bundle's family model, or why there is none. Never raises: a bad
+    family model must not stop the PE model from serving."""
+    if not (bundle_dir / FAMILY_MODEL_FILE).exists():
+        return None, "no family model in this bundle"
+    try:
+        return FamilyModel(bundle_dir), None
+    except Exception as e:
+        import logging
+
+        logging.getLogger("verdyx_ml").exception("failed to load the family model")
+        return None, f"family model in {bundle_dir} is unusable: {e}"
+
+
 # ── Report ────────────────────────────────────────────────────────────────────
 
 

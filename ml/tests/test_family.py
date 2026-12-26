@@ -152,3 +152,87 @@ def test_threshold_is_the_lowest_that_keeps_names_right_often_enough():
     assert choose_threshold(cal, ok, 0.9) == 0.8  # 2 of 2 right; 0.7 would make it 2 of 3
     assert choose_threshold(np.array([0.5, 0.5]), np.array([1, 0]), 0.9) == 1.01  # a tie can't be split
     assert choose_threshold(np.array([]), np.array([]), 0.9) == 1.01
+
+
+# ── Serving ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def serve():
+    from verdyx_ml.server import make_server
+
+    servers = []
+
+    def start(bundle_dir):
+        srv = make_server("127.0.0.1", 0, bundle_dir)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        servers.append(srv)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    yield start
+    for s in servers:
+        s.shutdown()
+
+
+def _score(url, data):
+    req = urllib.request.Request(url + "/v1/pe/score", data=data, method="POST",
+                                 headers={"Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def _health(url):
+    with urllib.request.urlopen(url + "/health") as r:
+        return json.loads(r.read())
+
+
+def test_service_names_the_family_of_a_flagged_file(serve, family_bundle):
+    url = serve(family_bundle)
+    rng = random.Random(77)
+    status, body = _score(url, family_pe("emotet", rng))
+    assert status == 200 and body["verdict"] in ("malicious", "suspicious")
+    assert body["family"]["name"] == "emotet"
+    assert 0 < body["family"]["probability"] <= 1
+    assert body["family"]["quality_gate_passed"] is True
+    assert body["family"]["model_version"] == "pe-fam-families"
+
+    status, clean = _score(url, sample_pe(False, rng))
+    assert status == 200 and clean["verdict"] == "benign"
+    assert "family" in clean and clean["family"] is None
+
+    fam = _health(url)["pe_model"]["family"]
+    assert fam["loaded"] is True and fam["families"] == 3 and fam["quality_gate_passed"] is True
+
+
+def test_service_without_a_family_model_omits_the_field(serve, trained_bundle):
+    url = serve(trained_bundle)
+    status, body = _score(url, sample_pe(True, random.Random(3)))
+    assert status == 200 and "family" not in body
+    assert _health(url)["pe_model"]["family"] == {"loaded": False, "reason": "no family model in this bundle"}
+
+
+def test_a_family_model_with_another_layout_is_refused(serve, family_bundle, tmp_path):
+    bad = tmp_path / "bad"
+    shutil.copytree(family_bundle, bad)
+    meta = json.loads((bad / "family.json").read_text())
+    meta["feature_layout"] = "0" * 16
+    (bad / "family.json").write_text(json.dumps(meta))
+    url = serve(bad)
+    status, body = _score(url, family_pe("qakbot", random.Random(4)))
+    assert status == 200 and "family" not in body
+    fam = _health(url)["pe_model"]["family"]
+    assert fam["loaded"] is False and "feature layout" in fam["reason"]
+
+
+def test_family_errors_do_not_break_scoring(serve, family_bundle, monkeypatch):
+    from verdyx_ml import family
+
+    def broken(self, x):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(family.FamilyModel, "guess", broken)
+    status, body = _score(serve(family_bundle), family_pe("emotet", random.Random(5)))
+    assert status == 200 and body["verdict"] in ("malicious", "suspicious") and body["family"] is None

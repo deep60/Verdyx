@@ -1,7 +1,10 @@
 """HTTP service that scores Windows programs and URLs with the trained models.
 
     GET  /health         status, version and quality gate of each model
-    POST /v1/pe/score    body: the file's raw bytes (application/octet-stream)
+    POST /v1/pe/score    body: the file's raw bytes (application/octet-stream).
+                         With a family model in the bundle, a flagged file's
+                         answer has "family": its likely malware family, or
+                         null when the family model isn't confident.
     POST /v1/url/score   body: JSON {"url", "final_url", "redirects", "html"}
     POST /v1/pe/features body: the file's raw bytes. Answers the EMBER2024
                          feature vector (NaN as null) and its layout id, for
@@ -39,6 +42,7 @@ import numpy as np
 from . import __version__
 from .bundle import MODEL_FILE, BundleMeta, read_calibration, read_meta
 from .explain import explain
+from .family import load_family
 from .featureset import featureset_id
 from .pe_features import PE_FEATURES, extract
 from .url_features import URL_FEATURES
@@ -95,6 +99,17 @@ class PeModel:
         self.calibrate = read_calibration(bundle_dir)
         self.booster = lgb.Booster(model_file=str(bundle_dir / MODEL_FILE))
         self.thresholds = self.meta.thresholds
+        self.family, self.family_error = load_family(bundle_dir)
+
+    def _family(self, verdict: str, x: np.ndarray) -> dict[str, Any] | None:
+        """The likely family, only for a file the model flagged."""
+        if self.family is None or verdict not in ("malicious", "suspicious"):
+            return None
+        try:
+            return self.family.guess(x)
+        except Exception:
+            log.exception("family model failed; scoring without it")
+            return None
 
     def score(self, data: bytes) -> dict[str, Any]:
         started = time.perf_counter()
@@ -109,20 +124,25 @@ class PeModel:
         raw = float(self.booster.predict(x)[0])
         contrib = self.booster.predict(x, pred_contrib=True)[0]
         prob = float(self.calibrate(raw))
-        return {
+        verdict = _verdict(raw, self.thresholds)
+        out = {
             "applicable": True,
-            "verdict": _verdict(raw, self.thresholds),
+            "verdict": verdict,
             "probability": round(prob, 6),
             "raw_score": round(raw, 6),
             "thresholds": _thresholds(self.thresholds),
             "explanation": explain(contrib, ext.vector, ext.raw),
             "model_version": self.meta.version,
             "quality_gate_passed": self.meta.quality_gate_passed,
-            "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
         }
+        if self.family is not None:
+            out["family"] = self._family(verdict, x)
+        out["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        return out
 
     def status(self) -> dict[str, Any]:
-        return _status(self.meta)
+        family = self.family.status() if self.family else {"loaded": False, "reason": self.family_error}
+        return {**_status(self.meta), "family": family}
 
 
 class UrlModel:
@@ -341,6 +361,10 @@ def make_server(
                      "passed" if m.meta.quality_gate_passed else "FAILED")
             # Warm up so the first real request isn't slow.
             m.booster.predict(np.zeros((1, m.booster.num_feature()), dtype=np.float32))
+            if getattr(m, "family", None) is not None:
+                m.family.booster.predict(np.zeros((1, m.family.booster.num_feature()), dtype=np.float32))
+                log.info("loaded family model %s (quality gate %s)", m.family.version,
+                         "passed" if m.family.quality_gate_passed else "FAILED")
         else:
             log.warning("%s model: %s; its endpoint returns 503 until a bundle is installed", name, err)
     handler = type(
