@@ -56,6 +56,16 @@ DEFAULT_FAMILY_GATE = {
 # full EMBER run doesn't hold every malicious file in memory at once.
 MAX_EVAL_ROWS = 200_000
 
+# "other" holds every long-tail family, so it keeps this many times the rows
+# of a named family: too few and the model names unseen families instead.
+OTHER_CAP_FACTOR = 10
+
+# The ML service runs in a 1 GB container beside the PE model. A multiclass
+# model has one tree per class per round, and loading one takes a few times
+# its file size, so a bigger model is refused rather than risk taking PE
+# scoring down with it.
+MAX_MODEL_BYTES = 100 * 1024 * 1024
+
 
 @dataclass
 class FamilyOptions:
@@ -64,7 +74,7 @@ class FamilyOptions:
     max_per_class: int = 5000
     min_precision: float = 0.90
     gate: dict = field(default_factory=lambda: dict(DEFAULT_FAMILY_GATE))
-    max_rounds: int = 500
+    max_rounds: int = 150
     early_stopping: int = 30
     min_data_in_leaf: int | None = None
     version: str | None = None
@@ -77,7 +87,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--family-max-per-class", type=int, default=5000, help="training files kept per class (default 5000)")
     p.add_argument("--family-min-precision", type=float, default=0.90,
                    help="share of shown names that must be right on the calibration weeks (default 0.90)")
-    p.add_argument("--family-max-rounds", type=int, default=500)
+    p.add_argument("--family-max-rounds", type=int, default=150,
+                   help="boosting rounds; each adds one tree per class (default 150)")
     for k, v in DEFAULT_FAMILY_GATE.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=float, help=f"family quality gate (default {v})")
 
@@ -100,13 +111,15 @@ def _hash_order(sha: np.ndarray) -> np.ndarray:
     return np.argsort(keys, kind="stable")
 
 
-def _cap(idx: np.ndarray, labels: np.ndarray, sha: np.ndarray, per_class: int) -> np.ndarray:
-    """At most `per_class` rows of each label, chosen by sha256; time order kept."""
+def _cap(idx: np.ndarray, labels: np.ndarray, sha: np.ndarray, per_class: int, other: int) -> np.ndarray:
+    """At most `per_class` rows of each label (`OTHER_CAP_FACTOR` times that
+    for `other`), chosen by sha256; time order kept."""
     keep = []
     for c in np.unique(labels):
         rows = idx[labels == c]
-        if len(rows) > per_class:
-            rows = rows[_hash_order(sha[rows])[:per_class]]
+        limit = per_class * OTHER_CAP_FACTOR if c == other else per_class
+        if len(rows) > limit:
+            rows = rows[_hash_order(sha[rows])[:limit]]
         keep.append(rows)
     return np.sort(np.concatenate(keep)) if keep else idx[:0]
 
@@ -224,6 +237,7 @@ def train_families(
 
     from .train_pe import time_split
 
+    remove(out_dir)  # never leave an older family model beside a new bundle
     fit_end, valid_end = time_split(len(tr), valid_frac, calib_frac)
     labelled = (tr.y == 1) & (tr.family != "")
     fit_all = np.where(labelled[:fit_end])[0]
@@ -242,7 +256,7 @@ def train_families(
         return None
     classes = chosen + [OTHER]
 
-    fit_idx = _cap(fit_all, _labels(tr.family[fit_all], classes), tr.sha256, opts.max_per_class)
+    fit_idx = _cap(fit_all, _labels(tr.family[fit_all], classes), tr.sha256, opts.max_per_class, len(classes) - 1)
     valid_idx = _sample(valid_idx, tr.sha256, MAX_EVAL_ROWS)
     calib_idx = _sample(calib_idx, tr.sha256, MAX_EVAL_ROWS)
     log(f"  families: {len(chosen)} classes + other; {len(fit_idx):,} training files, "
@@ -323,6 +337,12 @@ def train_families(
     return meta
 
 
+def remove(bundle_dir: Path) -> None:
+    """Delete a bundle's family model, if it has one."""
+    for name in (FAMILY_MODEL_FILE, FAMILY_META_FILE):
+        (bundle_dir / name).unlink(missing_ok=True)
+
+
 # ── Serving ───────────────────────────────────────────────────────────────────
 
 
@@ -332,6 +352,10 @@ class FamilyModel:
     def __init__(self, bundle_dir: Path):
         import lightgbm as lgb
 
+        size = (bundle_dir / FAMILY_MODEL_FILE).stat().st_size
+        if size > MAX_MODEL_BYTES:
+            raise ValueError(f"family model is {size / 1e6:.0f} MB, larger than {MAX_MODEL_BYTES / 1e6:.0f} MB "
+                             "(retrain with fewer --family-max-rounds or --family-classes)")
         meta = json.loads((bundle_dir / FAMILY_META_FILE).read_text())
         if meta.get("format") != FAMILY_FORMAT:
             raise ValueError(f"family model format {meta.get('format')} is not {FAMILY_FORMAT}")

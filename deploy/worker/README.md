@@ -79,6 +79,16 @@ scp -i ~/.ssh/verdyx-oracle /Volumes/PD/Developer/verdyx-ml-bundle/{model.txt,ca
 ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'sudo mv /tmp/model.txt /tmp/calibration.json /tmp/bundle.json /tmp/report.md /opt/verdyx-worker/ml-models/pe/'
 ```
 
+If you trained with `--families`, copy the family model too:
+
+```bash
+scp -i ~/.ssh/verdyx-oracle /Volumes/PD/Developer/verdyx-ml-bundle/{family-model.txt,family.json} ubuntu@<WORKER_PUBLIC_IP>:/tmp/
+```
+
+```bash
+ssh -i ~/.ssh/verdyx-oracle ubuntu@<WORKER_PUBLIC_IP> 'sudo mv /tmp/family-model.txt /tmp/family.json /opt/verdyx-worker/ml-models/pe/'
+```
+
 ## 5. Start it
 
 ```bash

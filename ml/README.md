@@ -67,6 +67,7 @@ The output goes to `./bundle`:
 | `calibration.json` | Raw score → probability mapping |
 | `bundle.json` | Thresholds, every evaluation number, the gate result, training settings |
 | `report.md` | The evaluation in plain words. **Read this before deploying.** |
+| `family-model.txt`, `family.json` | Only with `--families`: the family model (see below) |
 
 The command exits with status 0 if the model passed the quality gate and 2 if
 it didn't. The default gate, measured on the test weeks, is: AUC ≥ 0.97,
@@ -119,7 +120,11 @@ It adds two files to the bundle: `family-model.txt` and `family.json`. Flags:
 `--family-classes`, `--family-min-count`, `--family-max-per-class` (training
 files kept per family, default 5000, which bounds time and memory),
 `--family-min-precision`, `--min-family-test-precision`,
-`--min-family-test-coverage`.
+`--min-family-test-coverage`. A model trained with the defaults is a few tens
+of MB; the service refuses one over 100 MB (it runs in a 1 GB container), and
+`/health` says so. Training with `--families` needs about 7 GB more memory.
+Retraining the PE model without `--families` removes an older family model
+from the bundle.
 
 ## Deploy it
 

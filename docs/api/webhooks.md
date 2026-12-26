@@ -127,15 +127,15 @@ Events go to the person who caused them: the uploader for `analysis.*`, the hunt
 
 ### Malware family
 
-`family` names the malware family of a flagged file, or is null:
+`family` names the malware family of a malicious scan, or is null:
 
 ```json
 { "name": "Formbook", "source": "known_sample", "confidence": null }
 { "name": "agenttesla", "source": "model", "confidence": 0.94 }
 ```
 
-- `known_sample`: the file's hash is a known sample in MalwareBazaar, which
-  names its family. This wins when both are available.
+- `known_sample`: a curated list names the family: MalwareBazaar for a
+  file's hash, or a URL feed's listing. This wins when both are available.
 - `model`: the Windows program model's family guess for a file it flagged. It
   only names a family when it is confident: `confidence` is the calibrated
   chance the name is right, and names are shown only where at least 90% of them

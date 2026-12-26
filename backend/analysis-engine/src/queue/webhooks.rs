@@ -66,8 +66,14 @@ pub fn analysis_data(
 /// The malware family, from an engine that flagged the file: a known-sample
 /// match (MalwareBazaar's `malware_family`) first, else the PE model's
 /// `likely_family`. An engine that didn't flag it (an advisory model, a
-/// lookup that found nothing) is not asked.
-pub fn family(detections: &[DetectionResult]) -> Option<Value> {
+/// lookup that found nothing) is not asked, and a scan that isn't
+/// malicious overall has no family.
+pub fn family(detections: &[DetectionResult], scan_malicious: bool) -> Option<Value> {
+    // Only for a scan that is malicious overall, like the report's headline:
+    // an engine can flag a file the consensus clears.
+    if !scan_malicious {
+        return None;
+    }
     use crate::analyzers::pe_model_analyzer::{LIKELY_FAMILY_KEY, LIKELY_FAMILY_PROBABILITY_KEY};
     use crate::models::analysis_result::ThreatVerdict;
 
@@ -221,7 +227,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            family(&[model, known]),
+            family(&[model, known], true),
             Some(json!({"name": "Formbook", "source": "known_sample", "confidence": null}))
         );
     }
@@ -236,7 +242,7 @@ mod tests {
                 ("likely_family_probability", json!(0.94)),
             ],
         );
-        let v = family(&[row("YARA", None), model]).unwrap();
+        let v = family(&[row("YARA", None), model], true).unwrap();
         assert_eq!(v["name"], "AgentTesla");
         assert_eq!(v["source"], "model");
         assert!((v["confidence"].as_f64().unwrap() - 0.94).abs() < 1e-6);
@@ -255,13 +261,28 @@ mod tests {
             "unknown",
             &[("malware_family", json!("Formbook"))],
         );
-        assert_eq!(family(&[advisory, clean]), None);
+        assert_eq!(family(&[advisory, clean], true), None);
         let blank = flagged(
             "MalwareBazaar",
             "malicious",
             &[("malware_family", json!(" "))],
         );
-        assert_eq!(family(&[blank]), None);
+        assert_eq!(family(&[blank], true), None);
+    }
+
+    #[test]
+    fn no_family_when_the_scan_is_not_malicious() {
+        // The PE model called a clean installer suspicious; the scan is "Not
+        // malicious", so its alert must not name a family.
+        let model = flagged(
+            "Verdyx PE Model",
+            "suspicious",
+            &[
+                ("likely_family", json!("agenttesla")),
+                ("likely_family_probability", json!(0.91)),
+            ],
+        );
+        assert_eq!(family(&[model], false), None);
     }
 
     #[test]

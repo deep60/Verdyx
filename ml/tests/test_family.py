@@ -236,3 +236,43 @@ def test_family_errors_do_not_break_scoring(serve, family_bundle, monkeypatch):
     monkeypatch.setattr(family.FamilyModel, "guess", broken)
     status, body = _score(serve(family_bundle), family_pe("emotet", random.Random(5)))
     assert status == 200 and body["verdict"] in ("malicious", "suspicious") and body["family"] is None
+
+
+# ── Review fixes ─────────────────────────────────────────────────────────────
+
+
+def test_an_oversized_family_model_is_refused(serve, family_bundle, monkeypatch):
+    from verdyx_ml import family
+
+    monkeypatch.setattr(family, "MAX_MODEL_BYTES", 1000)
+    url = serve(family_bundle)
+    status, body = _score(url, family_pe("emotet", random.Random(8)))
+    assert status == 200 and "family" not in body
+    fam = _health(url)["pe_model"]["family"]
+    assert fam["loaded"] is False and "larger than" in fam["reason"]
+
+
+def test_retraining_without_families_removes_the_old_family_model(family_ember_dir, family_bundle, tmp_path):
+    from verdyx_ml import train_pe
+
+    out = tmp_path / "b"
+    shutil.copytree(family_bundle, out)
+    code = train_pe.main([
+        "--data-dir", str(family_ember_dir), "--out-dir", str(out), "--cache-dir", str(tmp_path / "c"),
+        *SMALL, *LOOSE_GATE,
+    ])
+    assert code == 0
+    assert not (out / "family-model.txt").exists() and not (out / "family.json").exists()
+
+
+def test_other_keeps_more_training_rows_than_a_family():
+    import numpy as np
+
+    from verdyx_ml.family import OTHER_CAP_FACTOR, _cap
+
+    idx = np.arange(300)
+    labels = np.array([0] * 100 + [1] * 200)  # 1 is "other" when there are 2 classes
+    sha = np.array([f"{i:08x}" for i in range(300)])
+    kept = _cap(idx, labels, sha, per_class=10, other=1)
+    assert (labels[kept] == 0).sum() == 10
+    assert (labels[kept] == 1).sum() == min(200, 10 * OTHER_CAP_FACTOR)

@@ -590,7 +590,7 @@ async fn process_submission(
             submission.organization_id,
             super::webhooks::audit_grade(&analysis_result.detections),
             None,
-            super::webhooks::family(&analysis_result.detections),
+            super::webhooks::family(&analysis_result.detections, is_malicious),
         ),
     )
     .await;
@@ -743,7 +743,7 @@ async fn follow_up_sandbox(
                 sub.organization_id,
                 super::webhooks::audit_grade(&result.detections),
                 Some(was_malicious),
-                super::webhooks::family(&result.detections),
+                super::webhooks::family(&result.detections, is_malicious),
             ),
         )
         .await;

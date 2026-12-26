@@ -276,6 +276,9 @@ def train(args: argparse.Namespace) -> dict:
     cache = Path(args.cache_dir).expanduser() if args.cache_dir else data_dir / "verdyx_cache"
     file_types = tuple(args.file_types.split(","))
 
+    # A family model from an earlier run must not outlive this bundle.
+    family.remove(out_dir)
+
     if args.download:
         download(data_dir)
 
