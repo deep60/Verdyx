@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, dataset, feedback, metrics
+from . import __version__, dataset, family, feedback, metrics
 from .bundle import (
     CALIBRATION_FILE,
     MODEL_FILE,
@@ -402,6 +402,13 @@ def train(args: argparse.Namespace) -> dict:
     write_meta(out_dir, meta)
     write_report(out_dir / REPORT_FILE, {**meta})
     _log(f"wrote {out_dir} (quality gate {'passed' if gate['passed'] else 'FAILED'})")
+
+    if args.families:
+        _log("training the malware family model")
+        fam = family.train_families(tr, te, out_dir, family.options_from_args(args, f"{version}-families"),
+                                    args.valid_frac, args.calib_frac, args.workers, _log)
+        if fam is not None:
+            family.append_report(out_dir, fam)
     return meta
 
 
@@ -427,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--feedback", help="confirmed reports exported from the admin page (verdyx-feedback-pe.jsonl.gz)")
     for k, v in DEFAULT_GATE.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=float, help=f"quality gate (default {v})")
+    p.add_argument("--families", action="store_true",
+                   help="also train the malware family model into the same bundle (see verdyx_ml.family)")
+    family.add_arguments(p)
     args = p.parse_args(argv)
     meta = train(args)
     return 0 if meta["quality_gate"]["passed"] else 2
