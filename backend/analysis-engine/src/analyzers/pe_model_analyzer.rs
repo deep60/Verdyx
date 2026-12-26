@@ -14,6 +14,8 @@
 //!   pushed the score, carried in the detection's metadata.
 //! - whether the model passed its quality gate. By default a model that did
 //!   not is advisory: shown, but not voting.
+//! - for a flagged file, the likely malware family from the bundle's family
+//!   model, when it is confident and passed its own gate: `likely_family`.
 //!
 //! Non-PE files are not sent at all, and the engine is absent from results
 //! when `PE_MODEL_URL` is unset, so nothing changes until a model is deployed.
@@ -106,7 +108,27 @@ struct ScoreResponse {
     model_version: Option<String>,
     #[serde(default)]
     quality_gate_passed: Option<bool>,
+    /// The likely malware family, from the bundle's family model, for a
+    /// flagged file. Null when that model isn't confident; absent with none.
+    #[serde(default)]
+    family: Option<FamilyGuess>,
 }
+
+#[derive(Debug, Deserialize)]
+struct FamilyGuess {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    probability: Option<f32>,
+    #[serde(default)]
+    quality_gate_passed: Option<bool>,
+}
+
+/// The model's family guess, in the detection's metadata. Not
+/// `malware_family`: that key means a known-sample match (MalwareBazaar) and
+/// is read as the detection's signature.
+pub const LIKELY_FAMILY_KEY: &str = "likely_family";
+pub const LIKELY_FAMILY_PROBABILITY_KEY: &str = "likely_family_probability";
 
 pub struct PeModelAnalyzer {
     config: PeModelConfig,
@@ -241,6 +263,21 @@ impl PeModelAnalyzer {
         ]);
         if let Some(summary) = summary {
             metadata.insert("summary".to_string(), json!(summary));
+        }
+        // A family model that missed its quality gate is not shown: a wrong
+        // family sends an analyst down the wrong playbook.
+        if let Some(f) = s
+            .family
+            .as_ref()
+            .filter(|f| f.quality_gate_passed == Some(true))
+        {
+            if let Some(name) = f.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                metadata.insert(LIKELY_FAMILY_KEY.to_string(), json!(name));
+                metadata.insert(
+                    LIKELY_FAMILY_PROBABILITY_KEY.to_string(),
+                    json!(f.probability.map(|p| p.clamp(0.0, 1.0))),
+                );
+            }
         }
         if votes && verdict == ThreatVerdict::Malicious && probability >= STRONG_PROBABILITY {
             metadata.insert(STRONG_SIGNAL_KEY.to_string(), json!(true));
@@ -541,6 +578,55 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(forced.verdict, ThreatVerdict::Malicious);
+    }
+
+    async fn detection_with(reply: Value) -> DetectionResult {
+        let base = serve(scoring_service(reply, Arc::new(AtomicUsize::new(0)))).await;
+        analyzer(Some(base), VotePolicy::Auto)
+            .analyze(&pe_bytes())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_gated_family_is_stored_as_likely_family() {
+        let mut r = reply("malicious", 0.99, true);
+        r["family"] = json!({"name": "AgentTesla", "probability": 0.94,
+                             "quality_gate_passed": true, "model_version": "pe-1-families"});
+        let det = detection_with(r).await;
+        assert_eq!(det.metadata["likely_family"], json!("AgentTesla"));
+        let p = det.metadata["likely_family_probability"].as_f64().unwrap();
+        assert!((p - 0.94).abs() < 1e-6, "{p}");
+        // Not a known-sample match: that key is read as a signature.
+        assert!(!det.metadata.contains_key("malware_family"));
+        assert_eq!(det.verdict, ThreatVerdict::Malicious);
+    }
+
+    #[tokio::test]
+    async fn an_ungated_family_is_dropped() {
+        let mut r = reply("malicious", 0.99, true);
+        r["family"] =
+            json!({"name": "AgentTesla", "probability": 0.94, "quality_gate_passed": false});
+        let det = detection_with(r).await;
+        assert!(!det.metadata.contains_key("likely_family"));
+        assert!(!det.metadata.contains_key("likely_family_probability"));
+    }
+
+    #[tokio::test]
+    async fn a_null_or_odd_family_is_fine() {
+        let mut r = reply("malicious", 0.99, true);
+        r["family"] = Value::Null;
+        let det = detection_with(r).await;
+        assert!(!det.metadata.contains_key("likely_family"));
+        assert_eq!(det.verdict, ThreatVerdict::Malicious);
+
+        // A blank name is no name.
+        let mut r = reply("malicious", 0.99, true);
+        r["family"] = json!({"name": "  ", "probability": 0.94, "quality_gate_passed": true});
+        assert!(!detection_with(r)
+            .await
+            .metadata
+            .contains_key("likely_family"));
     }
 
     #[tokio::test]

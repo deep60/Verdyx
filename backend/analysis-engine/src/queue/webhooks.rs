@@ -32,7 +32,7 @@ pub async fn enqueue(db: &PgPool, user: Option<Uuid>, event: &str, data: Value) 
 /// `audit_grade` is the Android or iOS security audit's grade, when the
 /// upload is an app that was graded. `was_malicious` is the verdict stored
 /// before an update; Slack and Teams post an update only when it turned
-/// malicious.
+/// malicious. `family` is from [`family`].
 #[allow(clippy::too_many_arguments)]
 pub fn analysis_data(
     submission_id: Uuid,
@@ -45,6 +45,7 @@ pub fn analysis_data(
     team: Option<Uuid>,
     audit_grade: Option<char>,
     was_malicious: Option<bool>,
+    family: Option<Value>,
 ) -> Value {
     json!({
         "submissionId": submission_id,
@@ -58,6 +59,44 @@ pub fn analysis_data(
         "teamId": team,
         "auditGrade": audit_grade.map(String::from),
         "wasMalicious": was_malicious,
+        "family": family,
+    })
+}
+
+/// The malware family, from an engine that flagged the file: a known-sample
+/// match (MalwareBazaar's `malware_family`) first, else the PE model's
+/// `likely_family`. An engine that didn't flag it (an advisory model, a
+/// lookup that found nothing) is not asked.
+pub fn family(detections: &[DetectionResult]) -> Option<Value> {
+    use crate::analyzers::pe_model_analyzer::{LIKELY_FAMILY_KEY, LIKELY_FAMILY_PROBABILITY_KEY};
+    use crate::models::analysis_result::ThreatVerdict;
+
+    let flagged = || {
+        detections.iter().filter(|d| {
+            matches!(
+                d.verdict,
+                ThreatVerdict::Malicious | ThreatVerdict::Suspicious
+            )
+        })
+    };
+    let name = |d: &DetectionResult, key: &str| {
+        d.metadata
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    };
+    if let Some(n) = flagged().find_map(|d| name(d, "malware_family")) {
+        return Some(json!({"name": n, "source": "known_sample", "confidence": null}));
+    }
+    flagged().find_map(|d| {
+        let n = name(d, LIKELY_FAMILY_KEY)?;
+        let confidence = d
+            .metadata
+            .get(LIKELY_FAMILY_PROBABILITY_KEY)
+            .and_then(Value::as_f64);
+        Some(json!({"name": n, "source": "model", "confidence": confidence}))
     })
 }
 
@@ -97,8 +136,10 @@ mod tests {
             None,
             None,
             None,
+            Some(json!({"name": "Emotet", "source": "model", "confidence": 0.9})),
         );
         assert_eq!(v["submissionId"], json!(id));
+        assert_eq!(v["family"]["name"], "Emotet");
         assert_eq!(v["isMalicious"], true);
         assert_eq!(v["target"], "a.exe");
         assert!(v["teamId"].is_null());
@@ -118,11 +159,14 @@ mod tests {
             None,
             Some('D'),
             Some(false),
+            None,
         );
         assert_eq!(v["auditGrade"], "D");
         assert_eq!(v["wasMalicious"], false);
-        let v = analysis_data(id, "file", None, None, false, 0.1, 3, None, None, None);
-        assert!(v["auditGrade"].is_null() && v["wasMalicious"].is_null());
+        let v = analysis_data(
+            id, "file", None, None, false, 0.1, 3, None, None, None, None,
+        );
+        assert!(v["auditGrade"].is_null() && v["wasMalicious"].is_null() && v["family"].is_null());
     }
 
     fn row(engine: &str, audit: Option<Value>) -> DetectionResult {
@@ -145,6 +189,79 @@ mod tests {
             processing_time_ms: 0,
             error_message: None,
         }
+    }
+
+    fn flagged(engine: &str, verdict: &str, meta: &[(&str, Value)]) -> DetectionResult {
+        use crate::models::analysis_result::ThreatVerdict;
+        let mut d = row(engine, None);
+        d.verdict = match verdict {
+            "malicious" => ThreatVerdict::Malicious,
+            "suspicious" => ThreatVerdict::Suspicious,
+            _ => ThreatVerdict::Unknown,
+        };
+        for (k, v) in meta {
+            d.metadata.insert(k.to_string(), v.clone());
+        }
+        d
+    }
+
+    #[test]
+    fn family_prefers_a_known_sample() {
+        let known = flagged(
+            "MalwareBazaar",
+            "malicious",
+            &[("malware_family", json!("Formbook"))],
+        );
+        let model = flagged(
+            "Verdyx PE Model",
+            "malicious",
+            &[
+                ("likely_family", json!("AgentTesla")),
+                ("likely_family_probability", json!(0.94)),
+            ],
+        );
+        assert_eq!(
+            family(&[model, known]),
+            Some(json!({"name": "Formbook", "source": "known_sample", "confidence": null}))
+        );
+    }
+
+    #[test]
+    fn family_from_the_model_when_flagged() {
+        let model = flagged(
+            "Verdyx PE Model",
+            "suspicious",
+            &[
+                ("likely_family", json!("AgentTesla")),
+                ("likely_family_probability", json!(0.94)),
+            ],
+        );
+        let v = family(&[row("YARA", None), model]).unwrap();
+        assert_eq!(v["name"], "AgentTesla");
+        assert_eq!(v["source"], "model");
+        assert!((v["confidence"].as_f64().unwrap() - 0.94).abs() < 1e-6);
+    }
+
+    #[test]
+    fn no_family_from_an_engine_that_did_not_flag() {
+        // An advisory model (verdict Unknown) or a lookup that found the hash clean.
+        let advisory = flagged(
+            "Verdyx PE Model",
+            "unknown",
+            &[("likely_family", json!("AgentTesla"))],
+        );
+        let clean = flagged(
+            "MalwareBazaar",
+            "unknown",
+            &[("malware_family", json!("Formbook"))],
+        );
+        assert_eq!(family(&[advisory, clean]), None);
+        let blank = flagged(
+            "MalwareBazaar",
+            "malicious",
+            &[("malware_family", json!(" "))],
+        );
+        assert_eq!(family(&[blank]), None);
     }
 
     #[test]
