@@ -115,6 +115,16 @@ export function engineFacts(a: ApiAnalysis): Fact[] {
   const family = str(m.malware_family);
   if (family && arr(m.listings).length === 0) facts.push({ label: "Malware family", value: family, tone: "danger" });
 
+  // The Windows program model's guess: shown as a guess, never as a match.
+  const likely = str(m.likely_family);
+  if (likely) {
+    facts.push({
+      label: "Likely family",
+      value: `${likely} (${modelGuess(m.likely_family_probability)})`,
+      tone: "warning",
+    });
+  }
+
   // The name of what the engine detected, e.g. ClamAV's "Win.Test.EICAR_HDB-1".
   const signature = str(m.signature);
   if (signature) facts.push({ label: "Signature", value: signature, tone: role === "flagged" ? "danger" : undefined });
@@ -343,6 +353,35 @@ export function sortEngines(list: ApiAnalysis[]): ApiAnalysis[] {
   );
 }
 
+const modelGuess = (p: unknown): string =>
+  typeof p === "number" && Number.isFinite(p) ? `model guess, ${Math.round(p * 100)}%` : "model guess";
+
+/**
+ * The malware family for the headline, from an engine that flagged the file: a
+ * known sample (MalwareBazaar) first, else the Windows program model's guess.
+ * Null unless the verdict is malicious or suspicious.
+ */
+export function familyLine(analyses: ApiAnalysis[], verdict?: string | null): string | null {
+  const v = (verdict ?? "").toLowerCase();
+  if (v !== "malicious" && v !== "suspicious") return null;
+  const flagged = analyses.filter((a) => engineRole(a).role === "flagged");
+  const meta = (a: ApiAnalysis): Meta => (a.metadata && typeof a.metadata === "object" ? a.metadata : {});
+  for (const a of flagged) {
+    const known = str(meta(a).malware_family);
+    if (known) return `Malware family: ${known} (known sample)`;
+  }
+  for (const a of flagged) {
+    const m = meta(a);
+    const likely = str(m.likely_family);
+    if (likely) {
+      const p = m.likely_family_probability;
+      const pct = typeof p === "number" && Number.isFinite(p) ? `, ${Math.round(p * 100)}%` : "";
+      return `Likely family: ${likely} (Windows program model${pct})`;
+    }
+  }
+  return null;
+}
+
 export interface ReportInput {
   submissionId: string;
   target: string;
@@ -375,6 +414,8 @@ export function markdownReport(r: ReportInput, generatedAt = new Date()): string
   if (r.submittedAt) lines.push(`- **Submitted:** ${new Date(r.submittedAt).toISOString()}`);
   lines.push(`- **Scan ID:** ${r.submissionId}`, `- **Report generated:** ${generatedAt.toISOString()}`, "");
   lines.push("## Verdict", "", `**${v.label}.** ${flaggedSummary(r.consensus)}.`, "");
+  const family = familyLine(r.analyses, r.consensus?.finalVerdict);
+  if (family) lines.push(family, "");
   const decided = decidedBy(r.consensus);
   if (decided) lines.push(decided, "");
   const notVoting = notVotingSummary(r.consensus);
