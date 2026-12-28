@@ -173,7 +173,9 @@ pub fn read(raw: &[u8], envelope_from: &str) -> Option<Report> {
         .filter(|id| {
             !id.is_empty()
                 && id.len() <= 255
-                && id.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '<' | '>'))
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_graphic() && !matches!(c, '<' | '>'))
         })
         .map(str::to_string);
     let mut digest = Sha256::new();
@@ -375,6 +377,272 @@ pub fn compose(
     (format!("[Verdyx] {subject}"), body)
 }
 
+// ─── Intake: what the database decides ────────────────────────────────────
+
+/// A team whose mailbox is on.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Mailbox {
+    pub organization_id: Uuid,
+    pub created_by: Uuid,
+    pub replies: bool,
+}
+
+pub async fn find(pool: &PgPool, tag: &str) -> Result<Option<Mailbox>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT organization_id, created_by, replies FROM team_mailboxes
+         WHERE address_key = $1 AND enabled",
+    )
+    .bind(tag)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Whether the team takes reports from this address: one in its proven
+/// domains, or a member's verified address.
+pub async fn sender_allowed(pool: &PgPool, team: Uuid, from: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM team_domains
+                        WHERE organization_id = $1 AND verified_at IS NOT NULL
+                          AND domain = split_part($2, '@', 2))
+             OR EXISTS (SELECT 1 FROM users u
+                        JOIN organization_members m ON m.user_id = u.id
+                        WHERE m.organization_id = $1 AND u.is_verified AND LOWER(u.email) = $2)",
+    )
+    .bind(team)
+    .bind(from)
+    .fetch_one(pool)
+    .await
+}
+
+/// Whether this sender, or the whole team, has sent too much this hour.
+pub async fn too_many(pool: &PgPool, team: Uuid, from: &str) -> Result<bool, sqlx::Error> {
+    let (team_count, sender_count): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE reporter = $2) FROM mailbox_reports
+         WHERE organization_id = $1 AND created_at > NOW() - INTERVAL '1 hour'",
+    )
+    .bind(team)
+    .bind(from)
+    .fetch_one(pool)
+    .await?;
+    Ok(team_count >= MAX_PER_TEAM_HOUR || sender_count >= MAX_PER_SENDER_HOUR)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Claim {
+    New(Uuid),
+    /// Already scanned.
+    Repeat,
+    /// Another delivery of it is being saved right now.
+    Busy,
+}
+
+/// Reserves a message, so two deliveries of it make one scan. A reservation
+/// left behind by a crash is taken over after five minutes.
+pub async fn claim(pool: &PgPool, team: Uuid, r: &Report) -> Result<Claim, sqlx::Error> {
+    let reserved: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO mailbox_reports
+             (id, organization_id, reporter, sender_verified, message_id, dedupe_key)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (organization_id, dedupe_key) DO UPDATE SET created_at = NOW()
+             WHERE mailbox_reports.submission_id IS NULL
+               AND mailbox_reports.created_at < NOW() - INTERVAL '5 minutes'
+         RETURNING id",
+    )
+    .bind(Uuid::new_v4())
+    .bind(team)
+    .bind(&r.from)
+    .bind(r.verified)
+    .bind(&r.message_id)
+    .bind(&r.dedupe_key)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(id) = reserved {
+        return Ok(Claim::New(id));
+    }
+    let saved: Option<bool> = sqlx::query_scalar(
+        "SELECT submission_id IS NOT NULL FROM mailbox_reports
+         WHERE organization_id = $1 AND dedupe_key = $2",
+    )
+    .bind(team)
+    .bind(&r.dedupe_key)
+    .fetch_optional(pool)
+    .await?;
+    Ok(if saved == Some(true) {
+        Claim::Repeat
+    } else {
+        Claim::Busy
+    })
+}
+
+/// Ties the saved scan to its report, and asks for a reply if one is due.
+pub async fn attach(
+    pool: &PgPool,
+    report: Uuid,
+    submission: Uuid,
+    reply: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE mailbox_reports SET submission_id = $2,
+                reply_state = CASE WHEN $3 THEN 'waiting' ELSE 'none' END
+         WHERE id = $1",
+    )
+    .bind(report)
+    .bind(submission)
+    .bind(reply)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Gives a reservation back when its scan couldn't be saved.
+pub async fn release(pool: &PgPool, report: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM mailbox_reports WHERE id = $1 AND submission_id IS NULL")
+        .bind(report)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Whose scan it is: whoever turned the mailbox on while they still run the
+/// team, otherwise an owner.
+pub async fn submitter(pool: &PgPool, m: &Mailbox) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT user_id FROM organization_members
+         WHERE organization_id = $1
+           AND (role = 'owner' OR (user_id = $2 AND role = 'admin'))
+         ORDER BY (user_id = $2) DESC, joined_at LIMIT 1",
+    )
+    .bind(m.organization_id)
+    .bind(m.created_by)
+    .fetch_optional(pool)
+    .await
+    .map(|id| id.unwrap_or(m.created_by))
+}
+
+// ─── Sending replies ──────────────────────────────────────────────────────
+
+/// A reply to send now.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Due {
+    pub id: Uuid,
+    pub reporter: String,
+    pub message_id: Option<String>,
+    pub team: String,
+    pub submission_id: Uuid,
+    pub scan_name: Option<String>,
+    pub finished: bool,
+    pub verdict: Option<String>,
+    /// The reporter is in the team, so they can open the scan.
+    pub is_member: bool,
+    pub reply_attempts: i32,
+}
+
+/// Reserves the replies that are due. Each reservation is also the wait
+/// before the next try, so a crash or a second gateway doesn't send twice.
+pub async fn claim_replies(pool: &PgPool, limit: i64) -> Result<Vec<Due>, sqlx::Error> {
+    sqlx::query_as(
+        "WITH due AS (
+             SELECT r.id FROM mailbox_reports r
+             JOIN submissions s ON s.id = r.submission_id
+             JOIN team_mailboxes m ON m.organization_id = r.organization_id
+             WHERE r.reply_state = 'waiting' AND r.reply_next_at <= NOW()
+               AND r.reply_attempts < $2 AND m.enabled AND m.replies
+               AND (s.analysis_status IN ('completed', 'failed')
+                    OR r.created_at < NOW() - make_interval(hours => $3))
+             ORDER BY r.reply_next_at LIMIT $1
+             FOR UPDATE OF r SKIP LOCKED)
+         UPDATE mailbox_reports r
+         SET reply_attempts = r.reply_attempts + 1,
+             reply_next_at = NOW() + make_interval(mins => 10 * (r.reply_attempts + 1))
+         FROM due, submissions s, organizations o
+         WHERE r.id = due.id AND s.id = r.submission_id AND o.id = r.organization_id
+         RETURNING r.id, r.reporter, r.message_id, o.name AS team, s.id AS submission_id,
+                   s.original_filename AS scan_name, s.analysis_status = 'completed' AS finished,
+                   COALESCE(s.metadata ->> 'consensus_verdict',
+                            CASE WHEN s.is_malicious THEN 'malicious' END) AS verdict,
+                   EXISTS (SELECT 1 FROM users u JOIN organization_members x ON x.user_id = u.id
+                           WHERE x.organization_id = r.organization_id AND u.is_verified
+                             AND LOWER(u.email) = r.reporter) AS is_member,
+                   r.reply_attempts",
+    )
+    .bind(limit)
+    .bind(MAX_ATTEMPTS)
+    .bind(GIVE_UP_HOURS)
+    .fetch_all(pool)
+    .await
+}
+
+/// Records how a try went.
+pub async fn finish_reply(pool: &PgPool, due: &Due, sent: bool) -> Result<(), sqlx::Error> {
+    let state = match (sent, due.reply_attempts >= MAX_ATTEMPTS) {
+        (true, _) => "sent",
+        (false, true) => "failed",
+        (false, false) => "waiting",
+    };
+    sqlx::query("UPDATE mailbox_reports SET reply_state = $2 WHERE id = $1")
+        .bind(due.id)
+        .bind(state)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Sends the replies that are due, and drops ones nobody needs any more.
+async fn run_due(pool: &PgPool, mailer: &Mailer) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE mailbox_reports SET reply_state = 'none'
+         WHERE reply_state = 'waiting' AND created_at < NOW() - INTERVAL '3 days'",
+    )
+    .execute(pool)
+    .await?;
+    for due in claim_replies(pool, BATCH).await? {
+        let verdict = due
+            .finished
+            .then(|| due.verdict.as_deref().unwrap_or("unknown"));
+        let link = due.is_member.then(|| {
+            format!(
+                "{}/analysis/{}",
+                webhook_delivery::web_url(),
+                due.submission_id
+            )
+        });
+        let (subject, body) = compose(
+            &due.team,
+            due.scan_name.as_deref().unwrap_or_default(),
+            verdict,
+            link.as_deref(),
+        );
+        let sent = mailer
+            .send_reply(&due.reporter, &subject, body, due.message_id.as_deref())
+            .await;
+        if let Err(e) = &sent {
+            tracing::warn!(report = %due.id, "mailbox reply failed: {e}");
+        }
+        finish_reply(pool, &due, sent.is_ok()).await?;
+    }
+    Ok(())
+}
+
+/// Start the reply worker, if this server takes reports and can send mail.
+pub fn spawn(state: AppState) {
+    if Config::from_env().is_none() {
+        return;
+    }
+    let Some(mailer) = Mailer::from_env() else {
+        tracing::warn!("The phishing mailbox is on, but without SMTP it can't send replies");
+        return;
+    };
+    tokio::spawn(async move {
+        tracing::info!("Phishing mailbox reply worker started");
+        loop {
+            tokio::time::sleep(TICK).await;
+            if let Err(e) = run_due(state.db.pool(), &mailer).await {
+                tracing::warn!("mailbox replies: {e}");
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,11 +801,7 @@ mod tests {
             "",
         )
         .unwrap();
-        let other = read(
-            &mail("From: ada@acme.com\r\nMessage-ID: <m2@acme.com>"),
-            "",
-        )
-        .unwrap();
+        let other = read(&mail("From: ada@acme.com\r\nMessage-ID: <m2@acme.com>"), "").unwrap();
         assert_eq!(first.message_id.as_deref(), Some("m1@acme.com"));
         assert_eq!(first.dedupe_key, again.dedupe_key);
         assert_ne!(first.dedupe_key, other.dedupe_key);
@@ -630,5 +894,388 @@ mod tests {
         assert!(compose("Acme", "a.eml", None, None)
             .0
             .contains("couldn't finish"));
+    }
+
+    /// A connection to the test database, or `None` to skip.
+    async fn db() -> Option<PgPool> {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return None;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(3)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        Some(pool)
+    }
+
+    async fn run(pool: &PgPool, sql: &str, id: Uuid) {
+        sqlx::query(sql).bind(id).execute(pool).await.unwrap();
+    }
+
+    /// A team with its mailbox on: (mailbox, owner, tag).
+    async fn team(pool: &PgPool) -> (Mailbox, Uuid, String) {
+        let (org, owner) = (Uuid::new_v4(), Uuid::new_v4());
+        let tag = new_tag("Acme");
+        sqlx::query("INSERT INTO organizations (id, name, created_by) VALUES ($1, 'Acme', $2)")
+            .bind(org)
+            .bind(owner)
+            .execute(pool)
+            .await
+            .unwrap();
+        join(pool, org, owner, "owner").await;
+        sqlx::query(
+            "INSERT INTO team_mailboxes (organization_id, address_key, created_by) VALUES ($1, $2, $3)",
+        )
+        .bind(org)
+        .bind(&tag)
+        .bind(owner)
+        .execute(pool)
+        .await
+        .unwrap();
+        (find(pool, &tag).await.unwrap().unwrap(), owner, tag)
+    }
+
+    async fn join(pool: &PgPool, org: Uuid, user: Uuid, role: &str) {
+        sqlx::query(
+            "INSERT INTO organization_members (organization_id, user_id, role) VALUES ($1, $2, $3)",
+        )
+        .bind(org)
+        .bind(user)
+        .bind(role)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn user(pool: &PgPool, email: &str, verified: bool) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, username, email, password_hash, is_verified) VALUES ($1, $2, $3, 'x', $4)",
+        )
+        .bind(id)
+        .bind(format!("u{}", &id.simple().to_string()[..16]))
+        .bind(email)
+        .bind(verified)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    fn report(from: &str, key: &str) -> Report {
+        Report {
+            from: from.into(),
+            verified: true,
+            automatic: false,
+            message_id: Some(format!("{key}@acme.com")),
+            dedupe_key: hex::encode(Sha256::digest(key)),
+        }
+    }
+
+    async fn scan(pool: &PgPool, m: &Mailbox, status: &str, verdict: Option<&str>) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO submissions (id, submitter_id, original_filename, file_hash, file_size,
+                 mime_type, submission_type, analysis_status, metadata, organization_id)
+             VALUES ($1, $2, 'Invoice.eml', 'h', 1, 'message/rfc822', 'email', $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(m.created_by)
+        .bind(status)
+        .bind(serde_json::json!({ "consensus_verdict": verdict }))
+        .bind(m.organization_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn only_the_teams_own_people_can_report() {
+        let Some(pool) = db().await else { return };
+        let (m, _, tag) = team(&pool).await;
+        let org = m.organization_id;
+        let domain = format!("{}.example", tag);
+        let allowed = |a: String| {
+            let pool = pool.clone();
+            async move { sender_allowed(&pool, org, &a).await.unwrap() }
+        };
+        sqlx::query(
+            "INSERT INTO team_domains (organization_id, domain, verify_code) VALUES ($1, $2, $3)",
+        )
+        .bind(org)
+        .bind(&domain)
+        .bind(Uuid::new_v4().simple().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+        // The domain has to be proven first.
+        assert!(!allowed(format!("ada@{domain}")).await);
+        run(
+            &pool,
+            "UPDATE team_domains SET verified_at = NOW() WHERE organization_id = $1",
+            org,
+        )
+        .await;
+        assert!(allowed(format!("ada@{domain}")).await);
+        assert!(!allowed(format!("ada@sub.{domain}")).await);
+
+        let outside = format!("{}@mail.example", tag);
+        let bob = user(&pool, &outside.to_uppercase(), false).await;
+        assert!(!allowed(outside.clone()).await);
+        join(&pool, org, bob, "viewer").await;
+        // A member's address counts once they've verified it.
+        assert!(!allowed(outside.clone()).await);
+        run(
+            &pool,
+            "UPDATE users SET is_verified = TRUE WHERE id = $1",
+            bob,
+        )
+        .await;
+        assert!(allowed(outside).await);
+
+        // Turned off, the address finds nobody.
+        run(
+            &pool,
+            "UPDATE team_mailboxes SET enabled = FALSE WHERE organization_id = $1",
+            org,
+        )
+        .await;
+        assert_eq!(find(&pool, &tag).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn one_message_makes_one_scan() {
+        let Some(pool) = db().await else { return };
+        let (m, _, _) = team(&pool).await;
+        let org = m.organization_id;
+        let r = report("ada@acme.com", "m1");
+        let Claim::New(id) = claim(&pool, org, &r).await.unwrap() else {
+            panic!("the first delivery is new");
+        };
+        assert_eq!(claim(&pool, org, &r).await.unwrap(), Claim::Busy);
+        // A crash before the scan was saved: a later delivery takes over.
+        run(
+            &pool,
+            "UPDATE mailbox_reports SET created_at = NOW() - INTERVAL '6 minutes' WHERE id = $1",
+            id,
+        )
+        .await;
+        assert_eq!(claim(&pool, org, &r).await.unwrap(), Claim::New(id));
+        attach(&pool, id, scan(&pool, &m, "pending", None).await, true)
+            .await
+            .unwrap();
+        assert_eq!(claim(&pool, org, &r).await.unwrap(), Claim::Repeat);
+        // A scan that couldn't be saved gives its place back.
+        let r2 = report("ada@acme.com", "m2");
+        let Claim::New(id2) = claim(&pool, org, &r2).await.unwrap() else {
+            panic!("new");
+        };
+        release(&pool, id2).await.unwrap();
+        assert!(matches!(
+            claim(&pool, org, &r2).await.unwrap(),
+            Claim::New(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn floods_are_held_back() {
+        let Some(pool) = db().await else { return };
+        let (m, _, _) = team(&pool).await;
+        let org = m.organization_id;
+        for i in 0..MAX_PER_SENDER_HOUR {
+            assert!(!too_many(&pool, org, "ada@acme.com").await.unwrap(), "{i}");
+            claim(&pool, org, &report("ada@acme.com", &i.to_string()))
+                .await
+                .unwrap();
+        }
+        assert!(too_many(&pool, org, "ada@acme.com").await.unwrap());
+        assert!(!too_many(&pool, org, "bob@acme.com").await.unwrap());
+        run(
+            &pool,
+            "UPDATE mailbox_reports SET created_at = NOW() - INTERVAL '61 minutes' WHERE organization_id = $1",
+            org,
+        )
+        .await;
+        assert!(!too_many(&pool, org, "ada@acme.com").await.unwrap());
+        for i in 0..MAX_PER_TEAM_HOUR {
+            let from = format!("p{i}@acme.com");
+            claim(&pool, org, &report(&from, &from)).await.unwrap();
+        }
+        assert!(too_many(&pool, org, "bob@acme.com").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn scans_belong_to_someone_who_runs_the_team() {
+        let Some(pool) = db().await else { return };
+        let (mut m, owner, _) = team(&pool).await;
+        let admin = Uuid::new_v4();
+        join(&pool, m.organization_id, admin, "admin").await;
+        m.created_by = admin;
+        assert_eq!(submitter(&pool, &m).await.unwrap(), admin);
+        run(
+            &pool,
+            "UPDATE organization_members SET role = 'member' WHERE user_id = $1",
+            admin,
+        )
+        .await;
+        assert_eq!(submitter(&pool, &m).await.unwrap(), owner);
+        run(
+            &pool,
+            "DELETE FROM organization_members WHERE user_id = $1",
+            admin,
+        )
+        .await;
+        assert_eq!(submitter(&pool, &m).await.unwrap(), owner);
+    }
+
+    /// The replies due for one team; others' are given back by the wait.
+    async fn due_for(pool: &PgPool, submission: Uuid) -> Option<Due> {
+        // Other tests share the database, so only this row may be due.
+        run(
+            pool,
+            "UPDATE mailbox_reports SET reply_next_at = NOW() + INTERVAL '1 hour'
+             WHERE submission_id IS DISTINCT FROM $1 AND reply_state = 'waiting'",
+            submission,
+        )
+        .await;
+        claim_replies(pool, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|d| d.submission_id == submission)
+    }
+
+    #[tokio::test]
+    async fn a_reply_waits_for_the_verdict_and_goes_once() {
+        let Some(pool) = db().await else { return };
+        let (m, _, tag) = team(&pool).await;
+        let org = m.organization_id;
+        let ada = format!("{tag}@mail.example");
+        let make = |key: &'static str, status: &'static str, reply: bool| {
+            let (pool, m, ada) = (pool.clone(), m.clone(), ada.clone());
+            async move {
+                let Claim::New(id) = claim(&pool, org, &report(&ada, key)).await.unwrap() else {
+                    panic!("new");
+                };
+                let s = scan(&pool, &m, status, Some("malicious")).await;
+                attach(&pool, id, s, reply).await.unwrap();
+                s
+            }
+        };
+        let s = make("a", "analyzing", true).await;
+        assert!(due_for(&pool, s).await.is_none());
+        run(
+            &pool,
+            "UPDATE submissions SET analysis_status = 'completed' WHERE id = $1",
+            s,
+        )
+        .await;
+        let d = due_for(&pool, s).await.expect("due");
+        assert_eq!(d.reporter, ada);
+        assert_eq!(d.verdict.as_deref(), Some("malicious"));
+        assert_eq!(d.scan_name.as_deref(), Some("Invoice.eml"));
+        assert_eq!(d.message_id.as_deref(), Some("a@acme.com"));
+        assert!(d.finished && !d.is_member);
+        // Reserved: nobody else picks it up, and once sent it's done.
+        assert!(due_for(&pool, s).await.is_none());
+        finish_reply(&pool, &d, true).await.unwrap();
+        run(
+            &pool,
+            "UPDATE mailbox_reports SET reply_next_at = NOW() WHERE submission_id = $1",
+            s,
+        )
+        .await;
+        assert!(due_for(&pool, s).await.is_none());
+
+        // Not asked for: never due.
+        let quiet = make("b", "completed", false).await;
+        assert!(due_for(&pool, quiet).await.is_none());
+
+        // Replies turned off while it waited.
+        let off = make("c", "completed", true).await;
+        run(
+            &pool,
+            "UPDATE team_mailboxes SET replies = FALSE WHERE organization_id = $1",
+            org,
+        )
+        .await;
+        assert!(due_for(&pool, off).await.is_none());
+        run(
+            &pool,
+            "UPDATE team_mailboxes SET replies = TRUE WHERE organization_id = $1",
+            org,
+        )
+        .await;
+
+        // A member gets a link; a scan that failed says so.
+        let id = user(&pool, &ada, true).await;
+        join(&pool, org, id, "member").await;
+        let failed = make("d", "failed", true).await;
+        let d = due_for(&pool, failed).await.expect("due");
+        assert!(d.is_member && !d.finished);
+
+        // Tries run out.
+        for _ in 1..MAX_ATTEMPTS {
+            finish_reply(
+                &pool,
+                &Due {
+                    reply_attempts: 1,
+                    ..d.clone()
+                },
+                false,
+            )
+            .await
+            .unwrap();
+            run(
+                &pool,
+                "UPDATE mailbox_reports SET reply_next_at = NOW() WHERE submission_id = $1",
+                failed,
+            )
+            .await;
+            assert!(due_for(&pool, failed).await.is_some());
+        }
+        finish_reply(
+            &pool,
+            &Due {
+                reply_attempts: MAX_ATTEMPTS,
+                ..d
+            },
+            false,
+        )
+        .await
+        .unwrap();
+        let state: String =
+            sqlx::query_scalar("SELECT reply_state FROM mailbox_reports WHERE submission_id = $1")
+                .bind(failed)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(state, "failed");
+
+        // Stuck in analysis for hours: the reporter hears that it didn't finish.
+        let stuck = make("e", "analyzing", true).await;
+        run(
+            &pool,
+            "UPDATE mailbox_reports SET created_at = NOW() - INTERVAL '7 hours' WHERE submission_id = $1",
+            stuck,
+        )
+        .await;
+        assert!(!due_for(&pool, stuck).await.expect("due").finished);
+
+        // Deleting the scan deletes the reporter's address.
+        run(&pool, "DELETE FROM submissions WHERE id = $1", stuck).await;
+        let left: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM mailbox_reports WHERE organization_id = $1 AND dedupe_key = $2",
+        )
+        .bind(org)
+        .bind(report("", "e").dedupe_key)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, 0);
     }
 }
