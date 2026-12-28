@@ -64,6 +64,15 @@ A scan shared by link doesn't show up anywhere else: not in anyone's lists,
 similarity search, live hunts or retrohunts. Those only cover scans you could
 already open without the link.
 
+## Emails sent to a team's phishing mailbox
+
+When someone forwards an email to a team's
+[phishing mailbox](integrations/phishing-mailbox.md), Verdyx keeps the email
+as a team scan, and the sender's address with it. The team's members can see
+the address; a shared link doesn't show it. Deleting the scan deletes both,
+though the team's audit log keeps its entry until it expires. When the scan
+finishes, Verdyx may email the sender the verdict.
+
 ## Reports of wrong verdicts, and model training
 
 If a verdict looks wrong, anyone signed in who can open the scan can report

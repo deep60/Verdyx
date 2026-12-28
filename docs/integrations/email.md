@@ -55,9 +55,10 @@ The answer is the scan, with its `id`; follow it as for any other scan
 Emails up to 40 MB are accepted. Uploading a `.eml` file to
 `POST /submissions/file` works too.
 
-## A phishing-report mailbox
+## Your own phishing-report mailbox
 
-Give your people an address such as `phishing@example.com` to forward
+Verdyx can run this for you: see [Phishing mailbox](phishing-mailbox.md). To
+receive the mail yourself instead, give your people an address such as `phishing@example.com` to forward
 suspicious emails to, and scan everything that arrives. Ask them to forward
 **as an attachment** (Outlook: **More → Forward as attachment**; Gmail:
 select the message, then **⋮ → Forward as attachment**), so the original

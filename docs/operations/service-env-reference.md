@@ -34,6 +34,8 @@ database is unreachable.
 | `STRIPE_SECRET_KEY` | for billing | Stripe API key. With the webhook key and a price, turns checkout on; see billing.md |
 | `STRIPE_WEBHOOK_SECRET` | for billing | Signing value of the webhook endpoint `/api/v1/billing/webhook` |
 | `STRIPE_PRICE_TEAM_MONTHLY`, `STRIPE_PRICE_TEAM_YEARLY` | for billing | The Team plan's Stripe price ids; at least one |
+| `REPORT_MAILBOX_KEY` | for the phishing mailbox | 32+ characters, shared with the Email Worker; the mailbox is off without it. See [deploy/email-worker](../../deploy/email-worker/README.md) |
+| `REPORT_MAILBOX_ADDRESS` | no | Where the Email Worker receives mail; default `report@verdyx.dev` |
 | `BILLING_TRIAL_DAYS` | no | Free days on a team's first subscription; default 14, 0 for none |
 
 ## user-service
