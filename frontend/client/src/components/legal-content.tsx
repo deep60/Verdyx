@@ -30,7 +30,10 @@ export const TERMS_META = {
 
 const SHARED_WITH: { group: ServiceGroup; lead: string }[] = [
   { group: "processor", lead: "Companies that run parts of Verdyx for us:" },
-  { group: "lookup", lead: "Services a scan asks about a file or website. They never get your account details:" },
+  {
+    group: "lookup",
+    lead: "Services a scan asks about a file or website. They never get your account details. Up to five links from an email you scan or report are looked up too, and sent whole, so they can contain the recipient's address:",
+  },
   { group: "browser", lead: "Services your browser contacts directly:" },
   { group: "choice", lead: "Only if you choose them:" },
 ];
@@ -154,8 +157,9 @@ export function PrivacyContent() {
       <section>
         <h2>Who can see your scans</h2>
         <p>
-          Scans made while signed in are tied to your account and visible only to you, unless you save them to a team:
-          then everyone in that team can see them. Scans made while signed out have
+          Scans made while signed in are tied to your account and visible only to you, unless you save them to a team
+          (then everyone in that team can see them), share them by link or attach a bounty. Verdyx&apos;s administrators
+          can open scans for support and to handle abuse. Scans made while signed out have
           no owner: anyone with the link can open the result, so don&apos;t scan anything confidential without signing
           in.
         </p>
@@ -281,7 +285,9 @@ export function TermsContent() {
             Verdyx as a place to host or hand out files.
           </li>
           <li>
-            Don&apos;t submit other people&apos;s personal data, confidential documents or anything illegal to possess.
+            Don&apos;t submit other people&apos;s personal data or confidential documents unless you have the right to. If
+            you do it for an organisation, <a href="/dpa">sign our data processing agreement</a> first. Never submit
+            anything illegal to possess.
             Scans made while signed out can be opened by anyone with the link.
           </li>
         </ul>

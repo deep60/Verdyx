@@ -45,7 +45,7 @@ export const ANSWERS: QA[] = [
 
   qa("AIS", "Is code tested before release?", "Yes", "Automated tests run on every pull request that changes the services or website."),
   qa("AIS", "Is code scanned for security problems?", "Yes", "Trivy checks the repository on every pull request and every day. CodeQL analyses the website's code. Dependencies are checked against vulnerability advisories."),
-  qa("AIS", "Is input checked, and is use of the API limited?", "Yes", "Requests are validated and size-limited, and rate limits apply per account, key or address."),
+  qa("AIS", "Is input checked, and is use of the API limited?", "Yes", "Requests are validated and size-limited. Sign-in, scans and website checks are rate-limited per account, or per IP address when signed out."),
   qa("AIS", "Is the API documented and authenticated?", "Yes", "It has an OpenAPI description. API keys have scopes, can be revoked, and are stored only as hashes."),
 
   qa("BCR", "Is data backed up?", "Partly", "The database is backed up every night, encrypted, and kept for 30 days in another provider's storage. Uploaded files aren't backed up; they're deleted after 30 days anyway."),
@@ -54,10 +54,10 @@ export const ANSWERS: QA[] = [
   qa("BCR", "Is there an uptime commitment?", "Yes", "Enterprise plans have a 99.9% monthly SLA with service credits. Uptime for the last 90 days is public on the status page."),
 
   qa("CCC", "Do changes follow a set process?", "Yes", "Changes reach the main branch only through a pull request. Force-pushes to it and deleting it are blocked."),
-  qa("CCC", "Must a second person approve each change?", "No", "The team is small, and the same person may write and merge a change. The repository's administrator can also merge before the checks finish."),
-  qa("CCC", "Can a bad release be undone?", "Yes", "Every release is a versioned container image, so an earlier one can be put back. A gateway update replaces one of two copies at a time."),
+  qa("CCC", "Must a second person approve each change?", "No", "The team is small, and the same person may write and merge a change. Nothing technical stops a merge before the checks pass."),
+  qa("CCC", "Can a bad release be undone?", "Partly", "Each backend build is kept as a versioned image, so an earlier one can be put back by hand. Database changes aren't reversed automatically."),
 
-  qa("CEK", "Is data encrypted in transit?", "Yes", "The website and API use HTTPS, with HSTS. Traffic between services stays on one private network and isn't encrypted."),
+  qa("CEK", "Is data encrypted in transit?", "Yes", "The website and API use HTTPS, with HSTS. Traffic between our own servers and services stays on private networks and isn't encrypted there."),
   qa("CEK", "Is data encrypted at rest?", "Yes", "Oracle Cloud and Cloudflare R2 encrypt their storage with AES-256. We also encrypt backups before they leave the server, and the most sensitive settings inside the database."),
   qa("CEK", "Can customers use their own encryption keys?", "No", "Keys are managed by the storage providers and by Verdyx."),
   qa("CEK", "Are keys kept in a dedicated vault, with a rotation schedule?", "No", "They're kept in a settings file on the server, never in the source code. They're rotated when there's a reason to, not on a schedule."),
@@ -67,9 +67,9 @@ export const ANSWERS: QA[] = [
 
   qa("DSP", "Do you offer a data processing agreement?", "Yes", "It covers GDPR Article 28 and includes the EU standard contractual clauses."),
   qa("DSP", "Do you publish who else handles the data?", "Yes", "The subprocessor page lists every outside service and what it receives."),
-  qa("DSP", "Can customers delete their data and set how long it's kept?", "Yes", "A scan can be deleted at any time, and teams can keep scans for 30, 90, 180 or 365 days. Deleted data leaves the backups within 30 days."),
-  qa("DSP", "Is customer data used to train models?", "Partly", "Files and pages never are. A confirmed report of a wrong verdict can train our own models from the file's features or the link, unless the team turns that off."),
-  qa("DSP", "Are files sent to anyone else for analysis?", "No", "Not by default: outside services get only a hash or address. A team can choose to let Behavioral Analysis upload files to VirusTotal."),
+  qa("DSP", "Can customers delete their data and set how long it's kept?", "Yes", "Signed-in users can delete a scan at any time, unless a bounty still needs it, and teams can keep scans for 30, 90, 180 or 365 days. Backups normally expire within 30 days. Deleting a team in the app doesn't delete its scans yet; we do that on request."),
+  qa("DSP", "Is customer data used to train models?", "Partly", "Files and pages never are. A confirmed report of a wrong verdict can train our own models from the file's features or the link, unless the team turns that off. We turn it off for customers who sign the data processing agreement."),
+  qa("DSP", "Are files sent to anyone else for analysis?", "No", "Not by default: outside services get only a hash or address, including links found in emails. A team can choose to let Behavioral Analysis upload files to VirusTotal."),
   qa("DSP", "Is customer data kept out of testing?", "Partly", "Automated tests use made-up data. The nightly backup check restores a real copy on a temporary GitHub machine, which is deleted afterwards."),
 
   qa("GRC", "Is there a formal security management programme?", "No", "There's a published threat model, incident plans and operating guides, but no formal programme with scheduled reviews."),
@@ -77,7 +77,7 @@ export const ANSWERS: QA[] = [
 
   qa("HRS", "Do staff go through background checks?", "No", "Verdyx is run by a small team, and there's no formal screening."),
   qa("HRS", "Is there regular security training?", "No", "There's no formal training programme."),
-  qa("HRS", "Are people with access bound to confidentiality?", "Yes", "The data processing agreement requires it of everyone who can access customer data."),
+  qa("HRS", "Are people with access bound to confidentiality?", "Partly", "The data processing agreement requires it of everyone who can access customer data. There are no separate signed undertakings."),
 
   qa("IAM", "Do you support single sign-on?", "Yes", "With any OpenID Connect provider, such as Okta or Microsoft Entra ID. A team can require it for its domain. SAML isn't supported."),
   qa("IAM", "Do you support automatic provisioning?", "Yes", "SCIM adds and removes people from the team."),
@@ -86,23 +86,23 @@ export const ANSWERS: QA[] = [
   qa("IAM", "Can Verdyx's administrators see customers' scans?", "Yes", "They can open any scan, for support and to handle abuse."),
   qa("IAM", "Are passwords protected?", "Yes", "They're at least 8 characters and stored only as Argon2 hashes. Ten failed attempts block sign-in for a while."),
 
-  qa("IPY", "Can customers get their data out?", "Yes", "People can download all of their own data as JSON, and scans and reports are available through the API."),
+  qa("IPY", "Can customers get their data out?", "Partly", "Each person can download their account details, scans and activity as JSON, without the uploaded files. There's no whole-team download yet, but scans and reports are available through the API."),
   qa("IPY", "Does it connect to other security tools?", "Yes", "Through the API, signed webhooks, Splunk, Microsoft Sentinel, Slack, Microsoft Teams and GitHub Issues."),
 
   qa("IVS", "Is the internal network separated from the internet?", "Yes", "Only the web server and SSH, for administration, accept public connections. The database and analysis services have no public port."),
   qa("IVS", "Are customers kept apart?", "Partly", "Every request is checked against the account or team that owns the data. Customers share the same servers and database."),
-  qa("IVS", "Are the services restricted if one is broken into?", "Partly", "Each of our services runs in its own container under an ordinary user, not an administrator. They share one server."),
+  qa("IVS", "Are the services restricted if one is broken into?", "Partly", "Each of our own services runs in its own container under an ordinary user, but most share one server. The tool that installs updates has administrator-level access to it."),
   qa("IVS", "Is malware run on your servers?", "No", "Files are read and analysed, not run."),
 
-  qa("LOG", "Is there an audit log for customers?", "Yes", "It records sign-ins, scans and changes to accounts, keys and teams, and is kept for 12 months."),
+  qa("LOG", "Is there an audit log for customers?", "Yes", "A team's log records single sign-on sign-ins, scans and changes to keys and the team. Password sign-ins are in each person's own log. Both are kept for 12 months."),
   qa("LOG", "Can logs go to our SIEM?", "Yes", "Team events can be sent to Splunk or Microsoft Sentinel as they happen."),
   qa("LOG", "Is the service monitored?", "Yes", "Its health is checked every minute and shown on the status page, and errors are reported automatically."),
 
-  qa("SEF", "Is there an incident response plan?", "Yes", "It's published with the source code, with severity levels and steps. It hasn't been rehearsed in a formal exercise."),
+  qa("SEF", "Is there an incident response plan?", "Yes", "It's published with the source code, with severity levels, steps and how to notify customers. It hasn't been rehearsed in a formal exercise."),
   qa("SEF", "Do you tell customers about data breaches?", "Yes", "Within 48 hours of becoming aware of it, for customers with a signed data processing agreement."),
   qa("SEF", "Is someone available around the clock?", "Partly", "The SLA promises a first reply to critical Enterprise problems within 1 hour at any time. There's no staffed security operations centre."),
 
-  qa("STA", "Do you know which components are in your software?", "Yes", "A software bill of materials is produced for the code, and releases are signed."),
+  qa("STA", "Do you know which components are in your software?", "Yes", "A software bill of materials is produced for the backend and website, and the container images we deploy are signed."),
   qa("STA", "Do you warn customers before adding a subprocessor?", "Yes", "At least 30 days before, under the data processing agreement, with a right to object."),
   qa("STA", "Do you formally assess your suppliers each year?", "No", "We use large, established providers, but there's no yearly review."),
 
@@ -112,5 +112,5 @@ export const ANSWERS: QA[] = [
   qa("TVM", "Can researchers report problems privately?", "Yes", "Through a GitHub security advisory; security.txt has the link. There's no paid bug bounty for Verdyx itself."),
 
   qa("UEM", "Are staff devices centrally managed?", "No", "There's no device management system."),
-  qa("UEM", "Is customer data kept off staff devices?", "Partly", "It's kept on the servers and is normally handled there. Nothing technical stops an administrator from downloading it."),
+  qa("UEM", "Is customer data kept off staff devices?", "Partly", "Files stay on the servers. Training examples (file features and links from confirmed reports) are downloaded to an administrator's computer to train models. Nothing technical stops an administrator from downloading more."),
 ];

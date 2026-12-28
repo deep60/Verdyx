@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -79,6 +79,46 @@ describe("subprocessor list", () => {
   });
 });
 
+/**
+ * Hosts in service code that need no entry: our own, examples and places the
+ * customer picks, links shown to people, and documentation.
+ */
+const NOT_RECIPIENTS =
+  /(^|\.)(verdyx\.(dev|com|invalid)|example\.(com|org)|acme\.(com|okta\.com)|github\.com|w3\.org|hooks\.slack\.com|basescan\.org|sepoliafaucet\.com|your-company\.okta\.com)$/;
+/** Set by the customer's own destination, or named elsewhere in the list under the company's name. */
+const COVERED_BY_NAME: Record<string, string> = {
+  "api.github.com": "Services you connect",
+  "login.microsoftonline.com": "Services you connect",
+  "monitor.azure.us": "Services you connect",
+  "monitor.azure.com": "Services you connect",
+  "monitor.azure.cn": "Services you connect",
+  "storage.googleapis.com": "Services you connect",
+  "api.stripe.com": "Stripe",
+  // Other networks the code knows; production uses Base Sepolia.
+  "mainnet.base.org": "Base Sepolia",
+  "ethereum-sepolia-rpc.publicnode.com": "Base Sepolia",
+  "sepolia.etherscan.io": "Base Sepolia",
+  "base-sepolia.g.alchemy.com": "Base Sepolia",
+};
+
+describe("new outside services", () => {
+  it("can't appear in the gateway without being listed", () => {
+    const listed = new Set(SERVICES.flatMap((s) => s.hosts ?? []));
+    const names = SERVICES.map((s) => s.name);
+    const missing: string[] = [];
+    for (const dir of ["handlers", "services"]) {
+      const base = `backend/api-gateway/src/${dir}`;
+      for (const f of readdirSync(path.resolve(__dirname, "../..", base)).filter((n) => n.endsWith(".rs"))) {
+        for (const h of hostsCalled(`${base}/${f}`)) {
+          if (listed.has(h) || DOWNLOADS.includes(h) || NOT_RECIPIENTS.test(h) || names.includes(COVERED_BY_NAME[h])) continue;
+          missing.push(`${h} (${dir}/${f})`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
 describe("where files are stored", () => {
   it("says uploads are on the Oracle server, where the gateway writes them", () => {
     expect(repo("docker-compose.gcp.yml")).toContain("uploads_data:/app/uploads");
@@ -110,10 +150,22 @@ describe("data processing agreement", () => {
   });
 
   it("states the agreed terms", () => {
-    expect(DPA_TERMS).toEqual({ breachHours: 48, noticeDays: 30, deletionDays: 30, auditsPerYear: 1 });
-    expect(page.dpa).toContain("48 hours");
-    expect(page.dpa).toContain("30 days before");
+    expect(page.dpa).toContain("within 48 hours of becoming aware");
+    expect(page.dpa).toContain("at least 30 days before a new subprocessor");
+    expect(page.dpa).toContain("return Customer Data within 30 days");
+    expect(page.dpa).toContain("may audit once a year");
+    expect(ANSWERS.find((a) => /data breaches/.test(a.q))!.detail).toContain(`${DPA_TERMS.breachHours} hours`);
     expect(page.dpa).toContain(`up to ${RETENTION.backups} more days`);
+  });
+
+  it("doesn't train on a signed customer's data by default", () => {
+    expect(page.dpa).toContain("doesn't use Customer Data to train models unless Customer asks it to");
+  });
+
+  it("says links in emails are looked up, wherever the services are listed", () => {
+    expect(page.subprocessors).toMatch(/up to five of its links are looked up/);
+    expect(page.privacy).toMatch(/Up to five links from an email/);
+    expect(repo("backend/analysis-engine/src/scanners/url_verdicts.rs")).toContain("EMAIL_LINKS_CHECKED: usize = 5");
   });
 
   it("fills in the EU clauses' choices", () => {

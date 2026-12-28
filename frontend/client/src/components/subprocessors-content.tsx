@@ -63,8 +63,13 @@ export function SubprocessorsContent() {
         <h2>Lookup services</h2>
         <p>
           A scan asks these what they know about a file or website. They get only what the question needs, never your
-          name, email address or IP address. A web address is sent as you typed it, so don&apos;t scan one that contains
-          a password or private link.
+          account details or IP address. A web address is sent whole, so don&apos;t scan one that contains a password or
+          private link.
+        </p>
+        <p>
+          <strong>Links in emails count too.</strong> When you scan an email, or someone reports one to a phishing
+          mailbox, up to five of its links are looked up in the same way, and our server requests each one to follow its
+          redirects. A link can contain the recipient&apos;s address or a one-time code.
         </p>
         <ServiceTable group="lookup" />
       </section>
@@ -83,7 +88,7 @@ export function SubprocessorsContent() {
         <h2>Changes to this list</h2>
         <p>
           Customers with a signed data processing agreement are emailed at least {DPA_TERMS.noticeDays} days before a new
-          company starts handling their data, and can object. Anyone else can ask to be told by writing to{" "}
+          company or lookup service starts receiving their data, and can object. Anyone else can ask to be told by writing to{" "}
           <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>.
         </p>
       </section>

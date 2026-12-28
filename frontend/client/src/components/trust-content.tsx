@@ -148,7 +148,7 @@ export function TrustContent() {
             Behavioral Analysis in the privacy settings. It&apos;s off by default. VirusTotal keeps files it receives,
             and its customers can download them.
           </li>
-          <li>Brevo sends account emails, Stripe handles payments, and Sentry receives error reports without IP addresses, cookies or files.</li>
+          <li>Brevo sends account emails, Stripe handles payments, and Sentry receives error reports, without cookies or files.</li>
         </ul>
         <p>
           The full list, with what each one receives, is on the <a href="/subprocessors">subprocessor page</a> and in the{" "}
@@ -159,8 +159,9 @@ export function TrustContent() {
       <section>
         <h2>Who can see your scans</h2>
         <ul>
-          <li>Scans you make while signed in are private to your account.</li>
-          <li>Scans saved to a team are visible to that team&apos;s members, and no one else.</li>
+          <li>Scans you make while signed in are private to your account, unless you share a link or attach a bounty.</li>
+          <li>Scans saved to a team are visible to that team&apos;s members.</li>
+          <li>Verdyx&apos;s administrators can open scans, for support and to handle abuse.</li>
           <li>
             Scans made while signed out have no owner: anyone with the link can open the result. Sign in before scanning
             anything confidential.
@@ -179,8 +180,8 @@ export function TrustContent() {
             <strong>SCIM provisioning</strong>, so people are added and removed from your directory.
           </li>
           <li>
-            <strong>Activity log</strong>: sign-ins, key and team changes and scans. Owners and admins see the
-            team&apos;s; everyone can see and export their own.
+            <strong>Activity log</strong>: single sign-on sign-ins, key and team changes and scans. Owners and admins see
+            the team&apos;s. Everyone can see and export their own, which includes password sign-ins.
           </li>
           <li>
             <strong>Roles</strong>, retention settings, and the choice of whether files may ever leave Verdyx for
@@ -214,7 +215,10 @@ export function TrustContent() {
             Trivy scans every pull request for known vulnerabilities, CodeQL checks the website&apos;s code, and
             Dependabot proposes dependency updates every week.
           </li>
-          <li>Release artifacts are signed with Sigstore Cosign and come with SLSA provenance, and every build produces a software bill of materials.</li>
+          <li>
+            The container images we deploy are signed with Sigstore Cosign, and a software bill of materials is produced
+            for the backend and website.
+          </li>
           <li>
             Detection is measured in the open: the <a href="/benchmark">benchmark</a> publishes its samples, method and
             results.

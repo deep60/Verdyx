@@ -103,7 +103,7 @@ export function DpaContent() {
         </p>
         <p>
           Verdyx is a controller, not a processor, for the data it needs to run its own business: account sign-in and
-          contact details, billing, and preventing abuse. The <a href="/privacy">privacy policy</a> covers that.
+          contact details, the activity log, billing, and keeping the service secure and free of abuse. The <a href="/privacy">privacy policy</a> covers that.
         </p>
       </section>
 
@@ -125,8 +125,9 @@ export function DpaContent() {
         </p>
         <p>
           Verdyx doesn&apos;t sell Customer Data or use it for advertising. It doesn&apos;t use Customer Data to train
-          models, except when a confirmed report of a wrong verdict becomes a training example, as the privacy policy
-          describes. Customer can turn that off for its team at any time, for scans made after the change.
+          models unless Customer asks it to. Verdyx turns off model improvement for Customer&apos;s team when this
+          agreement starts. If an owner or admin of the team turns it on again, that is Customer&apos;s instruction to use
+          confirmed reports of wrong verdicts as the privacy policy describes.
         </p>
       </section>
 
@@ -178,8 +179,9 @@ export function DpaContent() {
           </li>
         </ul>
         <p>
-          The lookup services on the subprocessor page aren&apos;t subprocessors. They answer a question about a file or
-          website under their own terms, and Customer instructs Verdyx to ask them each time it runs a scan.
+          The lookup services in Annex III answer a question about a file or website under their own terms, and Customer
+          instructs Verdyx to ask them when it runs a scan. What they receive can include personal data, such as an email
+          address inside a link. Verdyx gives the same notice before adding one, and Customer may object in the same way.
         </p>
       </section>
 
@@ -187,7 +189,7 @@ export function DpaContent() {
         <h2>7. Helping Customer</h2>
         <ul>
           <li>
-            <strong>People&apos;s rights requests.</strong> Customer can view, export and delete scans in the service. If
+            <strong>People&apos;s rights requests.</strong> Customer can view and delete scans in the service. If
             that isn&apos;t enough to answer someone&apos;s request, Verdyx helps. If a person writes to Verdyx about
             Customer Data, Verdyx passes the request on without delay and doesn&apos;t answer it itself.
           </li>
@@ -221,8 +223,10 @@ export function DpaContent() {
       <section>
         <h2>9. When the service ends</h2>
         <p>
-          Customer can export its data until the service ends. After that Verdyx will, as Customer chooses, delete or
-          return Customer Data within {DPA_TERMS.deletionDays} days. If Customer doesn&apos;t choose, Verdyx deletes it.
+          Until the service ends, Customer can get its scans and reports through the API. After that Verdyx will, as
+          Customer chooses, delete or return Customer Data within {DPA_TERMS.deletionDays} days, and confirm the deletion
+          in writing. If Customer doesn&apos;t choose, Verdyx deletes it. Deleting a team in the service doesn&apos;t
+          delete its scans, so Customer should write to Verdyx instead.
           Encrypted backups expire on their own, which takes up to {RETENTION.backups} more days; until then this
           agreement still protects them. Verdyx keeps Customer Data longer only if a law that applies to it requires that.
         </p>
@@ -327,16 +331,16 @@ export function DpaContent() {
                 ["Data importer", <>Verdyx, with the address in the signature block. Processor. Contact: <ContactLink />.</>],
                 ["Subject matter and purpose", "Scanning files, web addresses, websites and reported emails for malware and phishing, and showing, storing and sending the results."],
                 ["What is done", "Receiving, storing, analysing, looking up with outside services, showing, sending and deleting."],
-                ["Categories of people", "Customer's users; people who report emails to its phishing mailbox; and anyone whose personal data is in what Customer scans, such as the senders and recipients of an email."],
-                ["Types of data", "Names and email addresses; files and emails and whatever they contain; web addresses; scan results; IP addresses and browser details in the activity log."],
+                ["Categories of people", "People who report emails to Customer's phishing mailbox, and anyone whose personal data is in what Customer scans, such as the senders and recipients of an email."],
+                ["Types of data", "Files and emails and whatever they contain; the email addresses of people who report emails; web addresses, including links in emails; and scan results."],
                 ["Sensitive data", "None is asked for. A scanned file or email may contain some. The measures in Annex II apply to all files alike."],
                 ["How often", "Continuously, whenever Customer uses the service."],
                 [
                   "Duration and retention",
-                  `For as long as Customer uses the service, then as section 9 says. Uploaded files are deleted ${RETENTION.uploadedFiles} days after they're scanned. Scans are kept until Customer deletes them or for the period it sets. The activity log is kept for ${RETENTION.activityLogMonths} months.`,
+                  `For as long as Customer uses the service, then as section 9 says. Uploaded files are deleted ${RETENTION.uploadedFiles} days after they're scanned. Scans are kept until Customer deletes them or for the period it sets.`,
                 ],
-                ["Subprocessors", "As in Annex III, for the same purpose and duration."],
-                ["Supervisory authority", "The one responsible for Customer under Clause 13 of the EU Clauses."],
+                ["Subprocessors", "As in Annex III, for the purposes given there and the same duration."],
+                ["Supervisory authority", "The one named in the signature block, as Clause 13 of the EU Clauses requires."],
               ] as [string, React.ReactNode][]
             ).map(([k, v]) => (
               <tr key={k}>
@@ -367,12 +371,12 @@ export function DpaContent() {
           </li>
           <li>
             <strong>Access:</strong> scans are private to the account or team they belong to. Teams have roles, single
-            sign-on, automatic provisioning (SCIM) and two-factor sign-in. Repeated failed sign-ins are blocked for a
+            sign-on and automatic provisioning (SCIM), and people can turn on two-factor sign-in. Repeated failed sign-ins are blocked for a
             while.
           </li>
           <li>
             <strong>Network:</strong> only the web server and SSH, for administration, are open to the internet. The
-            database and analysis services are on a private network.
+            database and analysis services are on private networks.
           </li>
           <li>
             <strong>Handling dangerous files:</strong> Verdyx reads files to analyse them and doesn&apos;t run them on
@@ -415,6 +419,14 @@ export function DpaContent() {
               </li>
             ))}
         </ul>
+        <p>Lookup services, which receive only what is stated and act under their own terms (section 6):</p>
+        <ul>
+          {servicesIn("lookup").map((s) => (
+            <li key={s.name}>
+              <strong>{s.name}</strong> {s.what}
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="break-inside-avoid">
@@ -426,7 +438,9 @@ export function DpaContent() {
             fields={[
               "Full legal name of the organisation",
               "Address and country",
-              "Contact for breach notices (name and email)",
+              "Role: controller, or processor for someone else",
+              "Contact, also for breach notices (name, position, email)",
+              "Data protection authority (for EU or UK data)",
               "Signed by (name and position)",
               "Signature",
               "Date",
@@ -437,6 +451,7 @@ export function DpaContent() {
             fields={[
               "Full legal name of the person who runs Verdyx",
               "Address and country",
+              "Contact (name, position, email)",
               "Governing law and courts, if the main agreement names none",
               "Signature",
               "Date",

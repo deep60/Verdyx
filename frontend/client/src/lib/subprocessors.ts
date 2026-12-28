@@ -41,7 +41,7 @@ export const SERVICES: Service[] = [
   {
     name: "Cloudflare",
     group: "processor",
-    what: "serves the website and passes its requests to our servers, receives emails sent to phishing mailboxes, and stores the encrypted database backups and profile pictures (R2).",
+    what: "serves the website and passes its requests to our servers, receives emails sent to phishing mailboxes and to our contact addresses, and stores the encrypted database backups (R2).",
     based: "United States; worldwide network",
   },
   {
@@ -65,7 +65,7 @@ export const SERVICES: Service[] = [
   {
     name: "Sentry",
     group: "processor",
-    what: "receives error reports when something breaks: the error, the page address without its query string, and your browser and system type. Not your IP address, cookies, form input or files.",
+    what: "receives error reports when something breaks. From our servers: the error and the log lines before it, which can include an email address, an IP address or a scanned web address. From your browser: the error, the page address without its query string, and your browser and system type. Not cookies, form input or files.",
     based: "United States",
   },
   {
@@ -77,7 +77,7 @@ export const SERVICES: Service[] = [
   {
     name: "VirusTotal",
     group: "lookup",
-    what: "gets a file's hash, or the web address you scanned, so we can read the result of its last analysis and, for Behavioral Analysis, the behaviour its sandboxes recorded. Other scans only look results up. A Behavioral Analysis of a file VirusTotal hasn't seen uploads the file so its sandboxes can run it, but only if you, or the team the scan is saved to, turned that on in the privacy settings. It's off by default. An uploaded file is kept by VirusTotal, and its customers can download it.",
+    what: "gets a file's hash, or the web address you scanned, so we can read the result of its last analysis and, for Behavioral Analysis, the behaviour its sandboxes recorded. Other scans only look results up. A Behavioral Analysis of a file VirusTotal hasn't seen uploads the file so its sandboxes can run it, but only if you, or the team the scan is saved to, turned that on in the privacy settings. It's off by default. An uploaded file and its name are kept by VirusTotal, and its customers can download it.",
     hosts: ["www.virustotal.com"],
   },
   {
@@ -101,7 +101,7 @@ export const SERVICES: Service[] = [
   {
     name: "Cloudflare DNS",
     group: "lookup",
-    what: "gets the domain names a website check looks up.",
+    what: "gets the domain names a website check looks up, and your organisation's domain when you verify it for single sign-on.",
     hosts: ["cloudflare-dns.com"],
   },
   {
@@ -165,7 +165,8 @@ export const SERVICES: Service[] = [
   {
     name: "Base Sepolia",
     group: "choice",
-    what: "is the public test blockchain behind bounties and wallets. If you use them, your wallet address and transactions are public there and can't be deleted.",
+    what: "is the public test blockchain behind bounties and wallets. If you connect a wallet, your browser contacts its server (sepolia.base.org), which sees your IP address. Your wallet address and transactions are public there and can't be deleted.",
+    hosts: ["sepolia.base.org"],
   },
 ];
 
