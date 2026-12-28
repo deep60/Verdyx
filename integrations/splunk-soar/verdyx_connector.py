@@ -1,5 +1,6 @@
 """Splunk SOAR app for Verdyx (https://verdyx.dev)."""
 
+import os
 import re
 import time
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from phantom.app import ActionResult, BaseConnector
 VERSION = "1.0.0"
 VERDICTS = ("malicious", "suspicious", "clean")
 FINISHED = ("completed", "failed")
+MAX_FILE = 100 * 1024 * 1024
 RETRY_STATUS = (429, 502, 503, 504)
 HINTS = {
     401: "the API key is missing, revoked or expired",
@@ -34,7 +36,7 @@ class VerdyxConnector(BaseConnector):
         self._base = (config.get("base_url") or "https://api.verdyx.dev").rstrip("/") + "/api/v1"
         self._team_id = config.get("team_id")
         self._verify = config.get("verify_server_cert", True)
-        self._headers = {"X-API-Key": config["api_key"], "Accept": "application/json",
+        self._headers = {"X-API-Key": config["api_key"].strip(), "Accept": "application/json",
                          "User-Agent": "verdyx-splunk-soar/" + VERSION}
         return phantom.APP_SUCCESS
 
@@ -42,6 +44,9 @@ class VerdyxConnector(BaseConnector):
 
     def _request(self, method, path, retry=True, timeout=60, **kwargs):
         """The parsed answer. Raises VerdyxError. Only requests that change nothing are retried."""
+        # Checked here because the HTTP library quotes a bad header in its error.
+        if not re.match(r"^[A-Za-z0-9_]+\Z", self._headers["X-API-Key"]):
+            raise VerdyxError("The API key is empty or has characters a Verdyx key can't have. Paste it again.")
         attempts = 4 if retry else 1
         for attempt in range(1, attempts + 1):
             wait = 2 ** attempt
@@ -62,7 +67,7 @@ class VerdyxConnector(BaseConnector):
             except ValueError:
                 body = None
             if res.status_code >= 400:
-                detail = body.get("error") or body.get("message") if isinstance(body, dict) else None
+                detail = body.get("message") or body.get("error") if isinstance(body, dict) else None
                 text = ": ".join(str(p) for p in (HINTS.get(res.status_code), detail) if p) or "request failed"
                 raise VerdyxError("Verdyx answered HTTP {}: {}".format(res.status_code, text), res.status_code)
             if body is None:
@@ -195,7 +200,7 @@ class VerdyxConnector(BaseConnector):
     @staticmethod
     def _wait_time(param):
         try:
-            seconds = int(param.get("wait_time") or 600)
+            seconds = int(param.get("wait_time", 600))
         except (TypeError, ValueError):
             raise VerdyxError("wait_time must be a number of seconds") from None
         if seconds < 0:
@@ -209,6 +214,11 @@ class VerdyxConnector(BaseConnector):
         if not ok or not found:
             return action_result.set_status(phantom.APP_ERROR, "Couldn't find that file in the vault: {}".format(message))
         name = found[0].get("name") or "upload.bin"
+        size = os.path.getsize(found[0]["path"])
+        if not size:
+            return action_result.set_status(phantom.APP_ERROR, "The file is empty")
+        if size > MAX_FILE:
+            return action_result.set_status(phantom.APP_ERROR, "The file is larger than the 100 MB limit")
         self.save_progress("Uploading {}".format(name))
         with open(found[0]["path"], "rb") as f:
             # The name goes in its own field too: some HTTP libraries encode a

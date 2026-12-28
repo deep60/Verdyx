@@ -12,7 +12,7 @@ In Verdyx, open your team's page and create an API key with the **read** and **s
 
 1. Create a **text** credential named exactly `verdyx_api_key` and paste the key in. If Tines asks which domains may use it, enter `api.verdyx.dev`.
 2. Download [verdyx-tines-story.json](https://github.com/deep60/Verdyx/raw/main/integrations/packages/verdyx-tines-story.json) and drag it onto your Tines dashboard to import it.
-3. Open the story and run **Hash to check**. **Hash result** should show `found: false`. That proves the key works, and uses no scan quota.
+3. Open the story and run **Hash to check**. **Hash result** should show `found: false` and an empty `error`. That proves the key works, and uses no scan quota. Then run **Link to check** once to see a full scan.
 
 ## 3. The three lanes
 
@@ -29,7 +29,7 @@ Connect your next steps to the result. Its `verdict` is `malicious`, `suspicious
 - Lookups find only scans your key may open.
 - The story checks a running scan every 15 seconds and stops after 20 minutes with `unknown`. `report_url` still opens the report.
 - With a personal key, add `organizationId` to the payload of **Scan link** and **Scan file** to save scans to a team.
-- If a request is refused, for example because the key is wrong, the lane stops at that step with the error in its log. Turn on failure monitoring for the story to be told.
+- If a request is refused, for example because the key is wrong or the scan quota is used up, the verdict is `unknown` and `error` in the result says why. Check `error` before treating a file or link as merely unknown.
 - To scan an email, give the file a name ending in `.eml`.
 
 A scan verdict is one input. Have a person approve steps such as blocking or isolating until you've seen how it does on your own files.

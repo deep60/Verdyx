@@ -57,7 +57,7 @@ class FakeApi:
 
         if self.fail_next:
             status, headers = self.fail_next.pop(0)
-            return send(status, {"error": "try later", "status": status}, headers)
+            return send(status, {"error": "QUOTA_EXCEEDED", "message": "50 of 50 scans used", "status": status}, headers)
         if h.headers.get("X-API-Key") != KEY:
             return send(401, {"error": "Invalid API key", "status": 401})
         path = h.path[len("/api/v1"):] if h.path.startswith("/api/v1") else ""

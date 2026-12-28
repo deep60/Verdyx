@@ -144,19 +144,24 @@ pub async fn lookup(
         return Ok(Json(json!({ "found": false, "scan": null })));
     };
 
-    // A scan that isn't completed has no verdict, whatever votes are in so far.
-    let consensus = if scan.analysis_status == "completed" {
-        crate::handlers::submission::consensus_of(pool, scan.id)
-            .await
-            .map_err(db_error)?
-            .1
-    } else {
-        Value::Null
-    };
+    let (votes, consensus) = crate::handlers::submission::consensus_of(pool, scan.id)
+        .await
+        .map_err(db_error)?;
+    let consensus = verdict_source(&scan.analysis_status, votes, consensus);
     let web = crate::services::webhook_delivery::web_url();
     Ok(Json(
         json!({ "found": true, "scan": body(&scan, &consensus, &web) }),
     ))
+}
+
+/// The consensus, if it counts: a scan that isn't completed, or that no engine
+/// answered, has no verdict.
+fn verdict_source(status: &str, votes: usize, consensus: Value) -> Value {
+    if status == "completed" && votes > 0 {
+        consensus
+    } else {
+        Value::Null
+    }
 }
 
 fn body(scan: &Found, consensus: &Value, web: &str) -> Value {
@@ -203,13 +208,13 @@ mod tests {
         );
         assert!(target(&req(None, None)).is_err());
         assert!(target(&req(Some(""), Some(" "))).is_err());
-        assert!(target(&req(Some(&up), Some("https://a.example"))).is_err());
+        assert!(target(&req(Some(&up), Some("https://a.example.com"))).is_err());
         // MD5, and 64 characters that aren't hex.
         assert!(target(&req(Some(&"a".repeat(32)), None)).is_err());
         assert!(target(&req(Some(&"z".repeat(64)), None)).is_err());
-        assert!(target(&req(None, Some("ftp://a.example/"))).is_err());
-        assert!(target(&req(None, Some("a.example"))).is_err());
-        let long = format!("https://a.example/{}", "a".repeat(MAX_URL));
+        assert!(target(&req(None, Some("ftp://a.example.com/"))).is_err());
+        assert!(target(&req(None, Some("a.example.com"))).is_err());
+        let long = format!("https://a.example.com/{}", "a".repeat(MAX_URL));
         assert!(target(&req(None, Some(&long))).is_err());
     }
 
@@ -218,16 +223,30 @@ mod tests {
         let hashes = |u: &str| target(&req(None, Some(u))).unwrap().hashes;
         let stored = |u: &str| calculate_file_hash(u.as_bytes());
         for asked in [
-            "https://a.example",
-            "https://a.example/",
-            "https://A.example",
+            "https://a.example.com",
+            "https://a.example.com/",
+            "https://A.example.com",
         ] {
             let h = hashes(asked);
-            assert!(h.contains(&stored("https://a.example")), "{asked}");
-            assert!(h.contains(&stored("https://a.example/")), "{asked}");
+            assert!(h.contains(&stored("https://a.example.com")), "{asked}");
+            assert!(h.contains(&stored("https://a.example.com/")), "{asked}");
         }
         // Elsewhere a trailing slash is a different page.
-        assert!(!hashes("https://a.example/x").contains(&stored("https://a.example/x/")));
+        assert!(!hashes("https://a.example.com/x").contains(&stored("https://a.example.com/x/")));
+    }
+
+    #[test]
+    fn a_scan_nobody_voted_on_has_no_verdict() {
+        let said_clean = json!({ "finalVerdict": "clean" });
+        assert_eq!(
+            verdict_source("completed", 0, said_clean.clone()),
+            Value::Null
+        );
+        assert_eq!(verdict_source("failed", 2, said_clean.clone()), Value::Null);
+        assert_eq!(
+            verdict_source("completed", 2, said_clean.clone()),
+            said_clean
+        );
     }
 
     #[test]
@@ -235,8 +254,8 @@ mod tests {
         let scan = Found {
             id: Uuid::nil(),
             file_hash: Some("h".into()),
-            url: Some("https://a.example".into()),
-            original_filename: Some("https://a.example".into()),
+            url: Some("https://a.example.com".into()),
+            original_filename: Some("https://a.example.com".into()),
             submission_type: "url".into(),
             analysis_status: "analyzing".into(),
             created_at: chrono::Utc::now(),
@@ -266,7 +285,7 @@ mod tests {
                 sqlx::query("INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, 'x')")
                     .bind(id)
                     .bind(format!("u{}", id.simple()))
-                    .bind(format!("{id}@a.example"))
+                    .bind(format!("{id}@a.example.com"))
                     .execute(&pool)
                     .await
                     .unwrap();
@@ -387,7 +406,7 @@ mod tests {
         let link = add(
             owner,
             text.hashes[0].clone(),
-            Some("https://a.example/"),
+            Some("https://a.example.com/"),
             None,
             "completed",
             0,

@@ -19,6 +19,11 @@ def guid(text):
     return hashlib.md5(("verdyx-tines:" + text).encode()).hexdigest()
 
 
+def error(*steps):
+    """Why a request was refused, or empty."""
+    return '=DEFAULT(%s, "")' % ", ".join("%s.body.%s" % (s, k) for s in steps for k in ("message", "error"))
+
+
 ORIGIN = "cloud:%s:%s" % (guid("tenant"), guid("story"))
 
 
@@ -49,13 +54,15 @@ class Story:
     def step(self, name, payload, at, after=(), description=None):
         self.add("EventTransformation", name, {"mode": "message_only", "loop": False, "payload": payload}, at, after, description)
 
-    def when(self, name, path, value, at, after):
-        self.add("Trigger", name, {"rules": [{"type": "field==value", "value": value, "path": path}]}, at, after)
+    def when(self, name, path, value, at, after, rule="field==value", also=()):
+        rules = [{"type": rule, "value": value, "path": path}]
+        rules += [{"type": "field==value", "value": v, "path": p} for p, v in also]
+        self.add("Trigger", name, {"rules": rules}, at, after)
 
     def read(self, name, method, path, at, after, payload=None):
         """A request that changes nothing, so it's retried when Verdyx is busy."""
         options = {"url": API + path, "content_type": "application_json", "method": method, "headers": HEADERS,
-                   "retry_on_status": ["429", "502-504"], "retries": 5}
+                   "retry_on_status": ["429", "502-504"], "retries": 5, "timeout": 60, "emit_failure_event": "Always"}
         if payload:
             options["payload"] = payload
         self.add("HTTPRequest", name, options, at, after)
@@ -67,8 +74,10 @@ class Story:
                                            "Get %s scan" % w, "%s scan state" % what)
         # Not retried: a retry after a lost answer could scan twice.
         self.add("HTTPRequest", send, {"url": API + "/submissions/file", "content_type": "data", "method": "post",
-                                       "payload": payload, "headers": HEADERS}, (x, y), after)
+                                       "payload": payload, "headers": HEADERS, "timeout": 300,
+                                       "emit_failure_event": "Always"}, (x, y), after)
         self.when(started, "<<IS_PRESENT(scan_%s.body.id)>>" % w, "true", (x, y + 90), [send])
+        self.when("%s scan refused" % what, "<<IS_PRESENT(scan_%s.body.id)>>" % w, "false", (x + 480, y + 90), [send])
         self.add("EventTransformation", wait, {"mode": "delay", "seconds": "15"}, (x, y + 180), [started])
         self.read(get, "get", "/submissions/<<scan_%s.body.id>>" % w, (x, y + 270), [wait])
         status = "get_%s_scan.body.analysisStatus" % w
@@ -83,7 +92,7 @@ class Story:
         self.when("%s scan stopped" % what, path, "stopped", (x + 240, y + 450), [state])
         self.read("Get %s verdict" % w, "get", "/submissions/<<scan_%s.body.id>>/consensus" % w, (x, y + 540),
                   ["%s scan done" % what])
-        return ["Get %s verdict" % w, "%s scan stopped" % what]
+        return ["Get %s verdict" % w, "%s scan stopped" % what, "%s scan refused" % what]
 
 
 def build():
@@ -97,13 +106,17 @@ def build():
         "verdict": '=DEFAULT(look_up_hash.body.scan.verdict, "unknown")',
         "explanation": "=look_up_hash.body.scan.explanation",
         "report_url": "=look_up_hash.body.scan.reportUrl",
+        "error": error("look_up_hash"),
     }, (0, 180), ["Look up hash"], "verdict is malicious, suspicious, clean or unknown.")
 
     s.step("Link to check", {"url": "https://example.com/"}, (600, 0), description=edit)
     s.read("Look up link", "post", "/submissions/lookup", (600, 90), ["Link to check"], {"url": "<<link_to_check.url>>"})
     known = '<<IF(DEFAULT(look_up_link.body.scan.verdict, "unknown") = "unknown", "new", "known")>>'
-    s.when("Link already scanned", known, "known", (900, 180), ["Look up link"])
-    s.when("Link is new", known, "new", (600, 180), ["Look up link"])
+    answered = [("<<look_up_link.status>>", "200")]
+    s.when("Link already scanned", known, "known", (840, 180), ["Look up link"], also=answered)
+    s.when("Link is new", known, "new", (600, 180), ["Look up link"], also=answered)
+    # A refused lookup says nothing about the link, so it must not start a scan.
+    s.when("Link lookup refused", "<<look_up_link.status>>", "200", (1320, 180), ["Look up link"], rule="field!=value")
     ends = s.scan("Link", {"url": "<<link_to_check.url>>"}, 600, 270, ["Link is new"])
     s.step("Link result", {
         "url": "=link_to_check.url",
@@ -111,16 +124,17 @@ def build():
         "verdict": '=DEFAULT(get_link_verdict.body.finalVerdict, look_up_link.body.scan.verdict, "unknown")',
         "explanation": '=DEFAULT(get_link_verdict.body.explanation, look_up_link.body.scan.explanation, "")',
         "report_url": "https://verdyx.dev/analysis/<<DEFAULT(scan_link.body.id, look_up_link.body.scan.submissionId)>>",
-    }, (600, 900), ends + ["Link already scanned"],
+        "error": error("look_up_link", "scan_link"),
+    }, (600, 900), ends + ["Link already scanned", "Link lookup refused"],
         "verdict is malicious, suspicious, clean or unknown. Unknown means no verdict yet, not safe.")
 
-    s.step("File to scan", {"filename": "hello.txt", "base64": "SGVsbG8gZnJvbSBUaW5lcw=="}, (1500, 0),
+    s.step("File to scan", {"filename": "hello.txt", "base64": "SGVsbG8gZnJvbSBUaW5lcw=="}, (1800, 0),
            description=edit + " The file goes in as base64. Name an email .eml to scan its attachments and links.")
     ends = s.scan("File", {
         # The name goes first in its own field too, for names that aren't English.
         "filename": "<<file_to_scan.filename>>",
         "file": {"contents": "<<BASE64_DECODE(file_to_scan.base64)>>", "filename": "<<file_to_scan.filename>>"},
-    }, 1500, 90, ["File to scan"])
+    }, 1800, 90, ["File to scan"])
     s.step("File result", {
         "filename": "=file_to_scan.filename",
         "sha256": "=scan_file.body.file_hash",
@@ -128,7 +142,8 @@ def build():
         "verdict": '=DEFAULT(get_file_verdict.body.finalVerdict, "unknown")',
         "explanation": '=DEFAULT(get_file_verdict.body.explanation, "")',
         "report_url": "https://verdyx.dev/analysis/<<scan_file.body.id>>",
-    }, (1500, 720), ends, "verdict is malicious, suspicious, clean or unknown. Unknown means no verdict yet, not safe.")
+        "error": error("scan_file"),
+    }, (1800, 720), ends, "verdict is malicious, suspicious, clean or unknown. Unknown means no verdict yet, not safe.")
 
     return {
         "schema_version": 27, "standard_lib_version": 85, "action_runtime_version": 64,

@@ -2,6 +2,7 @@ import demistomock as demisto
 from CommonServerPython import *  # noqa: F403
 from CommonServerUserPython import *  # noqa: F403
 
+import os
 import re
 from urllib.parse import quote
 
@@ -14,10 +15,15 @@ SCORES = {
     "clean": Common.DBotScore.GOOD,
 }
 FINISHED = ("completed", "failed")
+MAX_FILE = 100 * 1024 * 1024
 
 
 class Client(BaseClient):
     def __init__(self, base_url, api_key, verify, proxy, team_id=None, reliability=None):
+        api_key = api_key.strip()
+        # Checked here because the HTTP library quotes a bad header in its error.
+        if not re.match(r"^[A-Za-z0-9_]+\Z", api_key):
+            raise DemistoException("The API key is empty or has characters a Verdyx key can't have. Paste it again.")
         super().__init__(
             base_url=base_url.rstrip("/") + "/api/v1",
             verify=verify,
@@ -71,7 +77,7 @@ def raise_api_error(res):
         429: "rate limited, or the team's scan quota is used up",
     }
     try:
-        detail = res.json().get("error") or res.json().get("message")
+        detail = res.json().get("message") or res.json().get("error")
     except (ValueError, AttributeError):
         detail = None
     text = ": ".join(str(p) for p in (hints.get(res.status_code), detail) if p) or "request failed"
@@ -196,10 +202,16 @@ def file_command(client, args):
     return out
 
 
+def split_links(value):
+    """Links may hold commas, so text is split only where another link starts."""
+    if isinstance(value, str) and not value.strip().startswith("["):
+        value = re.split(r",(?=\s*https?://)", value, flags=re.I)
+    return [v.strip() for v in argToList(value) if v.strip()]
+
+
 def url_command(client, args):
     out = []
-    for value in argToList(args.get("url")):
-        value = value.strip()
+    for value in split_links(args.get("url")):
         try:
             scan = client.lookup(url=value)
         except DemistoException as e:
@@ -219,6 +231,11 @@ def url_command(client, args):
 def submit_file(client, args):
     found = demisto.getFilePath(args["entry_id"])
     name = found.get("name") or "upload.bin"
+    size = os.path.getsize(found["path"])
+    if not size:
+        raise DemistoException("The file is empty.")
+    if size > MAX_FILE:
+        raise DemistoException("The file is larger than the 100 MB limit.")
     with open(found["path"], "rb") as f:
         # The name goes in its own field too: some HTTP libraries encode a
         # non-English one in a form the API doesn't read.

@@ -59,6 +59,20 @@ class TinesStory(unittest.TestCase):
             state = self.agent(w + " scan state")["options"]["payload"]["state"]
             self.assertIn("minutes > 20", state)
 
+    def test_a_refused_request_ends_in_a_result_not_a_scan(self):
+        def rules(name):
+            return [(r["type"], r["path"], r["value"]) for r in self.agent(name)["options"]["rules"]]
+        self.assertIn(("field==value", "<<look_up_link.status>>", "200"), rules("Link is new"))
+        self.assertEqual(rules("Link lookup refused"), [("field!=value", "<<look_up_link.status>>", "200")])
+        result = [i for i, a in enumerate(STORY["agents"]) if a["name"] == "Link result"][0]
+        into = {STORY["agents"][k["source"]]["name"] for k in STORY["links"] if k["receiver"] == result}
+        self.assertLessEqual({"Link lookup refused", "Link scan refused"}, into)
+        for name in ("Hash result", "Link result", "File result"):
+            self.assertIn("error", self.agent(name)["options"]["payload"])
+        for a in STORY["agents"]:
+            if a["type"] == "Agents::HTTPRequestAgent":
+                self.assertEqual(a["options"]["emit_failure_event"], "Always", a["name"])
+
     def test_requests_go_only_to_verdyx_and_uploads_arent_retried(self):
         for a in STORY["agents"]:
             if a["type"] == "Agents::HTTPRequestAgent":

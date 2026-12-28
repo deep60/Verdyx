@@ -30,7 +30,7 @@ XSOAR's engine or server must be able to reach `https://api.verdyx.dev`.
 
 To scan an email, upload it as an `.eml` file: its attachments are scanned and its links looked up.
 
-`!file` and `!url` find only scans your key may open: your team's for a team key, and yours, your teams' and bounty scans for a personal one. They never upload anything. Verdyx stores only SHA-256, so an MD5 or SHA-1 comes back unknown.
+`!file` and `!url` find only scans your key may open: your team's for a team key, and yours, your teams' and bounty scans for a personal one. They never upload anything. `!url` takes several links separated by commas; a comma inside a link is fine, unless `http` follows it. Verdyx stores only SHA-256, so an MD5 or SHA-1 comes back unknown.
 
 ## Scores
 

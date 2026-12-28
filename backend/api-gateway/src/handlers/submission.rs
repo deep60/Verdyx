@@ -1234,6 +1234,25 @@ pub(crate) struct ScanRow<'a> {
 }
 
 /// Saves the scan and puts it on the analysis queue.
+/// A name cut to what `submissions.original_filename` holds (255 characters).
+/// The full link of a link scan is kept in `url`; a file keeps its extension.
+fn stored_name(name: &str) -> String {
+    const MAX: usize = 255;
+    if name.chars().count() <= MAX {
+        return name.to_string();
+    }
+    let ext = match name.rsplit_once('.') {
+        Some((_, e))
+            if (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            format!(".{e}")
+        }
+        _ => String::new(),
+    };
+    let stem: String = name.chars().take(MAX - ext.len()).collect();
+    stem + &ext
+}
+
 pub(crate) async fn insert_and_queue(
     state: &AppState,
     row: ScanRow<'_>,
@@ -1251,7 +1270,7 @@ pub(crate) async fn insert_and_queue(
     )
     .bind(row.id)
     .bind(row.submitter_id)
-    .bind(row.filename)
+    .bind(stored_name(row.filename))
     .bind(row.file_hash)
     .bind(row.url)
     .bind(row.file_size)
@@ -2196,6 +2215,21 @@ mod tests {
         );
         let long = format!("Subject: {}\r\n\r\n", "a/b".repeat(60));
         assert_eq!(email_filename(long.as_bytes()).len(), 80 + 4);
+    }
+
+    #[test]
+    fn long_names_fit_the_column_and_keep_their_extension() {
+        assert_eq!(stored_name("a.exe"), "a.exe");
+        let long = format!("{}.eml", "é".repeat(300));
+        let got = stored_name(&long);
+        assert_eq!(got.chars().count(), 255);
+        assert!(got.ends_with("é.eml"));
+        let link = format!(
+            "https://a.example.com/{}?q=1.{}",
+            "a".repeat(300),
+            "b".repeat(50)
+        );
+        assert_eq!(stored_name(&link), link[..255]);
     }
 
     #[test]

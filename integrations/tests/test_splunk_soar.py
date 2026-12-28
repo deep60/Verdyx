@@ -113,6 +113,22 @@ class SplunkSoarTest(unittest.TestCase):
         self.assertFalse(r.status)
         self.assertIn("revoked or expired", r.message)
 
+    def test_a_badly_pasted_key(self):
+        self.assertTrue(self.run_action("test_connectivity", key=" %s\n" % KEY).status)
+        r = self.run_action("test_connectivity", key=KEY + "\nX: y")
+        self.assertFalse(r.status)
+        self.assertIn("characters", r.message)
+
+    def test_empty_and_oversized_files_say_so(self):
+        self.assertIn("empty", self.detonate(b"").message)
+        with mock.patch.object(connector, "MAX_FILE", 3):
+            self.assertIn("100 MB", self.detonate(b"four").message)
+        self.assertEqual(self.api.requests, [])
+
+    def test_zero_wait_checks_once(self):
+        r = self.detonate(b"fine", wait_time=0)
+        self.assertEqual((r.status, self.slept), (False, []))
+
     def test_file_reputation(self):
         for content, verdict in ((b"EICAR", "malicious"), (b"phish", "suspicious"), (b"fine", "clean"),
                                  (b"stuck", "unknown"), (b"broken", "unknown"), (b"novote", "unknown")):
@@ -178,7 +194,9 @@ class SplunkSoarTest(unittest.TestCase):
         self.assertEqual(self.slept, [60, 4])
         self.api.requests.clear()
         self.api.fail_next = [(503, {})]
-        self.assertFalse(self.run_action("detonate_url", {"url": "https://a.example/"}).status)
+        r = self.run_action("detonate_url", {"url": "https://a.example/"})
+        self.assertFalse(r.status)
+        self.assertIn("50 of 50 scans used", r.message)
         self.assertEqual(len(self.api.requests), 1)
 
     def test_get_report(self):

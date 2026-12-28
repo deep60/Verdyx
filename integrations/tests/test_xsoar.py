@@ -121,6 +121,27 @@ class XsoarTest(unittest.TestCase):
             self.assertEqual("Malicious" in files[0], score == 3)
         self.assertFalse([r for r in self.api.requests if r[1].endswith("/file")], "a lookup must not scan")
 
+    def test_a_badly_pasted_key(self):
+        self.assertEqual(self.run_command("test-module", key=" %s\n" % KEY), (["ok"], None))
+        _, error = self.run_command("test-module", key=KEY + "\nX: y")
+        self.assertIn("characters", error)
+        self.assertNotIn(KEY, error)
+
+    def test_a_link_with_a_comma_is_one_link(self):
+        self.api.add(url="https://a.example/?x=1", done=True)
+        results, _ = self.run_command("url", {"url": "https://a.example/?x=1,2"})
+        self.assertEqual([self.score(r)["Score"] for r in results], [0], "a clean scan of another link")
+        results, _ = self.run_command("url", {"url": '["https://a.example/?x=1", "https://b.example/"]'})
+        self.assertEqual(len(results), 2)
+
+    def test_empty_and_oversized_files_say_so(self):
+        _, error = self.scan_file(b"")
+        self.assertIn("empty", error)
+        with mock.patch.object(self.verdyx, "MAX_FILE", 3):
+            _, error = self.scan_file(b"four")
+        self.assertIn("100 MB", error)
+        self.assertEqual(self.api.requests, [])
+
     def test_unknown_files_and_other_hashes_are_unknown_not_clean(self):
         results, error = self.run_command("file", {"file": ["a" * 64, "b" * 32, "junk"]})
         self.assertIsNone(error)
@@ -186,6 +207,7 @@ class XsoarTest(unittest.TestCase):
         self.api.fail_next = [(503, {})]
         _, error = self.poll("verdyx-url-scan", {"url": "https://a.example/"})
         self.assertIn("503", error)
+        self.assertIn("50 of 50 scans used", error)
         self.assertEqual(len(self.api.requests), 1)
         self.api.fail_next = [(429, {"Retry-After": "0"})]
         results, error = self.run_command("file", {"file": "a" * 64})
