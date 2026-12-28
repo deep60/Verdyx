@@ -73,7 +73,7 @@ pub fn display_link(link: &url::Url) -> String {
 }
 
 /// At most `max` characters, the last one an ellipsis when cut.
-fn cut(s: &str, max: usize) -> String {
+pub(crate) fn cut(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else {
@@ -84,7 +84,7 @@ fn cut(s: &str, max: usize) -> String {
 }
 
 /// A URL that can't be clicked: hxxps://evil[.]com/path.
-fn defang(s: &str) -> String {
+pub(crate) fn defang(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     if !lower.contains("://") {
         return s.to_string();
@@ -129,7 +129,7 @@ const FILE_EXTENSIONS: &[&str] = &[
 
 /// `name.tld`-shaped words with their dots bracketed, so a bare domain in a
 /// file name or URL-less target can't be clicked from the channel.
-fn defang_hosts(s: &str) -> String {
+pub(crate) fn defang_hosts(s: &str) -> String {
     let host_like = |w: &str| {
         let Some((_, last)) = w.rsplit_once('.') else {
             return false;

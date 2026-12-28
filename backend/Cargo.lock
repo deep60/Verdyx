@@ -789,6 +789,7 @@ dependencies = [
  "hex",
  "jsonwebtoken",
  "lettre",
+ "mail-parser",
  "md5",
  "mime",
  "psl",
