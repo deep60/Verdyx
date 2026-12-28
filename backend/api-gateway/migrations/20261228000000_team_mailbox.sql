@@ -33,3 +33,28 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_reports_recent
 CREATE INDEX IF NOT EXISTS idx_mailbox_reports_submission ON mailbox_reports(submission_id);
 CREATE INDEX IF NOT EXISTS idx_mailbox_reports_waiting
     ON mailbox_reports(reply_next_at) WHERE reply_state = 'waiting';
+
+-- Reported emails are other people's mail. When the person they're saved
+-- under leaves the team (removed, left, account deleted, or deprovisioned),
+-- they pass to an owner, so nobody keeps reading them from outside.
+CREATE OR REPLACE FUNCTION hand_over_mailbox_reports() RETURNS trigger AS $$
+DECLARE
+    new_owner UUID;
+BEGIN
+    SELECT user_id INTO new_owner FROM organization_members
+    WHERE organization_id = OLD.organization_id AND user_id <> OLD.user_id AND role = 'owner'
+    ORDER BY joined_at LIMIT 1;
+    IF new_owner IS NOT NULL THEN
+        UPDATE submissions s SET submitter_id = new_owner
+        FROM mailbox_reports r
+        WHERE r.submission_id = s.id AND r.organization_id = OLD.organization_id
+          AND s.submitter_id = OLD.user_id;
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_hand_over_mailbox_reports ON organization_members;
+CREATE TRIGGER trg_hand_over_mailbox_reports
+    AFTER DELETE ON organization_members
+    FOR EACH ROW EXECUTE FUNCTION hand_over_mailbox_reports();

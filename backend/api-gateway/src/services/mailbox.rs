@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use mail_parser::{HeaderName, Message, MessageParser, MimeHeaders};
+use mail_parser::{HeaderName, Message, MessageParser, MimeHeaders, PartType};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -142,14 +142,22 @@ pub struct Report {
 
 /// Reads an email. `None` if it isn't one, or doesn't have exactly one sender.
 pub fn read(raw: &[u8], envelope_from: &str) -> Option<Report> {
-    let message = MessageParser::default().parse(raw)?;
-    let headers = message.headers();
-    if headers
+    // Only the headers: decoding a large attachment here would be wasted.
+    let message = MessageParser::default().parse_headers(raw)?;
+    let mut froms = message
+        .headers()
         .iter()
-        .filter(|h| h.name == HeaderName::From)
-        .count()
-        != 1
-    {
+        .filter(|h| h.name == HeaderName::From);
+    let (Some(header), None) = (froms.next(), froms.next()) else {
+        return None;
+    };
+    // The parser also takes "Fr om:", which the mail server's checks may not
+    // have read as the sender.
+    let spelled = message
+        .raw_message
+        .get(header.offset_field as usize..)?
+        .get(..5)?;
+    if !spelled.eq_ignore_ascii_case(b"from:") {
         return None;
     }
     let senders: Vec<_> = message.from()?.iter().collect();
@@ -186,7 +194,7 @@ pub fn read(raw: &[u8], envelope_from: &str) -> Option<Report> {
         None => digest.update(raw),
     }
     Some(Report {
-        verified: sender_proven(&message, &from, envelope_from),
+        verified: sender_proven(&message, &from),
         automatic,
         message_id,
         dedupe_key: hex::encode(digest.finalize()),
@@ -195,16 +203,24 @@ pub fn read(raw: &[u8], envelope_from: &str) -> Option<Report> {
 }
 
 /// Whether the mail server's own checks prove `from`.
-fn sender_proven(message: &Message<'_>, from: &str, envelope_from: &str) -> bool {
+fn sender_proven(message: &Message<'_>, from: &str) -> bool {
     // Cloudflare adds its header above everything the sender wrote, so only the
     // first one counts.
-    let Some((_, value)) = message
-        .headers_raw()
-        .find(|(n, _)| n.eq_ignore_ascii_case("authentication-results"))
+    let first = message.headers().iter().find(|h| {
+        h.name
+            .as_str()
+            .eq_ignore_ascii_case("authentication-results")
+    });
+    // Text that can't be read proves nothing, and isn't skipped either.
+    let Some(value) = first
+        .and_then(|h| {
+            message
+                .raw_message
+                .get(h.offset_start as usize..h.offset_end as usize)
+        })
+        .and_then(|raw| std::str::from_utf8(raw).ok())
+        .and_then(without_free_text)
     else {
-        return false;
-    };
-    let Some(value) = without_free_text(value) else {
         return false;
     };
     let mut parts = value.split(';').map(str::trim);
@@ -216,7 +232,8 @@ fn sender_proven(message: &Message<'_>, from: &str, envelope_from: &str) -> bool
     };
     // The sender's own domain, or one above or below it.
     let aligned = |d: &str| {
-        let d = d.trim_start_matches('@');
+        // "acme.com", "@acme.com" or "bounce@acme.com".
+        let d = d.rsplit('@').next().unwrap_or(d);
         d.contains('.')
             && (d == domain
                 || d.ends_with(&format!(".{domain}"))
@@ -228,22 +245,20 @@ fn sender_proven(message: &Message<'_>, from: &str, envelope_from: &str) -> bool
         let Some((method, result)) = words.next().and_then(|w| w.split_once('=')) else {
             continue;
         };
+        let mut named = |property: &str| words.find_map(|w| w.strip_prefix(property));
         match (method, result) {
-            ("dmarc", "pass") => proven = true,
+            ("dmarc", "pass") => {
+                if named("header.from=").is_some_and(|d| !aligned(d)) {
+                    return false;
+                }
+                proven = true;
+            }
             // "none" means the domain publishes no policy.
             ("dmarc", "none") => {}
             ("dmarc", _) => return false,
-            ("dkim", "pass") => {
-                proven |= words
-                    .filter_map(|w| w.strip_prefix("header.d="))
-                    .any(aligned);
-            }
-            // SPF checks the envelope sender.
-            ("spf", "pass") => {
-                proven |= clean_address(envelope_from)
-                    .and_then(|a| a.split_once('@').map(|(_, d)| aligned(d)))
-                    .unwrap_or(false);
-            }
+            ("dkim", "pass") => proven |= named("header.d=").is_some_and(aligned),
+            // Not SPF for the server's greeting name, which anyone can choose.
+            ("spf", "pass") => proven |= named("smtp.mailfrom=").is_some_and(aligned),
             _ => {}
         }
     }
@@ -280,27 +295,42 @@ fn without_free_text(value: &str) -> Option<String> {
 }
 
 /// The email to scan: the forwarded original when exactly one message is
-/// attached, otherwise the whole email.
-pub fn original(raw: &[u8]) -> Vec<u8> {
-    let attached = || {
-        let message = MessageParser::default().parse(raw)?;
-        let mut parts = message.attachments();
-        let (part, None) = (parts.next()?, parts.next()) else {
+/// attached, otherwise the whole email. Takes the email so a large one isn't
+/// held twice.
+pub fn original(raw: Vec<u8>) -> Vec<u8> {
+    attached_message(&raw).unwrap_or(raw)
+}
+
+fn attached_message(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut message = MessageParser::default().parse(raw)?;
+    let mut found: Option<usize> = None;
+    for id in message.attachments.clone() {
+        let part = message.parts.get(id as usize)?;
+        // Images in the reporter's signature don't count.
+        let image = part
+            .content_type()
+            .is_some_and(|ct| ct.ctype().eq_ignore_ascii_case("image"));
+        let shown = part.content_id().is_some()
+            || part.content_disposition().is_some_and(|d| d.is_inline());
+        if image && shown {
+            continue;
+        }
+        if found.replace(id as usize).is_some() {
             return None;
-        };
-        let bytes = match part.message() {
-            Some(nested) => nested.raw_message().to_vec(),
-            None if part
-                .attachment_name()
-                .is_some_and(|n| n.to_ascii_lowercase().ends_with(".eml")) =>
-            {
-                part.contents().to_vec()
-            }
-            None => return None,
-        };
-        (!bytes.is_empty()).then_some(bytes)
+        }
+    }
+    let part = message.parts.swap_remove(found?);
+    let named_eml = part
+        .attachment_name()
+        .is_some_and(|n| n.to_ascii_lowercase().ends_with(".eml"));
+    // Moved out where it was decoded, copied only where it points into `raw`.
+    let bytes = match part.body {
+        PartType::Message(nested) => nested.raw_message().to_vec(),
+        PartType::Binary(b) | PartType::InlineBinary(b) if named_eml => b.into_owned(),
+        PartType::Text(t) | PartType::Html(t) if named_eml => t.into_owned().into_bytes(),
+        _ => return None,
     };
-    attached().unwrap_or_else(|| raw.to_vec())
+    (!bytes.is_empty()).then_some(bytes)
 }
 
 // ─── The reply ────────────────────────────────────────────────────────────
@@ -503,6 +533,14 @@ pub async fn release(pool: &PgPool, report: Uuid) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Whether a scan came in through a phishing mailbox.
+pub async fn is_report(pool: &PgPool, submission: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mailbox_reports WHERE submission_id = $1)")
+        .bind(submission)
+        .fetch_one(pool)
+        .await
+}
+
 /// Whose scan it is: whoever turned the mailbox on while they still run the
 /// team, otherwise an owner.
 pub async fn submitter(pool: &PgPool, m: &Mailbox) -> Result<Uuid, sqlx::Error> {
@@ -618,7 +656,10 @@ async fn run_due(pool: &PgPool, mailer: &Mailer) -> Result<(), sqlx::Error> {
         if let Err(e) = &sent {
             tracing::warn!(report = %due.id, "mailbox reply failed: {e}");
         }
-        finish_reply(pool, &due, sent.is_ok()).await?;
+        // One bad row doesn't hold up the rest.
+        if let Err(e) = finish_reply(pool, &due, sent.is_ok()).await {
+            tracing::error!(report = %due.id, "mailbox reply not recorded: {e}");
+        }
     }
     Ok(())
 }
@@ -738,8 +779,9 @@ mod tests {
             ""
         ));
         assert!(verified(&ar("dkim=pass header.d=mail.acme.com"), ""));
-        assert!(verified(&ar("spf=pass"), "bounce@acme.com"));
-        assert!(verified(&ar("spf=pass"), "x@bounces.acme.com"));
+        assert!(verified(&ar("spf=pass smtp.mailfrom=bounce@acme.com"), ""));
+        assert!(verified(&ar("spf=pass smtp.mailfrom=bounces.acme.com"), ""));
+        assert!(verified(&ar("dmarc=pass header.from=acme.com"), ""));
     }
 
     #[test]
@@ -751,6 +793,14 @@ mod tests {
         assert!(!verified(&ar("dkim=pass header.d=notacme.com"), ""));
         assert!(!verified(&ar("spf=pass"), "x@evil.example"));
         assert!(!verified(&ar("spf=pass; dkim=pass"), ""));
+        // SPF for the server's greeting name, or for nothing in particular.
+        assert!(!verified(
+            &ar("spf=pass smtp.helo=mail.acme.com; spf=none smtp.mailfrom=acme.com"),
+            "x@acme.com"
+        ));
+        assert!(!verified(&ar("spf=pass"), "x@acme.com"));
+        // DMARC passed for the address another parser saw.
+        assert!(!verified(&ar("dmarc=pass header.from=evil.example"), ""));
         // A failed DMARC check wins over a passed part.
         assert!(!verified(
             &ar("dkim=pass header.d=acme.com; dmarc=fail"),
@@ -773,6 +823,22 @@ mod tests {
             "x@evil.example"
         ));
         assert!(!verified(&ar("spf=fail (unclosed; dmarc=pass"), ""));
+    }
+
+    #[test]
+    fn an_unreadable_first_check_isnt_skipped() {
+        let mut raw = b"Authentication-Results: mx.cloudflare.net; dmarc=fail (\xff)\r\n".to_vec();
+        raw.extend(mail(
+            "Authentication-Results: mx.cloudflare.net; dmarc=pass\r\nFrom: ada@acme.com",
+        ));
+        assert!(!read(&raw, "").unwrap().verified);
+    }
+
+    #[test]
+    fn a_misspelled_from_isnt_a_sender() {
+        for odd in ["Fr om: ada@acme.com", "From : ada@acme.com"] {
+            assert_eq!(read(&mail(odd), ""), None, "{odd}");
+        }
     }
 
     #[test]
@@ -831,15 +897,28 @@ mod tests {
         let bad = "From: boss@evil.example\r\nSubject: Wire money\r\n\r\nNow";
         let text = |v: Vec<u8>| String::from_utf8(v).unwrap();
 
-        let one = text(original(&forward(&[("Content-Type: message/rfc822", bad)])));
+        let one = text(original(forward(&[("Content-Type: message/rfc822", bad)])));
         assert!(one.starts_with("From: boss@evil.example"), "{one}");
         assert!(!one.contains("ada@acme.com"));
 
         // Some mail apps attach it as a plain file.
         let file = "Content-Type: application/octet-stream; name=\"odd.eml\"\r\n\
                     Content-Disposition: attachment; filename=\"odd.eml\"";
-        let one = text(original(&forward(&[(file, bad)])));
+        let one = text(original(forward(&[(file, bad)])));
         assert!(one.starts_with("From: boss@evil.example"), "{one}");
+
+        // The reporter's signature logo doesn't count.
+        for logo in [
+            "Content-Type: image/png\r\nContent-Disposition: inline; filename=\"logo.png\"",
+            "Content-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo@acme.com>\r\n\
+             Content-Disposition: attachment; filename=\"logo.png\"",
+        ] {
+            let one = text(original(forward(&[
+                (logo, "PNG"),
+                ("Content-Type: message/rfc822", bad),
+            ])));
+            assert!(one.starts_with("From: boss@evil.example"), "{one}");
+        }
 
         // None, or several: the whole email, so nothing is missed.
         for whole in [
@@ -856,7 +935,7 @@ mod tests {
                 ),
             ]),
         ] {
-            assert_eq!(original(&whole), whole);
+            assert_eq!(original(whole.clone()), whole);
         }
     }
 
@@ -1130,6 +1209,42 @@ mod tests {
         )
         .await;
         assert_eq!(submitter(&pool, &m).await.unwrap(), owner);
+    }
+
+    #[tokio::test]
+    async fn leaving_the_team_ends_access_to_its_reports() {
+        let Some(pool) = db().await else { return };
+        let (mut m, owner, _) = team(&pool).await;
+        let org = m.organization_id;
+        let admin = Uuid::new_v4();
+        join(&pool, org, admin, "admin").await;
+        m.created_by = admin;
+        let Claim::New(id) = claim(&pool, org, &report("ada@acme.com", "l"))
+            .await
+            .unwrap()
+        else {
+            panic!("new");
+        };
+        let reported = scan(&pool, &m, "completed", None).await;
+        attach(&pool, id, reported, false).await.unwrap();
+        let own = scan(&pool, &m, "completed", None).await;
+        assert!(is_report(&pool, reported).await.unwrap());
+        assert!(!is_report(&pool, own).await.unwrap());
+
+        run(
+            &pool,
+            "DELETE FROM organization_members WHERE user_id = $1",
+            admin,
+        )
+        .await;
+        let whose = |id: Uuid| {
+            sqlx::query_scalar::<_, Uuid>("SELECT submitter_id FROM submissions WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+        };
+        assert_eq!(whose(reported).await.unwrap(), owner);
+        // A scan they made themselves stays theirs.
+        assert_eq!(whose(own).await.unwrap(), admin);
     }
 
     /// The replies due for one team; others' are given back by the wait.

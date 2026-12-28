@@ -1299,7 +1299,10 @@ pub(crate) fn email_filename(raw: &[u8]) -> String {
     let mut subject: Option<String> = None;
     let mut lines = headers.lines().peekable();
     while let Some(line) = lines.next() {
-        if line.len() >= 8 && line[..8].eq_ignore_ascii_case("subject:") {
+        if line
+            .get(..8)
+            .is_some_and(|name| name.eq_ignore_ascii_case("subject:"))
+        {
             let mut value = line[8..].trim().to_string();
             // Folded onto the next lines.
             while let Some(next) = lines.peek() {
@@ -2174,6 +2177,9 @@ mod tests {
 
     #[test]
     fn an_email_scan_is_named_after_its_subject() {
+        // Byte 8 falls inside a letter.
+        let accents = "From: Zé <z@a.example>\r\nTo: José <j@a.example>\r\nSubject: Hi\r\n\r\n";
+        assert_eq!(email_filename(accents.as_bytes()), "Hi.eml");
         let raw = b"From: a@example.com\r\nSubject: Invoice 4471:\r\n overdue\r\nTo: b@example.com\r\n\r\nSubject: not this\r\n";
         assert_eq!(email_filename(raw), "Invoice 4471 overdue.eml");
         assert_eq!(

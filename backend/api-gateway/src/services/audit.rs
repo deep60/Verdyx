@@ -35,7 +35,8 @@
 //! | `team.member.role_changed`, `team.member.removed`, `team.member.left` | |
 //! | `team.invitation.sent`, `team.invitation.withdrawn`, `team.invitation.accepted`, `team.invitation.declined` | |
 //! | `team.api_key.created`, `team.api_key.revoked` | |
-//! | `scan.created` | a file, URL or email was submitted |
+//! | `team.mailbox_changed`, `team.mailbox_rotated` | the phishing mailbox was turned on or off (`details.enabled`, `details.replies`), or got a new address |
+//! | `scan.created` | a file, URL or email was submitted (`details.reportedBy`, `details.senderVerified`: through the phishing mailbox) |
 //! | `scan.deleted` | someone deleted a scan |
 //! | `scan.expired` | retention deleted scans (`details.count`; via "system") |
 //! | `account.retention_changed`, `team.retention_changed` | a scan retention choice changed |

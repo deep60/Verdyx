@@ -13,7 +13,8 @@ phishing" so people can find it.
 
 **Who can report:** anyone with an address in a domain the team has proven
 (**Sign-in** tab), and team members, from their verified address. Mail from
-anyone else bounces.
+any other address bounces. A sender whose address isn't proven (see [The
+reply](#the-reply)) is still scanned, but marked and not answered.
 
 **Ask people to forward as an attachment** (Outlook: **More → Forward as
 attachment**; Gmail: select the message, then **⋮ → Forward as attachment**).
@@ -31,10 +32,11 @@ shouldn't. Mail to the old one bounces.
   [Teams](teams.md), [Splunk](splunk.md) and [Sentinel](sentinel.md), and it
   counts towards the team's monthly scans.
 - **Phishing mailbox** lists the last 25 reports, with who sent each one.
-  Every team member can see this list. The scan itself doesn't name the
-  reporter, so sharing it by link doesn't either. The team's audit log does.
-- The scan belongs to whoever turned the mailbox on, or to an owner if that
-  person no longer runs the team.
+  Every team member can see this list. The team's audit log names them too.
+- Reports can't be shared by public link, because the email usually shows who
+  reported it.
+- The scan belongs to whoever turned the mailbox on, so their own webhooks get
+  it too. If they leave the team, their reports pass to an owner.
 - The reporter's address is deleted with the scan. The audit log keeps its
   entry until it expires.
 

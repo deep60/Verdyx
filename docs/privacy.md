@@ -68,8 +68,8 @@ already open without the link.
 
 When someone forwards an email to a team's
 [phishing mailbox](integrations/phishing-mailbox.md), Verdyx keeps the email
-as a team scan, and the sender's address with it. The team's members can see
-the address; a shared link doesn't show it. Deleting the scan deletes both,
+as a team scan, and the sender's address with it. Only the team's members can
+see them: these scans can't be shared by link. Deleting the scan deletes both,
 though the team's audit log keeps its entry until it expires. When the scan
 finishes, Verdyx may email the sender the verdict.
 

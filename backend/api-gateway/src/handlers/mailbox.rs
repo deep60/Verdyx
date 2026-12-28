@@ -11,15 +11,19 @@
 // Query rows are read as plain tuples.
 #![allow(clippy::type_complexity)]
 
+use std::time::Duration;
+
 use axum::{
     body::Body,
     extract::{Path, State},
-    http::{HeaderMap, Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     response::Json,
 };
 use chrono::{DateTime, Utc};
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::{sync::Semaphore, time::timeout};
 use uuid::Uuid;
 
 use crate::handlers::organization::{can_manage, member_role};
@@ -33,6 +37,12 @@ use crate::utils::crypto::calculate_file_hash;
 use crate::AppState;
 
 const RECENT: i64 = 25;
+
+/// One email at a time: each takes up to three times its size in memory, and
+/// the gateway's container is small.
+static INTAKE: Semaphore = Semaphore::const_new(1);
+const INTAKE_WAIT: Duration = Duration::from_secs(10);
+const BODY_WAIT: Duration = Duration::from_secs(30);
 
 type ApiError = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiError>;
@@ -253,25 +263,27 @@ fn sent(headers: &HeaderMap, name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Whether to take a report: the team it's for, or the refusal.
-async fn admit(
-    pool: &sqlx::PgPool,
-    config: &Config,
-    recipient: &str,
-    report: Option<&Report>,
-) -> ApiResult<Mailbox> {
-    let tag = config.tag_of(recipient).ok_or_else(not_accepted)?;
-    let found = mailbox::find(pool, &tag).await.map_err(db_err)?;
-    let (Some(found), Some(report)) = (found, report) else {
-        return Err(not_accepted());
-    };
-    if !mailbox::sender_allowed(pool, found.organization_id, &report.from)
-        .await
-        .map_err(db_err)?
-    {
-        return Err(not_accepted());
+/// The email, in one buffer of the right size: growing one as it arrives can
+/// take twice the memory.
+async fn read_body(body: Body, length: usize) -> ApiResult<Vec<u8>> {
+    let mut raw = Vec::with_capacity(length.min(mailbox::MAX_EMAIL_BYTES));
+    let mut chunks = body.into_data_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|_| {
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the email didn't arrive whole",
+            )
+        })?;
+        if raw.len() + chunk.len() > mailbox::MAX_EMAIL_BYTES {
+            return Err(err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "the email is too large",
+            ));
+        }
+        raw.extend_from_slice(&chunk);
     }
-    Ok(found)
+    Ok(raw)
 }
 
 /// `POST /mailbox/inbound`: the raw email, with the envelope's addresses in
@@ -290,21 +302,36 @@ pub async fn inbound(
     if !config.key_matches(given) {
         return Err(err(StatusCode::UNAUTHORIZED, "wrong key"));
     }
-    let raw = axum::body::to_bytes(request.into_body(), mailbox::MAX_EMAIL_BYTES)
-        .await
-        .map_err(|_| err(StatusCode::UNPROCESSABLE_ENTITY, "the email is too large"))?;
     let pool = state.db.pool();
-    let report = mailbox::read(&raw, &sent(&headers, "x-verdyx-sender"));
-    let team = admit(
-        pool,
-        &config,
-        &sent(&headers, "x-verdyx-recipient"),
-        report.as_ref(),
-    )
-    .await?;
-    let Some(report) = report else {
+    // Also before the body: strangers can write to addresses nobody has.
+    let tag = config
+        .tag_of(&sent(&headers, "x-verdyx-recipient"))
+        .ok_or_else(not_accepted)?;
+    let team = mailbox::find(pool, &tag)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(not_accepted)?;
+    let busy = || err(StatusCode::SERVICE_UNAVAILABLE, "busy; try again shortly");
+    let _turn = timeout(INTAKE_WAIT, INTAKE.acquire())
+        .await
+        .map_err(|_| busy())?
+        .map_err(|_| busy())?;
+    let length = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let raw = timeout(BODY_WAIT, read_body(request.into_body(), length))
+        .await
+        .map_err(|_| busy())??;
+    let report =
+        mailbox::read(&raw, &sent(&headers, "x-verdyx-sender")).ok_or_else(not_accepted)?;
+    if !mailbox::sender_allowed(pool, team.organization_id, &report.from)
+        .await
+        .map_err(db_err)?
+    {
         return Err(not_accepted());
-    };
+    }
     let org = team.organization_id;
     if mailbox::too_many(pool, org, &report.from)
         .await
@@ -325,7 +352,7 @@ pub async fn inbound(
             ))
         }
     };
-    match save(&state, &team, &report, id, &raw).await {
+    match save(&state, &team, &report, id, raw).await {
         Ok(submission) => Ok(Json(json!({ "accepted": true, "id": submission }))),
         Err(e) => {
             if let Err(e) = mailbox::release(pool, id).await {
@@ -342,10 +369,25 @@ async fn save(
     team: &Mailbox,
     report: &Report,
     report_id: Uuid,
-    raw: &[u8],
+    raw: Vec<u8>,
 ) -> ApiResult<Uuid> {
     let pool = state.db.pool();
     let org = team.organization_id;
+    // The scan has its report's id, so a delivery that takes over after a
+    // crash finds the scan already saved.
+    let id = report_id;
+    let reply = team.replies && report.verified && !report.automatic && Mailer::available();
+    let saved: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM submissions WHERE id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
+    if saved {
+        mailbox::attach(pool, report_id, id, reply)
+            .await
+            .map_err(db_err)?;
+        return Ok(id);
+    }
     // Trying again won't help until next month.
     team_quota_left(state, Some(org)).await.map_err(|_| {
         err(
@@ -355,12 +397,11 @@ async fn save(
     })?;
     let data = mailbox::original(raw);
     let submitter = mailbox::submitter(pool, team).await.map_err(db_err)?;
-    let id = Uuid::new_v4();
+    let filename = email_filename(&data);
     let path = write_upload(state, id, &data)
         .await
         .map_err(|s| err(s, "couldn't store the email"))?;
-    // A shared link shows the scan's own text to anyone, so the reporter's
-    // address stays out of it.
+    // The scan's own text doesn't name the reporter; the team's list does.
     let metadata = json!({
         "analysisType": "full",
         "priority": false,
@@ -375,7 +416,7 @@ async fn save(
         ScanRow {
             id,
             submitter_id: submitter,
-            filename: &email_filename(&data),
+            filename: &filename,
             file_hash: &calculate_file_hash(&data),
             url: None,
             file_size: data.len() as i64,
@@ -392,7 +433,6 @@ async fn save(
     )
     .await
     .map_err(db_err)?;
-    let reply = team.replies && report.verified && !report.automatic && Mailer::available();
     // The scan is saved: refusing now would only make a second one.
     if let Err(e) = mailbox::attach(pool, report_id, id, reply).await {
         tracing::error!("mailbox: scan {id} lost its report: {e}");
@@ -402,6 +442,7 @@ async fn save(
         .target("submission", id)
         .detail("type", "email")
         .detail("reportedBy", report.from.clone())
+        .detail("senderVerified", report.verified)
         .record(pool)
         .await;
     Ok(id)

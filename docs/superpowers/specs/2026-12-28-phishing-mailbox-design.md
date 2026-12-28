@@ -71,7 +71,8 @@ safe. Members get a link to the scan; others can't open team scans, so they
 don't.
 
 **Privacy.** The reporter's address is kept with the report, is deleted with
-the scan, and is shown to the team only. It isn't in the scan's description,
-which a public share link would show.
+the scan, and is shown to the team only. These scans can't be shared by link,
+since the email's own headers name the reporter. When the person they're saved
+under leaves the team, a trigger passes them to an owner.
 
 **Left to the builder:** wording, table shape, UI layout.

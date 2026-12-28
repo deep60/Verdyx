@@ -282,6 +282,17 @@ pub async fn set_scan_sharing(
         // Same answer as a scan that doesn't exist, so ids can't be probed.
         return Err(err(StatusCode::NOT_FOUND, "scan not found"));
     }
+    // The email usually names who reported it, in its To or From.
+    if shared
+        && crate::services::mailbox::is_report(state.db.pool(), submission_id)
+            .await
+            .map_err(db_err)?
+    {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "an email reported to the phishing mailbox can't be shared by link, because it can show who reported it",
+        ));
+    }
     sqlx::query("UPDATE submissions SET shared_by_link = $2 WHERE id = $1")
         .bind(submission_id)
         .bind(shared)
