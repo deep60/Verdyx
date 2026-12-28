@@ -25,7 +25,7 @@ Body: exactly one of `{"sha256": "…"}` or `{"url": "…"}`.
 
 ## Packages
 
-In `integrations/`, with downloads in `integrations/dist/`:
+In `integrations/`, with downloads in `integrations/packages/`:
 
 - `xsoar/`: `verdyx.py` and `verdyx.yml`, joined into one uploadable `integration-Verdyx.yml`. Reputation: malicious 3, suspicious 2, clean 1, no result 0. Default reliability C.
 - `splunk-soar/`: manifest and connector, packed as `verdyx-splunk-soar.tgz`.
