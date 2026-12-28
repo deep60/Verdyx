@@ -9,7 +9,7 @@ import { LEGAL_CONTACT_EMAIL } from "@/components/legal-content";
 import { SLA_UPTIME } from "@/components/sla-content";
 
 /** Date the current text took effect. Bump it whenever the wording changes. */
-export const TRUST_UPDATED = "9 December 2026";
+export const TRUST_UPDATED = "28 December 2026";
 
 const REPO = "https://github.com/deep60/Verdyx";
 
@@ -30,7 +30,7 @@ export const TRUST_META = {
 
 /** The short answers a security questionnaire asks first. */
 export const AT_A_GLANCE: [string, string][] = [
-  ["Where data is stored", "Oracle Cloud (India) for the servers and database; Cloudflare R2 for uploaded files and encrypted backups."],
+  ["Where data is stored", "Oracle Cloud (India) for the servers, database and uploaded files; Cloudflare R2 for encrypted backups."],
   ["Uploaded files", `Deleted ${RETENTION.uploadedFiles} days after they're scanned. The scan and its results stay.`],
   [
     "Your scans",
@@ -90,8 +90,12 @@ export function TrustContent() {
         <h2>Where your data is</h2>
         <ul>
           <li>The servers that analyse files, and the database, run on Oracle Cloud in India.</li>
-          <li>Uploaded files are stored on Cloudflare R2 until they&apos;re deleted.</li>
+          <li>Uploaded files are stored on the same server until they&apos;re deleted. They aren&apos;t backed up.</li>
           <li>Database backups are encrypted before they leave the server, and stored on Cloudflare R2.</li>
+          <li>
+            Each night a temporary GitHub machine restores the newest backup to prove it works, and the copy is deleted
+            when the check ends.
+          </li>
           <li>Cloudflare serves the website.</li>
         </ul>
       </section>
@@ -138,6 +142,7 @@ export function TrustContent() {
         </p>
         <ul>
           <li>abuse.ch (URLhaus, ThreatFox, MalwareBazaar), VirusTotal and Google Safe Browsing receive hashes or addresses.</li>
+          <li>Website checks ask more services, such as Shodan and the Internet Archive, about the site&apos;s domain or IP address.</li>
           <li>
             VirusTotal receives the file itself only if you, or the team the scan belongs to, turn on uploads for
             Behavioral Analysis in the privacy settings. It&apos;s off by default. VirusTotal keeps files it receives,
@@ -146,7 +151,7 @@ export function TrustContent() {
           <li>Brevo sends account emails, Stripe handles payments, and Sentry receives error reports without IP addresses, cookies or files.</li>
         </ul>
         <p>
-          The full list, with what each one receives, is under &ldquo;Who processes the data&rdquo; in the{" "}
+          The full list, with what each one receives, is on the <a href="/subprocessors">subprocessor page</a> and in the{" "}
           <a href="/privacy">privacy policy</a>.
         </p>
       </section>
@@ -205,7 +210,10 @@ export function TrustContent() {
       <section>
         <h2>How it&apos;s built</h2>
         <ul>
-          <li>Every change is scanned by CodeQL and Trivy before it ships, and dependencies are kept patched with Dependabot.</li>
+          <li>
+            Trivy scans every pull request for known vulnerabilities, CodeQL checks the website&apos;s code, and
+            Dependabot proposes dependency updates every week.
+          </li>
           <li>Release artifacts are signed with Sigstore Cosign and come with SLSA provenance, and every build produces a software bill of materials.</li>
           <li>
             Detection is measured in the open: the <a href="/benchmark">benchmark</a> publishes its samples, method and
@@ -223,12 +231,31 @@ export function TrustContent() {
       </section>
 
       <section>
+        <h2>For your security and legal review</h2>
+        <ul>
+          <li>
+            <a href="/security-questionnaire">Security questionnaire</a>: answers across the 17 areas the CAIQ covers.
+          </li>
+          <li>
+            <a href="/dpa">Data processing agreement</a>: GDPR terms with the EU standard contractual clauses, ready to
+            sign.
+          </li>
+          <li>
+            <a href="/subprocessors">Subprocessors</a>: every outside service and what it receives.
+          </li>
+        </ul>
+      </section>
+
+      <section>
         <h2>Not in place yet</h2>
         <ul>
           <li>
             No SOC 2 or ISO 27001 report. If your review needs one, write to <ContactLink /> and we&apos;ll answer your
             questionnaire directly.
           </li>
+          <li>No penetration test by an outside firm.</li>
+          <li>No second person has to approve a change to the code.</li>
+          <li>No second site to move to if the main one fails. The service would be rebuilt from backups.</li>
         </ul>
       </section>
 

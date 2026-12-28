@@ -7,6 +7,9 @@
  * that HTML without running JavaScript.
  */
 
+import { Fragment } from "react";
+import { servicesIn, type ServiceGroup } from "@/lib/subprocessors";
+
 /** Where privacy and terms questions go. Change it here and both pages follow. */
 export const LEGAL_CONTACT_EMAIL = "privacy@verdyx.dev";
 
@@ -24,6 +27,13 @@ export const TERMS_META = {
   description:
     "The rules for using Verdyx: what you may scan, the limits, paid plans and cancelling, what the results mean, and what we can't promise.",
 };
+
+const SHARED_WITH: { group: ServiceGroup; lead: string }[] = [
+  { group: "processor", lead: "Companies that run parts of Verdyx for us:" },
+  { group: "lookup", lead: "Services a scan asks about a file or website. They never get your account details:" },
+  { group: "browser", lead: "Services your browser contacts directly:" },
+  { group: "choice", lead: "Only if you choose them:" },
+];
 
 function ContactLink() {
   return <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
@@ -153,41 +163,25 @@ export function PrivacyContent() {
 
       <section>
         <h2>Who processes the data</h2>
-        <p>We share data only with the service providers that run Verdyx, and only for that purpose:</p>
-        <ul>
-          <li>Oracle Cloud (India) runs the servers that analyse files.</li>
-          <li>Cloudflare serves the website, stores uploaded files (R2) and receives emails sent to phishing mailboxes.</li>
-          <li>The database runs on our own server at Oracle Cloud, and its encrypted backups are stored on Cloudflare R2.</li>
-          <li>Brevo sends our emails, such as password resets and answers to reported emails.</li>
-          <li>
-            Stripe handles payments for paid plans: it receives the card and billing details you enter on its page, and
-            the team&apos;s name and your email address from us. We never see or store card numbers.
-          </li>
-          <li>
-            Sentry receives error reports when something breaks: the error, the page address without its query string,
-            and your browser and system type. Not your IP address, cookies, form input or files.
-          </li>
-          <li>Google and GitHub, only if you choose to sign in with them.</li>
-          <li>
-            abuse.ch (URLhaus, ThreatFox, MalwareBazaar): we send a file&apos;s hash, or the web address you scanned, to
-            check it against their lists of known threats. The file itself is not sent, and no account details are.
-          </li>
-          <li>
-            VirusTotal: we send a file&apos;s hash, or the web address you scanned, to read the result of its last
-            analysis and, for Behavioral Analysis, the behaviour its sandboxes recorded. Other scans only look results
-            up. A Behavioral Analysis of a file VirusTotal hasn&apos;t seen uploads the file so its sandboxes can run
-            it, but only if you, or the team the scan is saved to, turned that on in the privacy settings. It&apos;s off
-            by default. An uploaded file is kept by VirusTotal, and its customers can download it.
-          </li>
-          <li>Google Safe Browsing: we send the web address you scanned to check it against Google&apos;s phishing and malware lists.</li>
-          <li>
-            RDAP (rdap.org and the domain&apos;s registry): we send the domain name of the address you scanned to read
-            when it was registered.
-          </li>
-        </ul>
+        <p>
+          We share data only with the services below, and only for the purpose given. The{" "}
+          <a href="/subprocessors">subprocessor page</a> has the same list with where each company is based.
+        </p>
+        {SHARED_WITH.map(({ group, lead }) => (
+          <Fragment key={group}>
+            <p className="mt-3">{lead}</p>
+            <ul>
+              {servicesIn(group).map((s) => (
+                <li key={s.name}>
+                  <strong>{s.name}</strong> {s.what}
+                </li>
+              ))}
+            </ul>
+          </Fragment>
+        ))}
         <p>
           To check a web address, our servers visit it themselves. The site you scan sees a request from our server, not
-          from you. We may disclose data if the law requires it.
+          from you, except for the thumbnail and fonts listed above. We may disclose data if the law requires it.
         </p>
       </section>
 
@@ -362,7 +356,8 @@ export function TermsContent() {
         <h2>Your content and privacy</h2>
         <p>
           You keep the rights to what you submit. You let us store and analyse it to provide the service. How we handle
-          it is described in the <a href="/privacy">privacy policy</a>.
+          it is described in the <a href="/privacy">privacy policy</a>. If you use Verdyx for an organisation and need a
+          data processing agreement, you can <a href="/dpa">sign ours</a>.
         </p>
       </section>
 

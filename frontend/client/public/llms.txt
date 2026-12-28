@@ -27,4 +27,7 @@
 - [Privacy policy](https://verdyx.dev/privacy)
 - [Terms of service](https://verdyx.dev/terms)
 - [Service level agreement](https://verdyx.dev/sla)
+- [Data processing agreement](https://verdyx.dev/dpa): GDPR Article 28 terms with the EU standard contractual clauses
+- [Subprocessors](https://verdyx.dev/subprocessors): every outside service and what it receives
+- [Security questionnaire](https://verdyx.dev/security-questionnaire): answers across the 17 areas the CAIQ covers
 - [Security contact](https://verdyx.dev/.well-known/security.txt)

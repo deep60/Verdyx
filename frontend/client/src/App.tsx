@@ -39,6 +39,9 @@ const Terms = lazy(() => import("@/pages/terms"));
 const Status = lazy(() => import("@/pages/status"));
 const Sla = lazy(() => import("@/pages/sla"));
 const Trust = lazy(() => import("@/pages/trust"));
+const Dpa = lazy(() => import("@/pages/dpa"));
+const Subprocessors = lazy(() => import("@/pages/subprocessors"));
+const SecurityQuestionnaire = lazy(() => import("@/pages/security-questionnaire"));
 const ForgotPassword = lazy(() => import("@/pages/forgot-password"));
 const ResetPassword = lazy(() => import("@/pages/reset-password"));
 
@@ -68,6 +71,9 @@ function Router() {
         <Route path="/status" component={Status} />
         <Route path="/sla" component={Sla} />
         <Route path="/trust" component={Trust} />
+        <Route path="/dpa" component={Dpa} />
+        <Route path="/subprocessors" component={Subprocessors} />
+        <Route path="/security-questionnaire" component={SecurityQuestionnaire} />
         <Route path="/privacy" component={Privacy} />
         <Route path="/terms" component={Terms} />
         <Route path="/login" component={Login} />

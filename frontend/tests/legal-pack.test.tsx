@@ -1,0 +1,163 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DpaContent, DPA_TERMS } from "@/components/dpa-content";
+import { PrivacyContent } from "@/components/legal-content";
+import { QuestionnaireContent } from "@/components/questionnaire-content";
+import { SubprocessorsContent } from "@/components/subprocessors-content";
+import { RETENTION, TrustContent } from "@/components/trust-content";
+import { ANSWERS, CAIQ_DOMAINS } from "@/lib/questionnaire";
+import { SERVICES } from "@/lib/subprocessors";
+import { renderLegalPages } from "@/legal-prerender";
+
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&apos;|&rsquo;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ");
+const html = {
+  privacy: renderToStaticMarkup(<PrivacyContent />),
+  trust: renderToStaticMarkup(<TrustContent />),
+  subprocessors: renderToStaticMarkup(<SubprocessorsContent />),
+  dpa: renderToStaticMarkup(<DpaContent />),
+  questionnaire: renderToStaticMarkup(<QuestionnaireContent />),
+};
+const page = Object.fromEntries(Object.entries(html).map(([k, v]) => [k, text(v)])) as typeof html;
+const repo = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "utf8");
+
+/** Hosts a Rust source file calls, leaving out its comments and tests. */
+function hostsCalled(file: string): string[] {
+  const code = repo(file)
+    .split("#[cfg(test)]")[0]
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
+  return [...code.matchAll(/https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/g)].map((m) => m[1]);
+}
+
+/** The code that looks things up with outside services. */
+const LOOKUP_CODE = [
+  "backend/api-gateway/src/handlers/web_intel.rs",
+  "backend/api-gateway/src/handlers/web_recon.rs",
+  "backend/api-gateway/src/handlers/cve.rs",
+  "backend/analysis-engine/src/analyzers/hash_analyzer.rs",
+  "backend/analysis-engine/src/scanners/abuse_ch.rs",
+  "backend/analysis-engine/src/scanners/url_reputation.rs",
+  "backend/analysis-engine/src/scanners/vt_sandbox.rs",
+];
+
+/** Public lists we download whole: nothing about a scan is sent. */
+const DOWNLOADS = ["www.cisa.gov"];
+
+describe("subprocessor list", () => {
+  it("names every service the lookup code contacts", () => {
+    const listed = new Set(SERVICES.flatMap((s) => s.hosts ?? []));
+    for (const file of LOOKUP_CODE) {
+      const hosts = hostsCalled(file).filter((h) => h !== "verdyx.dev" && !DOWNLOADS.includes(h));
+      expect(hosts.length, `no hosts found in ${file}`).toBeGreaterThan(0);
+      for (const h of hosts) expect(listed.has(h), `${h} (${file}) isn't in lib/subprocessors.ts`).toBe(true);
+    }
+  });
+
+  it("names every outside host the website loads fonts from", () => {
+    const listed = new Set(SERVICES.flatMap((s) => s.hosts ?? []));
+    const src = repo("frontend/client/index.html") + repo("frontend/client/src/index.css");
+    const fonts = [...src.matchAll(/https:\/\/(fonts\.[a-z.]+|cdn\.[a-z.]+)/g)].map((m) => m[1]);
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const h of fonts) expect(listed.has(h), `${h} isn't in lib/subprocessors.ts`).toBe(true);
+  });
+
+  it("appears in full on the list and in the privacy policy, in the same words", () => {
+    for (const s of SERVICES) {
+      for (const p of [page.privacy, page.subprocessors]) {
+        expect(p).toContain(s.name);
+        expect(p).toContain(s.what);
+      }
+    }
+  });
+});
+
+describe("where files are stored", () => {
+  it("says uploads are on the Oracle server, where the gateway writes them", () => {
+    expect(repo("docker-compose.gcp.yml")).toContain("uploads_data:/app/uploads");
+    for (const p of [page.privacy, page.trust, page.subprocessors]) {
+      expect(p).not.toMatch(/R2 for uploaded files|stores uploaded files \(R2\)|[Uu]ploaded files are stored on Cloudflare/);
+    }
+    expect(page.trust).toMatch(/Uploaded files are stored on the same server/);
+  });
+});
+
+describe("data processing agreement", () => {
+  it("covers each point GDPR Article 28(3) requires", () => {
+    for (const re of [
+      /documented instructions/, // (a)
+      /confidential/, // (b)
+      /Annex II/, // (c)
+      /new subprocessor/, // (d)
+      /rights? requests?/, // (e)
+      /impact assessment/, // (f)
+      /delete or return/, // (g)
+      /audit/, // (h)
+      /breaks? data protection law/, // the closing duty to warn
+      /Subject matter/,
+      /Duration/,
+      /Categories of people/,
+    ]) {
+      expect(page.dpa).toMatch(re);
+    }
+  });
+
+  it("states the agreed terms", () => {
+    expect(DPA_TERMS).toEqual({ breachHours: 48, noticeDays: 30, deletionDays: 30, auditsPerYear: 1 });
+    expect(page.dpa).toContain("48 hours");
+    expect(page.dpa).toContain("30 days before");
+    expect(page.dpa).toContain(`up to ${RETENTION.backups} more days`);
+  });
+
+  it("fills in the EU clauses' choices", () => {
+    expect(page.dpa).toContain("(EU) 2021/914");
+    expect(page.dpa).toMatch(/Module Two/);
+    expect(page.dpa).toMatch(/Module Three/);
+    for (const c of ["Clause 7", "Clause 9(a)", "Clause 11(a)", "Clause 17", "Clause 18(b)"]) expect(page.dpa).toContain(c);
+  });
+
+  it("leaves the parties' names blank and says it isn't in force until signed", () => {
+    expect(page.dpa).toContain("Full legal name");
+    expect(page.dpa).toContain("once both sides have signed");
+  });
+});
+
+describe("security questionnaire", () => {
+  it("answers every CAIQ domain, and explains every answer", () => {
+    expect(CAIQ_DOMAINS).toHaveLength(17);
+    for (const d of CAIQ_DOMAINS) {
+      expect(ANSWERS.filter((a) => a.domain === d.id).length, d.name).toBeGreaterThan(1);
+    }
+    for (const a of ANSWERS) expect(a.detail.length, a.q).toBeGreaterThan(20);
+    expect(new Set(ANSWERS.map((a) => a.q)).size).toBe(ANSWERS.length);
+  });
+
+  it("doesn't hide what isn't in place", () => {
+    const answer = (re: RegExp) => ANSWERS.find((a) => re.test(a.q))?.answer;
+    expect(answer(/SOC 2/)).toBe("No");
+    expect(answer(/penetration test/)).toBe("No");
+    expect(answer(/second person/)).toBe("No");
+  });
+});
+
+describe("legal pack pages", () => {
+  it("are prerendered, routed and linked", () => {
+    const paths = renderLegalPages().map((p) => p.path);
+    const app = repo("frontend/client/src/App.tsx");
+    const llms = repo("frontend/client/public/llms.txt");
+    for (const p of ["dpa", "subprocessors", "security-questionnaire"]) {
+      expect(paths).toContain(p);
+      expect(app).toContain(`path="/${p}"`);
+      expect(llms).toContain(`https://verdyx.dev/${p}`);
+      expect(html.trust).toContain(`href="/${p}"`);
+    }
+    expect(html.privacy).toContain('href="/subprocessors"');
+  });
+});
