@@ -2062,6 +2062,23 @@ pub async fn get_submission_consensus(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     load_visible_submission(&state, submission_id, claims.as_ref()).await?;
 
+    let (votes, body) = consensus_of(state.db.pool(), submission_id)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to load votes for {}: {}", submission_id, e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    if votes == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(Json(body))
+}
+
+/// How many engines answered, and the consensus. Doesn't check who's asking.
+pub(crate) async fn consensus_of(
+    pool: &sqlx::PgPool,
+    submission_id: Uuid,
+) -> Result<(usize, serde_json::Value), sqlx::Error> {
     let votes: Vec<String> = sqlx::query_scalar(
         "SELECT LOWER(verdict) FROM analysis_results
          WHERE submission_id = $1
@@ -2069,27 +2086,20 @@ pub async fn get_submission_consensus(
            AND COALESCE((metadata ->> 'aggregate')::boolean, false) = false",
     )
     .bind(submission_id)
-    .fetch_all(state.db.pool())
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to load votes for {}: {}", submission_id, e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    if votes.is_empty() {
-        return Err(StatusCode::NOT_FOUND);
-    }
+    .fetch_all(pool)
+    .await?;
 
     let meta: serde_json::Value = sqlx::query_scalar::<_, Option<serde_json::Value>>(
         "SELECT metadata FROM submissions WHERE id = $1",
     )
     .bind(submission_id)
-    .fetch_optional(state.db.pool())
+    .fetch_optional(pool)
     .await
     .unwrap_or_default()
     .flatten()
     .unwrap_or(serde_json::Value::Null);
 
-    Ok(Json(consensus_body(submission_id, &votes, &meta)))
+    Ok((votes.len(), consensus_body(submission_id, &votes, &meta)))
 }
 
 /// The consensus as the analysis engine decided it. Scans stored before the

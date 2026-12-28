@@ -28,6 +28,7 @@ pub mod github;
 pub mod health;
 pub mod identity;
 pub mod livehunt;
+pub mod lookup;
 pub mod oauth;
 pub mod organization;
 pub mod plans;

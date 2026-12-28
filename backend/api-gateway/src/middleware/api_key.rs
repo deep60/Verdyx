@@ -137,7 +137,9 @@ pub fn allows(
         .strip_prefix("/api/v1")
         .or_else(|| path.strip_prefix("/api"))
         .unwrap_or(path);
-    let reading = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    // The lookup is a POST only to keep links out of request logs.
+    let reading = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+        || (*method == Method::POST && p == "/submissions/lookup");
     let has = |s: &str| scopes.iter().any(|x| x == s);
 
     if p.starts_with("/auth/") || p.starts_with("/users/me/api-keys") {
@@ -413,6 +415,23 @@ mod tests {
         let read_only = scopes(&["read"]);
         assert!(allows(&Method::GET, "/api/v1/engines/status", &read_only, false).is_ok());
         assert!(allows(&Method::POST, "/api/v1/submissions/file", &read_only, false).is_err());
+        // A lookup is a read, though it's a POST.
+        for team in [false, true] {
+            assert!(allows(
+                &Method::POST,
+                "/api/v1/submissions/lookup",
+                &read_only,
+                team
+            )
+            .is_ok());
+            assert!(allows(
+                &Method::POST,
+                "/api/v1/submissions/lookup",
+                &scopes(&["scan"]),
+                team
+            )
+            .is_err());
+        }
         assert!(allows(&Method::GET, "/api/v1/engines", &scopes(&["scan"]), false).is_err());
     }
 
