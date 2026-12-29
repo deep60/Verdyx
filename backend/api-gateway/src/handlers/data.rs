@@ -156,11 +156,10 @@ pub async fn delete_scan(
     Path(submission_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let claims = claims.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "sign in first"))?;
-    let row: Option<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(
-        r#"SELECT s.submitter_id, s.organization_id,
-                  EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)
-           FROM submissions s WHERE s.id = $1"#,
-    )
+    let row: Option<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(&format!(
+        "SELECT s.submitter_id, s.organization_id, {} FROM submissions s WHERE s.id = $1",
+        retention::HAS_BOUNTY
+    ))
     .bind(submission_id)
     .fetch_optional(state.db.pool())
     .await

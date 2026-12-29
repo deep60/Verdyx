@@ -64,8 +64,9 @@ fn environment_from_env() -> String {
 
 /// Blanks links, email addresses and IP addresses in `text`.
 fn scrub_text(text: &str) -> String {
-    static LINK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?i)\b[a-z][a-z0-9+.\-]*://[^\s"'<>`]+"#).unwrap());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)\b[a-z][a-z0-9+.\-]*:(?://|\\/\\/)[^\s"'<>`]+"#).unwrap()
+    });
     static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#"[^\s<>()\[\]{}"'`,;:|@]+(?:@|%40)[\p{L}\p{N}.\-]*[\p{L}\p{N}]\.\p{L}[\p{L}\p{N}\-]+"#,
@@ -142,6 +143,7 @@ fn scrub(mut event: Event<'static>) -> Event<'static> {
         entry.params.iter_mut().for_each(scrub_value);
     }
     for e in &mut event.exception.values {
+        e.ty = scrub_text(&e.ty);
         text(&mut e.value);
     }
     for b in &mut event.breadcrumbs.values {
@@ -262,6 +264,7 @@ mod tests {
                 "error sending request for url (https://a.example/x?t=1&u=b@c.example): dns",
                 "error sending request for url ([link] dns",
             ),
+            (r"got https:\/\/a.example\/x in", "got [link] in"),
             ("postgres://verdyx:pw@db:5432/x refused", "[link] refused"),
             ("key=ip:203.0.113.9:minute", "key=ip:[ip]:minute"),
             ("peer 203.0.113.9:51234 reset", "peer [ip]:51234 reset"),
@@ -288,6 +291,21 @@ mod tests {
         }
     }
 
+    /// An error whose Debug text starts with an address: Sentry files that as
+    /// the error's type.
+    struct Odd;
+    impl std::fmt::Debug for Odd {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("bob@corp.example")
+        }
+    }
+    impl std::fmt::Display for Odd {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("odd")
+        }
+    }
+    impl std::error::Error for Odd {}
+
     #[test]
     fn nothing_personal_leaves_in_a_report() {
         use tracing_subscriber::layer::SubscriberExt;
@@ -296,6 +314,8 @@ mod tests {
                 let subscriber = tracing_subscriber::registry().with(layer());
                 tracing::subscriber::with_default(subscriber, || {
                     tracing::info!(ip = "203.0.113.9", "scanning https://a.example/?u=1");
+                    let odd = Odd;
+                    tracing::error!(error = &odd as &dyn std::error::Error, "odd");
                     let err = std::io::Error::other("mail to eve@corp.example");
                     tracing::error!(
                         who = "bob@corp.example",
@@ -318,7 +338,7 @@ mod tests {
             },
             options(),
         );
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 3);
         for e in &events {
             let sent = serde_json::to_string(e).unwrap();
             for leak in ["corp.example", "a.example", "203.0.113.9"] {
@@ -326,7 +346,7 @@ mod tests {
             }
         }
         // The report itself is still useful.
-        let first = serde_json::to_string(&events[0]).unwrap();
+        let first = serde_json::to_string(&events[1]).unwrap();
         assert!(first.contains("failed for [email]"), "{first}");
         assert!(first.contains("scanning [link]"), "{first}");
     }

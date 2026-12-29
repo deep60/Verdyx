@@ -469,65 +469,73 @@ pub async fn delete_account(
         .await
         .map_err(|_| api_err(StatusCode::BAD_GATEWAY, "user-service unavailable"))?;
     if resp.status().is_success() {
-        // Explicit account removal also removes that user's uploads and queues
-        // their object keys for deletion. There is no time-based purge.
-        if let Ok(paths) = state.db.file_paths_for_user(_claims.sub).await {
-            for path in paths {
-                crate::services::retention::delete_artifact(&state, &path).await;
-            }
-        }
-        let _ = state.db.delete_file_submissions_for_user(_claims.sub).await;
-        if let Err(e) = crate::handlers::data::delete_personal_records(&state, _claims.sub).await {
-            tracing::error!(
-                "Failed to delete keys and webhooks of {}: {}",
-                _claims.sub,
-                e
-            );
-        }
-        // Notification preferences hold an email address and webhook URL.
-        let who =
-            std::collections::HashMap::from([("x-user-id".to_string(), _claims.sub.to_string())]);
-        match state
-            .proxy
-            .delete(
-                "notification-service",
-                "/api/v1/notifications/user-data",
-                Some(who),
-            )
-            .await
-        {
-            Ok(r) if r.status().is_success() => {}
-            Ok(r) => tracing::error!("notification data deletion answered {}", r.status()),
-            Err(e) => tracing::error!("notification data deletion failed: {}", e),
-        }
-        audit::Event::by(&_claims, "account.deleted")
-            .record(state.db.pool())
-            .await;
-        // Clear the gateway's copy of the account the way user-service does,
-        // so logs and member lists show a deleted account, not the person.
-        let gone = _claims.sub.simple();
-        if let Err(e) = sqlx::query(
-            "UPDATE users SET username = $2, email = $3, wallet_address = NULL, is_active = FALSE,
-                              updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(_claims.sub)
-        .bind(format!("deleted_{gone}"))
-        .bind(format!("deleted_{}@removed.invalid", _claims.sub))
-        .execute(state.db.pool())
-        .await
-        {
-            tracing::error!("Failed to clear the gateway copy of {}: {}", _claims.sub, e);
-        }
-        // Their scans saved to teams stay with the teams, unless nobody else
-        // is in the team: then it goes, with its scans.
-        if let Err(e) = crate::handlers::organization::leave_all(&state, _claims.sub).await {
-            tracing::error!("Failed to remove {} from their teams: {}", _claims.sub, e);
+        // The identity is gone, so the rest must finish even if the browser
+        // stops waiting.
+        if let Err(e) = audit::detached(remove_account_data(state, _claims)).await {
+            tracing::error!("account deletion stopped: {e}");
         }
         return Ok(StatusCode::NO_CONTENT);
     }
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     Err(api_err(status, "account deletion failed"))
+}
+
+/// What the gateway holds about someone whose identity was just deleted.
+async fn remove_account_data(state: AppState, _claims: crate::middleware::auth::Claims) {
+    // Explicit account removal also removes that user's uploads and queues
+    // their object keys for deletion. There is no time-based purge.
+    if let Ok(paths) = state.db.file_paths_for_user(_claims.sub).await {
+        for path in paths {
+            crate::services::retention::delete_artifact(&state, &path).await;
+        }
+    }
+    let _ = state.db.delete_file_submissions_for_user(_claims.sub).await;
+    if let Err(e) = crate::handlers::data::delete_personal_records(&state, _claims.sub).await {
+        tracing::error!(
+            "Failed to delete keys and webhooks of {}: {}",
+            _claims.sub,
+            e
+        );
+    }
+    // Notification preferences hold an email address and webhook URL.
+    let who = std::collections::HashMap::from([("x-user-id".to_string(), _claims.sub.to_string())]);
+    match state
+        .proxy
+        .delete(
+            "notification-service",
+            "/api/v1/notifications/user-data",
+            Some(who),
+        )
+        .await
+    {
+        Ok(r) if r.status().is_success() => {}
+        Ok(r) => tracing::error!("notification data deletion answered {}", r.status()),
+        Err(e) => tracing::error!("notification data deletion failed: {}", e),
+    }
+    audit::Event::by(&_claims, "account.deleted")
+        .record(state.db.pool())
+        .await;
+    // Clear the gateway's copy of the account the way user-service does,
+    // so logs and member lists show a deleted account, not the person.
+    let gone = _claims.sub.simple();
+    if let Err(e) = sqlx::query(
+        "UPDATE users SET username = $2, email = $3, wallet_address = NULL, is_active = FALSE,
+                              updated_at = NOW()
+             WHERE id = $1",
+    )
+    .bind(_claims.sub)
+    .bind(format!("deleted_{gone}"))
+    .bind(format!("deleted_{}@removed.invalid", _claims.sub))
+    .execute(state.db.pool())
+    .await
+    {
+        tracing::error!("Failed to clear the gateway copy of {}: {}", _claims.sub, e);
+    }
+    // Their scans saved to teams stay with the teams, unless nobody else
+    // is in the team: then it goes, with its scans.
+    if let Err(e) = crate::handlers::organization::leave_all(&state, _claims.sub).await {
+        tracing::error!("Failed to remove {} from their teams: {}", _claims.sub, e);
+    }
 }
 
 /// Get another user's stats by ID

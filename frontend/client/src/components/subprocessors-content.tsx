@@ -69,8 +69,8 @@ export function SubprocessorsContent() {
         <p>
           <strong>Links in emails count too.</strong> When you scan an email, or someone reports one to a phishing
           mailbox, up to five of its links are looked up in the same way. Our server never opens them, and leaves out
-          anything after <code>?</code> or <code>#</code>. If the rest contains an email address, only the site is
-          looked up. A link can still hold a private code in its path.
+          anything after <code>?</code> or <code>#</code>. If we find an email address in the rest, only the site
+          is looked up. A link can still hold a private code in its path.
         </p>
         <ServiceTable group="lookup" />
       </section>

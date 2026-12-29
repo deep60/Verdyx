@@ -6,3 +6,6 @@ UPDATE audit_events
 SET details = (details - 'reportedBy') || '{"reported": true}'
 WHERE action = 'scan.created' AND details ? 'reportedBy';
 ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_update;
+
+-- Deleting scans checks for a bounty on the same file or link, on any contract.
+CREATE INDEX IF NOT EXISTS idx_chain_bounties_key ON chain_bounties (artifact_key);

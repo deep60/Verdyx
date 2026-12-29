@@ -39,9 +39,11 @@ data, then add it to `frontend/client/src/lib/subprocessors.ts`.
 Within 30 days (section 9):
 
 1. Ask whether they want their data returned. An owner or admin can download it
-   under Teams → Settings → Download team data. Uploaded files aren't in it.
-2. Have an owner delete the team (Teams → Settings → Delete team). That deletes
+   under Teams → Plan and settings → Download team data. Uploaded files aren't in it.
+2. Have an owner delete the team (Teams → Plan and settings → Delete team). That deletes
    its scans, results and files.
 3. If any scans carried a bounty, they're kept: check whether they hold the
    customer's data, and settle those with them.
-4. Confirm the deletion in writing. Backups expire on their own.
+4. Confirm the deletion in writing. Backups expire on their own, and so does the
+   activity log, which keeps who did what (including the addresses of people
+   invited to the team) for up to a year.

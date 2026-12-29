@@ -54,7 +54,8 @@ const PAGED: &[(&str, &str)] = &[
     ),
     (
         "verdictReports",
-        r#"SELECT id, submission_id, reporter_id, should_be, reason, status, created_at, decided_at
+        // Who reported, and why, was written for Verdyx's reviewers only.
+        r#"SELECT id, submission_id, should_be, status, created_at, decided_at
            FROM verdict_reports WHERE organization_id = $1 AND id > $2 ORDER BY id LIMIT $3"#,
     ),
     (
@@ -96,7 +97,8 @@ const PAGED: &[(&str, &str)] = &[
     ),
     (
         "retrohunts",
-        r#"SELECT id, user_id, rule_text, status, files_total, files_scanned, matches, created_at,
+        // Rules are left out: teammates can't see each other's.
+        r#"SELECT id, user_id, status, files_total, files_scanned, matches, created_at,
                   finished_at
            FROM retrohunt_jobs WHERE organization_id = $1 AND id > $2 ORDER BY id LIMIT $3"#,
     ),
@@ -139,7 +141,7 @@ const WHOLE: &[(&str, &str)] = &[
     ),
     (
         "liveHunts",
-        r#"SELECT id, user_id, name, rule_text, enabled, matches, last_match_at, created_at
+        r#"SELECT id, user_id, name, enabled, matches, last_match_at, created_at
            FROM live_hunts WHERE organization_id = $1 ORDER BY created_at"#,
     ),
     (
@@ -176,7 +178,7 @@ const WHOLE: &[(&str, &str)] = &[
     (
         "activity",
         r#"SELECT e.id, e.occurred_at, e.action, e.actor_id, e.via, e.subject_user_id, e.target_type,
-                  e.target_id, e.details
+                  e.target_id, e.details - 'reportedBy' AS details
            FROM audit_events e WHERE e.organization_id = $1 ORDER BY e.id DESC LIMIT 10000"#,
     ),
 ];
@@ -361,7 +363,10 @@ mod tests {
              INSERT INTO team_mailboxes (organization_id, address_key, created_by) VALUES ('{org}', 'SEEKRIT{}', '{user}');
              INSERT INTO organization_invitations (id, organization_id, email, role, token_hash, invited_by, expires_at)
                VALUES (gen_random_uuid(), '{org}', 'x@corp.example', 'member', 'SEEKRIT-{org}', '{user}', NOW());
-             INSERT INTO audit_events (action, organization_id, ip, user_agent) VALUES ('team.renamed', '{org}', '203.0.113.9', 'SEEKRIT');",
+             INSERT INTO audit_events (action, organization_id, ip, user_agent) VALUES ('team.renamed', '{org}', '203.0.113.9', 'SEEKRIT');
+             INSERT INTO live_hunts (id, user_id, organization_id, name, rule_text) VALUES (gen_random_uuid(), '{user}', '{org}', 'h', 'SEEKRIT');
+             INSERT INTO verdict_reports (id, submission_id, reporter_id, scan_owner_id, organization_id, should_be, reason)
+               SELECT gen_random_uuid(), id, '{user}', '{user}', '{org}', 'safe', 'SEEKRIT reason' FROM submissions WHERE organization_id = '{org}' LIMIT 1;",
             &org.simple().to_string()[..12]
         ))
         .await;

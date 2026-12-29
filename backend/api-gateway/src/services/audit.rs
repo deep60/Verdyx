@@ -138,6 +138,16 @@ pub async fn with_request_meta(
     REQUEST_META.scope(meta, next.run(request)).await
 }
 
+/// Runs `work` to the end even if the caller disconnects, with the caller's IP
+/// and browser still recorded on its events.
+pub fn detached<F>(work: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    tokio::spawn(REQUEST_META.scope(current_meta(), work))
+}
+
 fn current_meta() -> RequestMeta {
     REQUEST_META.try_with(Clone::clone).unwrap_or_default()
 }

@@ -10,13 +10,13 @@ The gateway runs a retention job a minute after start-up (`RETENTION_FIRST_RUN_S
 |---|---|---|
 | A scan's uploaded file (the scan and results stay; the report says the file was deleted) | 30 days after the scan | `SAMPLE_RETENTION_DAYS` (0 = keep) |
 | A scan made while signed out | after 90 days | `GUEST_SCAN_RETENTION_DAYS` (0 = keep) |
-| A team's scans | 30, 90, 180 or 365 days, or never | Teams → Settings (owners and admins) |
+| A team's scans | 30, 90, 180 or 365 days, or never | Teams → Plan and settings (owners and admins) |
 | Someone's own scans | the same choices | Profile → Data |
 | Audit log entries | after 365 days | `AUDIT_RETENTION_DAYS` (minimum 30) |
 | Database backups | after 30 days | `scripts/backup/verify-backup.sh` |
 
 Notes:
-- **Scans with a bounty** are never deleted by retention or by hand, because the bounty, votes and payouts depend on them.
+- **Scans with a bounty** are never deleted by retention or by hand, because the bounty, votes and payouts depend on them. This counts an open bounty posted by the uploader or a member of the scan's team, from the wallet linked to their account, until a month after its deadline. Someone else's bounty on the same file or link doesn't stop you deleting your scan.
 - **Scans still being analysed** keep their file until they finish.
 - **Each deletion run is logged:** for a team or a person, one `scan.expired` event records how many scans went (`via: system`).
 
@@ -30,7 +30,7 @@ Notes:
 
   Scans saved to teams stay with the teams, unless nobody else is in the team. Audit entries stay until they expire, showing a deleted account.
 
-- **A team:** an owner deletes it under Teams → Settings. Its scans, results and files go with it, at once and for good. Scans with a bounty are kept and go back to whoever uploaded them. The same happens when a team's only member deletes their account.
+- **A team:** an owner deletes it under Teams → Plan and settings. Its scans, results and files go with it, at once and for good. Scans with a bounty are kept and go back to whoever uploaded them. The same happens when a team's only member deletes their account; if that's interrupted, the daily run finishes it.
 
 ## Export
 
@@ -40,7 +40,7 @@ Notes:
 - API keys (name, prefix, scopes; never the key);
 - teams, webhooks (without their signing values), and up to 10,000 activity-log entries.
 
-`GET /orgs/{id}/export` (Teams → Settings → Download team data) does the same for a team, for its owners and admins.
+`GET /orgs/{id}/export` (Teams → Plan and settings → Download team data) does the same for a team, for its owners and admins.
 It's written a page at a time; if something fails part-way the download breaks off instead of ending early as a
 complete-looking file.
 

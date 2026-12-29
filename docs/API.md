@@ -142,7 +142,7 @@ A team always keeps an owner: its last owner can't leave or step down. Someone c
 | `POST /orgs` `{"name"}` | anyone | Create a team; you become its owner |
 | `GET /orgs/{id}` | members | The team and its members; owners and admins also see open invitations |
 | `PATCH /orgs/{id}` `{"name"}` | owner, admin | Rename |
-| `DELETE /orgs/{id}` | owner | Delete the team for good, with its scans, their results and files, keys and invitations. Scans with a bounty are kept and go back to whoever uploaded them |
+| `DELETE /orgs/{id}` | owner | Delete the team for good, with its scans, their results and files, keys and invitations. Scans with an open bounty posted by the uploader or a team member are kept and go back to the uploader |
 | `GET /orgs/{id}/deletion` | owner | What deleting would do: `scans` deleted, `bountyScans` kept |
 | `PATCH /orgs/{id}/members/{user_id}` `{"role"}` | owner, admin | Change a role |
 | `DELETE /orgs/{id}/members/{user_id}` | owner, admin, or yourself | Remove someone, or leave |

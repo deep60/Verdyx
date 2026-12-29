@@ -15,8 +15,12 @@ each of these; customers will ask.
 - **Deletion is immediate, with no undo** (the user's choice over a 30-day
   hold). Only an owner can do it, after typing the team's name and seeing how
   many scans go. The export is offered first.
-- **Scans with a bounty stay**, since others may have stakes on them. They go
-  back to the uploader, as before.
+- **Scans with a bounty stay**, since others may have stakes on them, and go
+  back to the uploader. Bounties are on chain and matched by hash or link, so
+  this counts only an open one posted by the uploader or a team member:
+  otherwise a stranger could post one to stop a customer's deletion.
+- **An interrupted account deletion is finished by the daily run.** A paid
+  team's subscription is cancelled before anything is deleted.
 - The same happens when a team's only member deletes their account.
 - Scans go in batches, then a last locked step takes any that arrived
   meanwhile together with the team, so none can be left without a team. If it

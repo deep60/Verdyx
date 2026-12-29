@@ -1238,7 +1238,7 @@ pub(crate) async fn insert_and_queue(
     state: &AppState,
     row: ScanRow<'_>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let saved = sqlx::query(
         r#"
         INSERT INTO submissions (
             id, submitter_id, original_filename, file_hash, url, file_size,
@@ -1264,7 +1264,15 @@ pub(crate) async fn insert_and_queue(
     .bind(row.may_upload_file)
     .bind(row.may_train)
     .execute(state.db.pool())
-    .await?;
+    .await;
+    if let Err(e) = saved {
+        // The upload is already stored, and without a scan nothing would ever
+        // delete it.
+        if let Some(path) = row.file_path {
+            crate::services::retention::delete_artifact(state, path).await;
+        }
+        return Err(e);
+    }
     let redis = state.redis.clone();
     let id = row.id;
     let prio = if row.priority { 2 } else { 1 };

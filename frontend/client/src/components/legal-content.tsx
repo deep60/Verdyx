@@ -216,8 +216,8 @@ export function PrivacyContent() {
           <ContactLink /> with its link. You can download a copy of your data at any time under Profile → Data.
         </p>
         <p>
-          A team&apos;s owner can delete the team, which deletes its scans and their files at once. Scans that carry a
-          bounty are kept. Owners and admins can download the team&apos;s data first.
+          A team&apos;s owner can delete the team, which deletes its scans and their files at once. Scans with an
+          open bounty posted by someone in the team are kept. Owners and admins can download the team&apos;s data first.
         </p>
       </section>
 

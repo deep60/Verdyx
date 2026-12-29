@@ -1168,14 +1168,16 @@ fn lookup_form(link: &Url) -> Url {
     let _ = asked.set_password(None);
     // Twice, for addresses encoded twice.
     let path = percent_decoded(&percent_decoded(asked.path()));
-    let hidden = path.split('/').any(|part| {
-        let part = part.trim_end_matches('=');
-        part.len() >= 8
-            && [URL_SAFE_NO_PAD, STANDARD_NO_PAD].iter().any(|b| {
-                b.decode(part)
-                    .is_ok_and(|d| holds_email(&String::from_utf8_lossy(&d)))
-            })
-    });
+    // Split where a path packs values together, such as a JWT's dots.
+    let hidden = path
+        .split(['/', '.', '=', ';', ',', '~', ':', '&'])
+        .any(|part| {
+            part.len() >= 8
+                && [URL_SAFE_NO_PAD, STANDARD_NO_PAD].iter().any(|b| {
+                    b.decode(part)
+                        .is_ok_and(|d| holds_email(&String::from_utf8_lossy(&d)))
+                })
+        });
     if hidden || holds_email(&path) {
         asked.set_path("/");
     }
@@ -1837,6 +1839,12 @@ mod tests {
                 "https://a.example/c/YW5hQGNvcnAuZXhhbXBsZQ",
                 "https://a.example/",
             ),
+            // {"email":"ana@corp.example"} inside a JWT, and after "id="
+            (
+                "https://a.example/c/eyJhbGciOiJub25lIn0.eyJlbWFpbCI6ImFuYUBjb3JwLmV4YW1wbGUifQ.sig",
+                "https://a.example/",
+            ),
+            ("https://a.example/c;id=YW5hQGNvcnAuZXhhbXBsZQ", "https://a.example/"),
             ("https://a.example/@ana/post", "https://a.example/@ana/post"),
             (
                 "https://a.example/c/c29tZXRoaW5nIGVsc2U",
