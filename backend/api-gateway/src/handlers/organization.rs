@@ -180,10 +180,11 @@ pub async fn member_role(
 
 /// Takes someone out of every team, for account deletion. A team they alone
 /// own passes to its longest-standing admin (or member, then viewer); a team
-/// with nobody else in it is deleted. Their team keys stop working.
-pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::Error> {
-    let mut ended: Vec<String> = Vec::new();
-    let mut tx = pool.begin().await?;
+/// with nobody else in it is deleted with its scans. Their team keys stop
+/// working.
+pub async fn leave_all(state: &AppState, user_id: Uuid) -> Result<(), sqlx::Error> {
+    let mut alone: Vec<Uuid> = Vec::new();
+    let mut tx = state.db.pool().begin().await?;
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT organization_id, role FROM organization_members WHERE user_id = $1")
             .bind(user_id)
@@ -213,13 +214,7 @@ pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::E
                 .execute(&mut *tx)
                 .await?;
                 if promoted.rows_affected() == 0 {
-                    let sub: Option<Option<String>> = sqlx::query_scalar(
-                        "DELETE FROM organizations WHERE id = $1 RETURNING stripe_subscription_id",
-                    )
-                    .bind(org_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    ended.extend(sub.flatten());
+                    alone.push(org_id);
                     continue;
                 }
             }
@@ -241,9 +236,13 @@ pub async fn leave_all(pool: &sqlx::PgPool, user_id: Uuid) -> Result<(), sqlx::E
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    // A team deleted with its only member's account stops being charged.
-    if let Some(c) = crate::services::billing::Config::from_env() {
-        for sub in ended {
+    for org_id in alone {
+        let gone = delete_with_scans(state, org_id).await?;
+        // A team deleted with its only member's account stops being charged.
+        if let (Some(sub), Some(c)) = (
+            gone.subscription,
+            crate::services::billing::Config::from_env(),
+        ) {
             if let Err(e) = crate::services::billing::cancel_now(&c, &sub).await {
                 tracing::error!(subscription = %sub, "billing: couldn't cancel a deleted team's subscription: {e}");
             }
@@ -493,16 +492,137 @@ pub async fn delete_team(
             "cancel the team's subscription in Manage billing before deleting the team",
         ));
     }
-    sqlx::query("DELETE FROM organizations WHERE id = $1")
+    // On its own task, so a big team's deletion finishes even if the browser
+    // stops waiting.
+    tokio::spawn(async move {
+        let gone = delete_with_scans(&state, org_id).await.map_err(db_err)?;
+        audit::Event::by(&claims, "team.deleted")
+            .team(org_id)
+            .detail("scansDeleted", json!(gone.deleted))
+            .detail("scansKept", json!(gone.kept))
+            .record(state.db.pool())
+            .await;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::error!("team deletion stopped: {e}");
+        Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "something went wrong",
+        ))
+    })
+}
+
+/// `GET /orgs/{id}/deletion`: what deleting the team would delete (owners).
+pub async fn deletion_preview(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(org_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    if require_member(&state, org_id, &claims).await? != "owner" {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "only an owner can delete the team",
+        ));
+    }
+    let (scans, kept) = scan_counts(state.db.pool(), org_id).await.map_err(db_err)?;
+    Ok(Json(json!({ "scans": scans, "bountyScans": kept })))
+}
+
+/// A team's scans: how many can be deleted, and how many carry a bounty.
+async fn scan_counts(pool: &sqlx::PgPool, org_id: Uuid) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT COUNT(*) FILTER (WHERE NOT bounty), COUNT(*) FILTER (WHERE bounty) FROM (
+            SELECT EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id) AS bounty
+            FROM submissions s WHERE s.organization_id = $1) t",
+    )
+    .bind(org_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// What [`delete_with_scans`] removed.
+#[derive(Debug, Default)]
+struct Deleted {
+    deleted: u64,
+    /// Scans with a bounty: others may have stakes on them, so they go back to
+    /// whoever uploaded them.
+    kept: u64,
+    /// The Stripe subscription the team had, if any.
+    subscription: Option<String>,
+}
+
+/// Deletes a team with its scans, their results and their files. If it fails
+/// part-way the team is still there, so it can be run again.
+async fn delete_with_scans(state: &AppState, org_id: Uuid) -> Result<Deleted, sqlx::Error> {
+    let pool = state.db.pool();
+    let mut deleted = 0;
+    loop {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM submissions s WHERE s.organization_id = $1
+               AND NOT EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)
+             LIMIT 200",
+        )
         .bind(org_id)
-        .execute(state.db.pool())
-        .await
-        .map_err(db_err)?;
-    audit::Event::by(&claims, "team.deleted")
-        .team(org_id)
-        .record(state.db.pool())
-        .await;
-    Ok(StatusCode::NO_CONTENT)
+        .fetch_all(pool)
+        .await?;
+        if ids.is_empty() {
+            break;
+        }
+        deleted += crate::services::retention::delete_scans(state, &ids).await?;
+    }
+    let (mut gone, files) = delete_emptied(pool, org_id).await?;
+    for path in files {
+        crate::services::retention::delete_artifact(state, &path).await;
+    }
+    gone.deleted += deleted;
+    Ok(gone)
+}
+
+/// The last step, in one transaction: the team, with any scan that arrived
+/// while the others were going. The lock makes a scan being saved now wait,
+/// then fail, rather than be left behind. Also returns those scans' files.
+async fn delete_emptied(
+    pool: &sqlx::PgPool,
+    org_id: Uuid,
+) -> Result<(Deleted, Vec<String>), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    lock_team(&mut tx, org_id).await?;
+    let late: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "DELETE FROM submissions s WHERE s.organization_id = $1
+           AND NOT EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)
+         RETURNING s.id, s.file_path",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let ids: Vec<Uuid> = late.iter().map(|(id, _)| *id).collect();
+    // Votes reference scans without a foreign key.
+    sqlx::query("DELETE FROM submission_votes WHERE submission_id = ANY($1)")
+        .bind(&ids)
+        .execute(&mut *tx)
+        .await?;
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM submissions WHERE organization_id = $1")
+            .bind(org_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let subscription: Option<Option<String>> = sqlx::query_scalar(
+        "DELETE FROM organizations WHERE id = $1 RETURNING stripe_subscription_id",
+    )
+    .bind(org_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((
+        Deleted {
+            deleted: ids.len() as u64,
+            kept: kept as u64,
+            subscription: subscription.flatten(),
+        },
+        late.into_iter().filter_map(|(_, path)| path).collect(),
+    ))
 }
 
 // ─── Members ───────────────────────────────────────────────────────
@@ -1093,6 +1213,67 @@ pub async fn revoke_team_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Against a real database; runs only when API_GATEWAY_DATABASE_URL is set.
+    #[tokio::test]
+    async fn deleting_a_team_takes_its_scans_but_not_bounties_or_others() {
+        let Ok(url) = std::env::var("API_GATEWAY_DATABASE_URL") else {
+            eprintln!("skipping: API_GATEWAY_DATABASE_URL not set");
+            return;
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let (org, other, user) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (plain, bounty, personal, theirs) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        sqlx::raw_sql(&format!(
+            "INSERT INTO organizations (id, name, created_by, stripe_subscription_id)
+               VALUES ('{org}', 'T', '{user}', 'sub_{org}'), ('{other}', 'O', '{user}', NULL);
+             INSERT INTO submissions (id, submitter_id, organization_id, submission_type, analysis_status, file_hash, file_path)
+               VALUES ('{plain}', '{user}', '{org}', 'file', 'completed', 'a', 'path-a'),
+                      ('{bounty}', '{user}', '{org}', 'file', 'completed', 'b', 'path-b'),
+                      ('{personal}', '{user}', NULL, 'file', 'completed', 'c', 'path-c'),
+                      ('{theirs}', '{user}', '{other}', 'file', 'completed', 'd', 'path-d');
+             INSERT INTO users (id, username, email, password_hash)
+               VALUES ('{user}', 'd{}', '{user}@example.com', 'x');
+             INSERT INTO bounties (creator_id, submission_id, title, reward_amount, min_stake_amount, deadline)
+               VALUES ('{user}', '{bounty}', 't', 1, 1, NOW());",
+            &user.simple().to_string()[..12]
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        assert_eq!(scan_counts(&db, org).await.unwrap(), (1, 1));
+
+        let (gone, files) = delete_emptied(&db, org).await.unwrap();
+        assert_eq!((gone.deleted, gone.kept), (1, 1));
+        assert_eq!(gone.subscription, Some(format!("sub_{org}")));
+        assert_eq!(files, ["path-a"], "only the deleted scan's file");
+        let left: Vec<(Uuid, Option<Uuid>)> =
+            sqlx::query_as("SELECT id, organization_id FROM submissions WHERE submitter_id = $1")
+                .bind(user)
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(left.len(), 3);
+        assert!(left.contains(&(bounty, None)), "back to its uploader");
+        assert!(left.contains(&(personal, None)) && left.contains(&(theirs, Some(other))));
+        sqlx::raw_sql(&format!(
+            "DELETE FROM bounties WHERE creator_id = '{user}'; DELETE FROM submissions WHERE submitter_id = '{user}';
+             DELETE FROM organizations WHERE created_by = '{user}'; DELETE FROM users WHERE id = '{user}'"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn roles_rank_as_documented() {

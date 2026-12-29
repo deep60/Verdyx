@@ -168,6 +168,17 @@ describe("data processing agreement", () => {
     expect(repo("backend/analysis-engine/src/scanners/url_verdicts.rs")).toContain("EMAIL_LINKS_CHECKED: usize = 5");
   });
 
+  it("describes team deletion, team export and error reports as the code does", () => {
+    const all = Object.values(page).join(" ") + ANSWERS.map((a) => a.detail).join(" ");
+    expect(all).not.toMatch(/doesn't delete its scans|no whole-team download|sent whole, so they can contain/);
+    expect(page.dpa).toMatch(/Deleting a team in the service deletes its scans/);
+    expect(page.dpa).toMatch(/download/);
+    expect(page.subprocessors).toMatch(/never opens them/);
+    expect(repo("backend/analysis-engine/src/queue/consumer.rs")).toContain("url_scanner.look_up(link)");
+    expect(page.privacy).toMatch(/with email addresses, IP addresses and links removed/);
+    expect(repo("backend/shared/src/observability/error_reporting.rs")).toContain("options.before_send = Some(");
+  });
+
   it("fills in the EU clauses' choices", () => {
     expect(page.dpa).toContain("(EU) 2021/914");
     expect(page.dpa).toMatch(/Module Two/);

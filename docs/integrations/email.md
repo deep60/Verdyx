@@ -10,8 +10,11 @@ Verdyx scans an email the way it scans an archive:
 - **Links**: up to five links from the text and HTML are looked up in
   URLhaus, ThreatFox and Verdyx's own URL checks, plus Google Safe Browsing
   and VirusTotal when they're set up. Links to unfamiliar sites are looked up
-  before links to well-known ones, one per site. The pages themselves aren't
-  opened.
+  before links to well-known ones, one per site. Verdyx
+  never opens the links, and looks them up without what follows `?` or `#`
+  (or by site alone, if the rest holds an email address), since that part
+  can identify the recipient. So a shortened link, or one listed only by its
+  full address, can be missed: scan it on its own to check it fully.
 - **Headers**: SPF, DKIM and DMARC results, forged or suspicious headers,
   the route through mail servers, and urgency or credential-phishing
   wording.

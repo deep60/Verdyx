@@ -68,8 +68,9 @@ export function SubprocessorsContent() {
         </p>
         <p>
           <strong>Links in emails count too.</strong> When you scan an email, or someone reports one to a phishing
-          mailbox, up to five of its links are looked up in the same way, and our server requests each one to follow its
-          redirects. A link can contain the recipient&apos;s address or a one-time code.
+          mailbox, up to five of its links are looked up in the same way. Our server never opens them, and leaves out
+          anything after <code>?</code> or <code>#</code>. If the rest contains an email address, only the site is
+          looked up. A link can still hold a private code in its path.
         </p>
         <ServiceTable group="lookup" />
       </section>

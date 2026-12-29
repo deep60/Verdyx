@@ -142,7 +142,8 @@ A team always keeps an owner: its last owner can't leave or step down. Someone c
 | `POST /orgs` `{"name"}` | anyone | Create a team; you become its owner |
 | `GET /orgs/{id}` | members | The team and its members; owners and admins also see open invitations |
 | `PATCH /orgs/{id}` `{"name"}` | owner, admin | Rename |
-| `DELETE /orgs/{id}` | owner | Delete. Scans go back to whoever uploaded them; keys and invitations are deleted |
+| `DELETE /orgs/{id}` | owner | Delete the team for good, with its scans, their results and files, keys and invitations. Scans with a bounty are kept and go back to whoever uploaded them |
+| `GET /orgs/{id}/deletion` | owner | What deleting would do: `scans` deleted, `bountyScans` kept |
 | `PATCH /orgs/{id}/members/{user_id}` `{"role"}` | owner, admin | Change a role |
 | `DELETE /orgs/{id}/members/{user_id}` | owner, admin, or yourself | Remove someone, or leave |
 | `POST /orgs/{id}/invitations` `{"email","role"}` | owner, admin | Invite. Returns `code` once; the website link is `/teams?invite=<code>`. Valid 7 days |
@@ -203,12 +204,12 @@ Both take:
 | `team.member.role_changed`, `team.member.removed`, `team.member.left` | `subject` is the member |
 | `team.invitation.sent`, `.withdrawn`, `.accepted`, `.declined` | |
 | `team.api_key.created`, `team.api_key.revoked` | |
-| `account.retention_changed`, `team.retention_changed`, `account.exported` | |
+| `account.retention_changed`, `team.retention_changed`, `account.exported`, `team.exported` | |
 | `retrohunt.started` | a hunt was queued (`details.rules`) |
 | `livehunt.created`, `livehunt.updated`, `livehunt.deleted` | a live hunt was saved (`details.rules`), turned on or off or edited (`details.enabled`, `details.ruleChanged`), or removed |
 | `scan.deleted`, `scan.expired` | deleted by hand, or by retention (`via: system`, `details.count`) |
 | `team.mailbox_changed`, `team.mailbox_rotated` | the phishing mailbox was turned on or off (`details.enabled`, `details.replies`), or got a new address |
-| `scan.created` | a signed-in scan (`targetId` is the submission; `teamId` when saved to a team), or an email reported to the phishing mailbox (`via: system`, `details.reportedBy`, `details.senderVerified`) |
+| `scan.created` | a signed-in scan (`targetId` is the submission; `teamId` when saved to a team), or an email reported to the phishing mailbox (`via: system`, `details.reported`, `details.senderVerified`; the reporter is only in the mailbox, which forgets them with the scan) |
 
 ## Your data
 
@@ -218,6 +219,7 @@ Both take:
 | `PUT /users/me/retention` `{"scanRetentionDays": 90}` | you | Delete your own scans after that many days; `null` keeps them |
 | `PUT /orgs/{id}/retention` `{"scanRetentionDays": 30}` | team owners, admins | The same for the team's scans (shown as `scanRetentionDays` in `GET /orgs/{id}`) |
 | `DELETE /submissions/{id}` | the scan's maker, or an owner or admin of its team | Delete a scan, its results and its file. `409` if it carries a bounty. API keys need `write` |
+| `GET /orgs/{id}/export` | team owners, admins (sessions only) | A JSON download of the team: scans and results, members, settings, issues, alerts and the latest 10,000 activity events. No uploaded files, secrets or IP addresses |
 | `GET /users/me/export` | you (sessions only) | A JSON download of your account, scans and results, keys (never the keys themselves), teams, webhooks and activity |
 
 A scan whose file was deleted by retention has `filePurgedAt`. Running it again answers `409`. See [docs/operations/retention.md](operations/retention.md) for the rules.

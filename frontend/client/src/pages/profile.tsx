@@ -293,7 +293,7 @@ export default function Profile() {
                       className="w-full"
                       disabled={deleting}
                       onClick={async () => {
-                        if (!window.confirm("Delete this account? This cannot be undone.")) {
+                        if (!window.confirm("Delete this account, your scans, and any team where you're the only member? This cannot be undone.")) {
                           return;
                         }
                         setDeleting(true);

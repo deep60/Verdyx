@@ -67,7 +67,7 @@ export const ANSWERS: QA[] = [
 
   qa("DSP", "Do you offer a data processing agreement?", "Yes", "It covers GDPR Article 28 and includes the EU standard contractual clauses."),
   qa("DSP", "Do you publish who else handles the data?", "Yes", "The subprocessor page lists every outside service and what it receives."),
-  qa("DSP", "Can customers delete their data and set how long it's kept?", "Yes", "Signed-in users can delete a scan at any time, unless a bounty still needs it, and teams can keep scans for 30, 90, 180 or 365 days. Backups normally expire within 30 days. Deleting a team in the app doesn't delete its scans yet; we do that on request."),
+  qa("DSP", "Can customers delete their data and set how long it's kept?", "Yes", "Signed-in users can delete a scan at any time, unless a bounty still needs it, and teams can keep scans for 30, 90, 180 or 365 days. Backups normally expire within 30 days. Deleting a team deletes its scans and files too, except scans with a bounty."),
   qa("DSP", "Is customer data used to train models?", "Partly", "Files and pages never are. A confirmed report of a wrong verdict can train our own models from the file's features or the link, unless the team turns that off. We turn it off for customers who sign the data processing agreement."),
   qa("DSP", "Are files sent to anyone else for analysis?", "No", "Not by default: outside services get only a hash or address, including links found in emails. A team can choose to let Behavioral Analysis upload files to VirusTotal."),
   qa("DSP", "Is customer data kept out of testing?", "Partly", "Automated tests use made-up data. The nightly backup check restores a real copy on a temporary GitHub machine, which is deleted afterwards."),
@@ -86,7 +86,7 @@ export const ANSWERS: QA[] = [
   qa("IAM", "Can Verdyx's administrators see customers' scans?", "Yes", "They can open any scan, for support and to handle abuse."),
   qa("IAM", "Are passwords protected?", "Yes", "They're at least 8 characters and stored only as Argon2 hashes. Ten failed attempts block sign-in for a while."),
 
-  qa("IPY", "Can customers get their data out?", "Partly", "Each person can download their account details, scans and activity as JSON, without the uploaded files. There's no whole-team download yet, but scans and reports are available through the API."),
+  qa("IPY", "Can customers get their data out?", "Yes", "Team owners and admins can download the team's scans, results, members, settings, issues and activity as one JSON file, and each person can download their own. Uploaded files aren't included. Scans and reports are also available through the API."),
   qa("IPY", "Does it connect to other security tools?", "Yes", "Through the API, signed webhooks, Splunk, Microsoft Sentinel, Slack, Microsoft Teams and GitHub Issues."),
 
   qa("IVS", "Is the internal network separated from the internet?", "Yes", "Only the web server and SSH, for administration, accept public connections. The database and analysis services have no public port."),

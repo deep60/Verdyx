@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { DownloadButton } from "@/components/download-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
@@ -131,11 +132,9 @@ export function DataControls() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button asChild variant="outline">
-            <a href="/api/users/me/export" download data-testid="link-export-data">
-              <Download className="mr-1.5 h-4 w-4" /> Download
-            </a>
-          </Button>
+          <DownloadButton path="/api/users/me/export" name="verdyx-export">
+            Download
+          </DownloadButton>
         </CardContent>
       </Card>
     </div>

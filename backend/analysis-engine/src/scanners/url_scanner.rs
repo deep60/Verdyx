@@ -267,6 +267,46 @@ impl Scanner for UrlScanner {
         data: &[u8],
         _metadata: Option<HashMap<String, String>>,
     ) -> Result<Self::Result> {
+        self.check(data, true).await
+    }
+
+    fn get_stats(&self) -> HashMap<String, String> {
+        let mut stats = HashMap::new();
+        stats.insert(
+            "scanner_name".to_string(),
+            self.config.base.scanner_name.clone(),
+        );
+        stats.insert(
+            "blocklist_domains".to_string(),
+            self.blocklist_domains.len().to_string(),
+        );
+        stats.insert(
+            "suspicious_tlds".to_string(),
+            self.suspicious_tlds.len().to_string(),
+        );
+        stats.insert(
+            "trusted_domains".to_string(),
+            self.trusted_domains.len().to_string(),
+        );
+        stats
+    }
+
+    fn health_check(&self) -> bool {
+        self.config.base.enabled
+    }
+}
+
+impl UrlScanner {
+    /// Checks a link without contacting the site it points to, for links in
+    /// emails: opening one can tell the sender it was read, or follow an
+    /// "unsubscribe" or "confirm" link. Lookup services are asked about
+    /// [`lookup_form`], not the whole link.
+    pub async fn look_up(&self, link: &str) -> Result<UrlScanResult> {
+        self.check(link.as_bytes(), false).await
+    }
+
+    /// `open`: whether the site itself may be contacted.
+    async fn check(&self, data: &[u8], open: bool) -> Result<UrlScanResult> {
         let start_time = std::time::Instant::now();
 
         // Convert data to URL string
@@ -362,7 +402,7 @@ impl Scanner for UrlScanner {
 
         // Check redirect chain. Each hop is validated and DNS-pinned; a blocked
         // Location is recorded and not requested.
-        let redirect_chain = if start_blocked || !self.config.check_redirect_chain {
+        let redirect_chain = if start_blocked || !open || !self.config.check_redirect_chain {
             vec![url_string.to_string()]
         } else {
             let inspection = self.inspect_redirects(&parsed).await;
@@ -372,15 +412,21 @@ impl Scanner for UrlScanner {
             inspection.visited
         };
 
+        let asked = if open {
+            parsed.clone()
+        } else {
+            lookup_form(&parsed)
+        };
+
         // Known-bad lookups for the submitted URL and, after redirects, the
         // final destination. Blocked (private) destinations are never sent to
         // a third party.
         let threat_intel = match &self.abuse_ch {
             Some(client) if !start_blocked => {
-                let mut report = client.check_url(&parsed).await;
+                let mut report = client.check_url(&asked).await;
                 if let Some(last) = redirect_chain
                     .last()
-                    .filter(|u| u.as_str() != parsed.as_str())
+                    .filter(|u| open && u.as_str() != parsed.as_str())
                     .and_then(|u| Url::parse(u).ok())
                 {
                     report.merge(client.check_url(&last).await);
@@ -405,7 +451,7 @@ impl Scanner for UrlScanner {
             Some(client) if !start_blocked => {
                 let check_age =
                     !url_info.is_ip_based && !self.is_trusted_domain(&url_info.parsed_url.domain);
-                Some(client.check(&parsed, check_age).await)
+                Some(client.check(&asked, check_age).await)
             }
             _ => None,
         };
@@ -434,7 +480,7 @@ impl Scanner for UrlScanner {
         // Check TLS only by performing a handshake to a destination that already
         // passed the SSRF policy. Issuer and expiry stay empty unless a peer
         // certificate was actually parsed.
-        let ssl_info = if self.config.check_ssl && parsed.scheme() == "https" {
+        let ssl_info = if open && self.config.check_ssl && parsed.scheme() == "https" {
             if start_blocked {
                 Some(ssl_not_checked(
                     fetch_denials
@@ -477,7 +523,7 @@ impl Scanner for UrlScanner {
         // Redirects inside the fetch are validated the same way. The page is
         // kept only for the URL model, below, and is never stored.
         let mut page_html: Option<String> = None;
-        let content_analysis = if start_blocked {
+        let content_analysis = if start_blocked || !open {
             None
         } else {
             match self.analyze_content(&parsed).await {
@@ -574,8 +620,12 @@ impl Scanner for UrlScanner {
             }
         }
 
-        if let Some(finding) = unencrypted_finding(&parsed, &redirect_chain, &content_analysis) {
-            base_result.add_finding(finding);
+        // Unopened, an http:// link may well redirect to https://.
+        if open {
+            if let Some(finding) = unencrypted_finding(&parsed, &redirect_chain, &content_analysis)
+            {
+                base_result.add_finding(finding);
+            }
         }
 
         let scan_duration_ms = start_time.elapsed().as_millis() as u64;
@@ -598,31 +648,6 @@ impl Scanner for UrlScanner {
             reputation,
             url_model,
         })
-    }
-
-    fn get_stats(&self) -> HashMap<String, String> {
-        let mut stats = HashMap::new();
-        stats.insert(
-            "scanner_name".to_string(),
-            self.config.base.scanner_name.clone(),
-        );
-        stats.insert(
-            "blocklist_domains".to_string(),
-            self.blocklist_domains.len().to_string(),
-        );
-        stats.insert(
-            "suspicious_tlds".to_string(),
-            self.suspicious_tlds.len().to_string(),
-        );
-        stats.insert(
-            "trusted_domains".to_string(),
-            self.trusted_domains.len().to_string(),
-        );
-        stats
-    }
-
-    fn health_check(&self) -> bool {
-        self.config.base.enabled
     }
 }
 
@@ -1127,6 +1152,59 @@ struct ResolvedEndpoint {
     host: String,
     ip: IpAddr,
     port: u16,
+}
+
+/// The part of an email's link that lookup services are asked about: without
+/// sign-in details, `?...` and `#...`, and cut to the site when the path holds
+/// an email address (plain, percent-encoded or base64).
+fn lookup_form(link: &Url) -> Url {
+    use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
+    use base64::Engine;
+    let mut asked = link.clone();
+    asked.set_query(None);
+    asked.set_fragment(None);
+    // These fail only for addresses that can't hold sign-in details anyway.
+    let _ = asked.set_username("");
+    let _ = asked.set_password(None);
+    // Twice, for addresses encoded twice.
+    let path = percent_decoded(&percent_decoded(asked.path()));
+    let hidden = path.split('/').any(|part| {
+        let part = part.trim_end_matches('=');
+        part.len() >= 8
+            && [URL_SAFE_NO_PAD, STANDARD_NO_PAD].iter().any(|b| {
+                b.decode(part)
+                    .is_ok_and(|d| holds_email(&String::from_utf8_lossy(&d)))
+            })
+    });
+    if hidden || holds_email(&path) {
+        asked.set_path("/");
+    }
+    asked
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(byte.unwrap_or(bytes[i]));
+        i += if byte.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn holds_email(text: &str) -> bool {
+    static EMAIL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[\p{L}\p{N}._%+=\-]@[\p{L}\p{N}.\-]*[\p{L}\p{N}]\.\p{L}[\p{L}\p{N}\-]+")
+            .unwrap()
+    });
+    EMAIL.is_match(text)
 }
 
 /// A finding when the site is reached without encryption (plain `http://`
@@ -1725,6 +1803,109 @@ mod tests {
             )
         );
         assert_eq!(url_model_route(&[]), (None, vec![]));
+    }
+
+    #[test]
+    fn lookup_services_see_only_the_address() {
+        for (link, want) in [
+            (
+                "https://u:p@a.example/reset/x?token=1#me",
+                "https://a.example/reset/x",
+            ),
+            (
+                "https://a.example:8443/pay.html",
+                "https://a.example:8443/pay.html",
+            ),
+            (
+                "https://a.example/u/ana@corp.example/x",
+                "https://a.example/",
+            ),
+            (
+                "https://a.example/u/ana%40corp.example",
+                "https://a.example/",
+            ),
+            (
+                "https://a.example/u/ana%2540corp.example",
+                "https://a.example/",
+            ),
+            // ana@corp.example, base64, with and without padding
+            (
+                "https://a.example/c/YW5hQGNvcnAuZXhhbXBsZQ==",
+                "https://a.example/",
+            ),
+            (
+                "https://a.example/c/YW5hQGNvcnAuZXhhbXBsZQ",
+                "https://a.example/",
+            ),
+            ("https://a.example/@ana/post", "https://a.example/@ana/post"),
+            (
+                "https://a.example/c/c29tZXRoaW5nIGVsc2U",
+                "https://a.example/c/c29tZXRoaW5nIGVsc2U",
+            ),
+        ] {
+            assert_eq!(
+                lookup_form(&Url::parse(link).unwrap()).as_str(),
+                want,
+                "{link}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_emails_link_is_looked_up_but_never_opened() {
+        use axum::{body::Bytes, routing::post, Json, Router};
+        use std::sync::{Arc, Mutex};
+        let asked: Arc<Mutex<Vec<String>>> = Default::default();
+        let seen = asked.clone();
+        let answer = move |body: Bytes| {
+            seen.lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&body).into_owned());
+            async { Json(serde_json::json!({"query_status": "no_results"})) }
+        };
+        let router = Router::new().fallback(post(answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let mut scanner = UrlScanner::new(UrlScannerConfig::default()).unwrap();
+        scanner.reputation = None;
+        scanner.abuse_ch = Some(AbuseChClient::with_endpoints("k", &api, &api).unwrap());
+        // .example never resolves, so opening it would leave a failed TLS check.
+        let link = "https://paypal-login.example/open?id=ana&u=1";
+        let r = scanner.look_up(link).await.unwrap();
+        assert!(r.ssl_info.is_none() && r.content_analysis.is_none());
+        assert_eq!(r.redirect_chain, [link]);
+        assert!(
+            !r.phishing_indicators.is_empty(),
+            "our own checks still run"
+        );
+        let http = scanner.look_up("http://a.example/x?y=1").await.unwrap();
+        assert!(!http
+            .base
+            .findings
+            .iter()
+            .any(|f| f.title.contains("encrypt")));
+        let asked = asked
+            .lock()
+            .unwrap()
+            .join("\n")
+            .replace("%3A", ":")
+            .replace("%2F", "/");
+        assert!(
+            asked.contains("https://paypal-login.example/open"),
+            "{asked}"
+        );
+        assert!(
+            !asked.contains("ana") && !asked.contains("y=1") && !asked.contains("y%3D1"),
+            "{asked}"
+        );
+        assert!(scanner
+            .scan(link.as_bytes(), None)
+            .await
+            .unwrap()
+            .ssl_info
+            .is_some());
     }
 
     #[tokio::test]

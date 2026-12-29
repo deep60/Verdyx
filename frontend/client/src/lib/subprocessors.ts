@@ -65,7 +65,7 @@ export const SERVICES: Service[] = [
   {
     name: "Sentry",
     group: "processor",
-    what: "receives error reports when something breaks. From our servers: the error and the log lines before it, which can include an email address, an IP address or a scanned web address. From your browser: the error, the page address without its query string, and your browser and system type. Not cookies, form input or files.",
+    what: "receives error reports when something breaks. From our servers: the error and the log lines before it, with email addresses, IP addresses and links removed; they can still name a file, a domain or an account number. From your browser: the error, the page address without its query string, and your browser and system type. Not cookies, form input or files.",
     based: "United States",
   },
   {

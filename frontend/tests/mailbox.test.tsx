@@ -97,8 +97,8 @@ describe("phishing mailbox", () => {
     );
     expect(event("team.mailbox_changed", { enabled: false })).toBe("Turned the phishing mailbox off");
     expect(event("team.mailbox_rotated")).toBe("Changed the phishing mailbox's address");
-    expect(event("scan.created", { type: "email", reportedBy: "ada@acme.example" })).toBe(
-      "Scanned an email reported by ada@acme.example",
+    expect(event("scan.created", { type: "email", reported: true })).toBe(
+      "Scanned an email reported to the phishing mailbox",
     );
   });
 });

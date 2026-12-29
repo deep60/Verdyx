@@ -38,11 +38,10 @@ data, then add it to `frontend/client/src/lib/subprocessors.ts`.
 
 Within 30 days (section 9):
 
-1. Ask whether they want their data returned. If so, fetch their scans and
-   reports through the API.
-2. Delete the team's scans **before** the team: deleting a team hands its scans
-   back to whoever uploaded them. `DELETE /api/v1/submissions/{id}` removes a
-   scan with its file and results; a team owner's key with the `write` scope can
-   do this for each scan. Scans with a bounty are refused.
-3. Delete the team.
+1. Ask whether they want their data returned. An owner or admin can download it
+   under Teams → Settings → Download team data. Uploaded files aren't in it.
+2. Have an owner delete the team (Teams → Settings → Delete team). That deletes
+   its scans, results and files.
+3. If any scans carried a bounty, they're kept: check whether they hold the
+   customer's data, and settle those with them.
 4. Confirm the deletion in writing. Backups expire on their own.

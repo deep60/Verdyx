@@ -921,7 +921,16 @@ async fn url_engine_votes(
     url_scanner: &UrlScanner,
     target_url: &str,
 ) -> Vec<crate::models::analysis_result::DetectionResult> {
-    match url_scanner.scan(target_url.as_bytes(), None).await {
+    let scan = url_scanner.scan(target_url.as_bytes(), None).await;
+    votes_of(url_scanner, target_url, scan)
+}
+
+fn votes_of(
+    url_scanner: &UrlScanner,
+    target_url: &str,
+    scan: anyhow::Result<crate::scanners::url_scanner::UrlScanResult>,
+) -> Vec<crate::models::analysis_result::DetectionResult> {
+    match scan {
         Ok(scan) => {
             let trusted = url_scanner.is_trusted_domain(&scan.url_info.parsed_url.domain);
             url_detections(&scan, trusted)
@@ -943,7 +952,8 @@ const EMAIL_LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4
 
 /// Looks an email's links up in the URL engines (URLhaus, ThreatFox, Safe
 /// Browsing and VirusTotal when configured, and Verdyx's URL checks). The
-/// pages themselves aren't opened. `None` when the email has no links.
+/// links themselves are never opened; see [`UrlScanner::look_up`]. `None` when
+/// the email has no links.
 async fn email_link_check(
     url_scanner: &UrlScanner,
     data: &[u8],
@@ -958,11 +968,10 @@ async fn email_link_check(
         EMAIL_LINKS_CHECKED,
     );
     let started = std::time::Instant::now();
-    let lookups = futures::future::join_all(
-        picked
-            .iter()
-            .map(|link| url_engine_votes(url_scanner, link)),
-    );
+    let lookups =
+        futures::future::join_all(picked.iter().map(|link| async move {
+            votes_of(url_scanner, link, url_scanner.look_up(link).await)
+        }));
     match tokio::time::timeout(EMAIL_LINK_TIMEOUT, lookups).await {
         Ok(votes) => {
             let checked: Vec<_> = picked.into_iter().zip(votes).collect();

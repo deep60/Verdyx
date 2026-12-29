@@ -519,9 +519,9 @@ pub async fn delete_account(
         {
             tracing::error!("Failed to clear the gateway copy of {}: {}", _claims.sub, e);
         }
-        // Their scans saved to teams stay with the teams.
-        if let Err(e) = crate::handlers::organization::leave_all(state.db.pool(), _claims.sub).await
-        {
+        // Their scans saved to teams stay with the teams, unless nobody else
+        // is in the team: then it goes, with its scans.
+        if let Err(e) = crate::handlers::organization::leave_all(&state, _claims.sub).await {
             tracing::error!("Failed to remove {} from their teams: {}", _claims.sub, e);
         }
         return Ok(StatusCode::NO_CONTENT);

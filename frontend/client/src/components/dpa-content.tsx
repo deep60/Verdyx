@@ -223,10 +223,11 @@ export function DpaContent() {
       <section>
         <h2>9. When the service ends</h2>
         <p>
-          Until the service ends, Customer can get its scans and reports through the API. After that Verdyx will, as
+          Until the service ends, Customer can download its team&apos;s data, and get its scans and reports through the
+          API. After that Verdyx will, as
           Customer chooses, delete or return Customer Data within {DPA_TERMS.deletionDays} days, and confirm the deletion
-          in writing. If Customer doesn&apos;t choose, Verdyx deletes it. Deleting a team in the service doesn&apos;t
-          delete its scans, so Customer should write to Verdyx instead.
+          in writing. If Customer doesn&apos;t choose, Verdyx deletes it. Deleting a team in the service deletes
+          its scans and their files at once, except scans that carry a bounty.
           Encrypted backups expire on their own, which takes up to {RETENTION.backups} more days; until then this
           agreement still protects them. Verdyx keeps Customer Data longer only if a law that applies to it requires that.
         </p>

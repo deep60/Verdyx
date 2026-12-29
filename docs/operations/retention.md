@@ -28,9 +28,9 @@ Notes:
   - in the gateway: the copy of the account (renamed `deleted_<id>`), personal scans and their files, personal API keys, webhooks and their deliveries, and sessions. The person also leaves their teams, and a team they alone owned passes to its next admin;
   - in notification-service: preferences (email address, webhook) and history.
 
-  Scans saved to teams stay with the teams. Audit entries stay until they expire, showing a deleted account.
+  Scans saved to teams stay with the teams, unless nobody else is in the team. Audit entries stay until they expire, showing a deleted account.
 
-- **A team:** deleting it hands its scans back to whoever uploaded them. To remove a leaving customer's data, delete the scans first: see [data-processing-agreements.md](data-processing-agreements.md).
+- **A team:** an owner deletes it under Teams → Settings. Its scans, results and files go with it, at once and for good. Scans with a bounty are kept and go back to whoever uploaded them. The same happens when a team's only member deletes their account.
 
 ## Export
 
@@ -40,7 +40,11 @@ Notes:
 - API keys (name, prefix, scopes; never the key);
 - teams, webhooks (without their signing values), and up to 10,000 activity-log entries.
 
-Uploaded files aren't included; their hashes are. API keys can't call it.
+`GET /orgs/{id}/export` (Teams → Settings → Download team data) does the same for a team, for its owners and admins.
+It's written a page at a time; if something fails part-way the download breaks off instead of ending early as a
+complete-looking file.
+
+Uploaded files aren't included; their hashes are. API keys can't call either.
 
 ## Files
 

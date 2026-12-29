@@ -11,6 +11,7 @@ import { TeamMailbox } from "@/components/team-mailbox";
 import { TeamStorage } from "@/components/team-storage";
 import { TeamPlan } from "@/components/team-plan";
 import { TeamBilling } from "@/components/team-billing";
+import { DownloadButton } from "@/components/download-button";
 import { RetentionSelect, retentionLabel } from "@/components/data-controls";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ import {
   assignableRoles,
   canEditMember,
   canManage,
+  confirmsName,
   inviteLink,
   serverMessage,
   type MyInvitation,
@@ -99,6 +101,95 @@ function ConfirmButton({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm}>{confirm}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type DeletionPreview = { scans: number; bountyScans: number };
+
+const TeamExportButton = ({ team }: { team: TeamDetail }) => (
+  <DownloadButton size="sm" path={`${TEAMS}/${team.id}/export`} name="verdyx-team-export">
+    Download team data
+  </DownloadButton>
+);
+
+const scansOf = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "scan" : "scans"}`;
+
+/** What deleting a team does. `preview` is missing until the counts arrive. */
+export function DeleteTeamDetails({ team, preview }: { team: TeamDetail; preview?: DeletionPreview }) {
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      <p>
+        This deletes the team and {preview ? `its ${scansOf(preview.scans)}` : "all its scans"}, with their results and
+        files, for everyone in it. It can&apos;t be undone.
+      </p>
+      {!!preview?.bountyScans && (
+        <p>
+          {scansOf(preview.bountyScans)} with a bounty {preview.bountyScans === 1 ? "is" : "are"} kept, and{" "}
+          {preview.bountyScans === 1 ? "goes" : "go"} back to whoever uploaded {preview.bountyScans === 1 ? "it" : "them"}.
+        </p>
+      )}
+      <p>Want a copy first? It has the scans and results, not the uploaded files.</p>
+      <TeamExportButton team={team} />
+    </div>
+  );
+}
+
+function DeleteTeamButton({
+  team,
+  deleting,
+  onConfirm,
+}: {
+  team: TeamDetail;
+  deleting: boolean;
+  onConfirm: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const { data: preview } = useQuery<DeletionPreview>({
+    queryKey: [`${TEAMS}/${team.id}/deletion`],
+    enabled: open,
+    staleTime: 0,
+  });
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setTyped("");
+      }}
+    >
+      <AlertDialogTrigger asChild>
+        <Button size="sm" variant="outline" disabled={deleting}>
+          <Trash2 className="mr-1 h-3.5 w-3.5" />
+          {deleting ? "Deleting…" : "Delete team"}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {team.name}?</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div>
+              <DeleteTeamDetails team={team} preview={preview} />
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="delete-team-name">Type {team.name} to confirm</Label>
+          <Input
+            id="delete-team-name"
+            autoComplete="off"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={!confirmsName(typed, team.name)} onClick={onConfirm}>
+            Delete team and scans
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -537,6 +628,16 @@ function TeamSettings({ team, onGone }: { team: TeamDetail; onGone: () => void }
           </Button>
         </form>
       )}
+      {canManage(team.role) && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Download the team&apos;s data</h3>
+          <p className="text-xs text-muted-foreground">
+            A JSON file with the team&apos;s scans and results, members, settings, issues, alerts and activity. Uploaded
+            files and secrets aren&apos;t included.
+          </p>
+          <TeamExportButton team={team} />
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {me && (
           <ConfirmButton
@@ -549,14 +650,7 @@ function TeamSettings({ team, onGone }: { team: TeamDetail; onGone: () => void }
           />
         )}
         {team.role === "owner" && (
-          <ConfirmButton
-            label="Delete team"
-            icon={<Trash2 className="mr-1 h-3.5 w-3.5" />}
-            title={`Delete ${team.name}?`}
-            description="Members lose access, invitations and team keys are deleted, and each scan goes back to the person who uploaded it. This can't be undone."
-            confirm="Delete team"
-            onConfirm={() => remove.mutate()}
-          />
+          <DeleteTeamButton team={team} deleting={remove.isPending} onConfirm={() => remove.mutate()} />
         )}
       </div>
     </div>

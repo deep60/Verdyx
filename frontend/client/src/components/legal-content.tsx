@@ -32,7 +32,7 @@ const SHARED_WITH: { group: ServiceGroup; lead: string }[] = [
   { group: "processor", lead: "Companies that run parts of Verdyx for us:" },
   {
     group: "lookup",
-    lead: "Services a scan asks about a file or website. They never get your account details. Up to five links from an email you scan or report are looked up too, and sent whole, so they can contain the recipient's address:",
+    lead: "Services a scan asks about a file or website. They never get your account details. Up to five links from an email you scan or report are looked up too, without the part after ? or #, and we never open them:",
   },
   { group: "browser", lead: "Services your browser contacts directly:" },
   { group: "choice", lead: "Only if you choose them:" },
@@ -206,13 +206,18 @@ export function PrivacyContent() {
         <p>
           You can delete your account from your profile page. That removes your account details, including anything
           received from Google or GitHub, and the scans you made for yourself while signed in, along with their files.
-          Scans you saved to a team stay with that team. Activity-log entries stay until they expire, showing a deleted
+          Scans you saved to a team stay with that team, unless you&apos;re the only person in it: then the team and its
+          scans are deleted too. Activity-log entries stay until they expire, showing a deleted
           account instead of your name. Deleting your account also removes your API keys, webhooks and notification
           settings.
         </p>
         <p>
           You can delete a single scan from its report page. To remove one made while signed out, email{" "}
           <ContactLink /> with its link. You can download a copy of your data at any time under Profile → Data.
+        </p>
+        <p>
+          A team&apos;s owner can delete the team, which deletes its scans and their files at once. Scans that carry a
+          bounty are kept. Owners and admins can download the team&apos;s data first.
         </p>
       </section>
 
