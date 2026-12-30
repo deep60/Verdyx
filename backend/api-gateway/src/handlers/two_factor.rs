@@ -70,6 +70,30 @@ async fn call(
     read(resp).await
 }
 
+/// A call that turns `person`'s two-factor off. Teams that require it lock
+/// first; only a clear refusal opens them again. After any other failure it
+/// may be off, so they stay locked until user-service next says it's on.
+async fn call_off(
+    state: &AppState,
+    headers: &HeaderMap,
+    person: uuid::Uuid,
+    path: &str,
+    body: Value,
+) -> ApiResult<Value> {
+    let pool = state.db.pool();
+    let before = team_lock::turning_off(pool, person)
+        .await
+        .map_err(|e| ApiError::Internal(format!("couldn't record two-factor: {e}")))?;
+    let result = call(state, headers, path, Some(body)).await;
+    if result
+        .as_ref()
+        .is_err_and(|e| !matches!(e, ApiError::Internal(_)))
+    {
+        team_lock::still_on(pool, person, before).await;
+    }
+    result
+}
+
 /// Moves the fresh session out of the body: cookies for the web app,
 /// tokens in the body for API clients.
 fn with_session(headers: &HeaderMap, mut body: Value) -> (HeaderMap, Value) {
@@ -152,7 +176,7 @@ pub async fn enable(
         Some(req.body()),
     )
     .await?;
-    team_lock::set_two_factor(state.db.pool(), claims.sub, true).await;
+    team_lock::turned_on(state.db.pool(), claims.sub).await;
     audit::Event::by(&claims, "account.two_factor_enabled")
         .record(state.db.pool())
         .await;
@@ -168,11 +192,12 @@ pub async fn disable(
     Json(req): Json<CodeRequest>,
 ) -> Reply {
     session_only(&claims)?;
-    let body = call(
+    let body = call_off(
         &state,
         &headers,
+        claims.sub,
         "/api/v1/settings/2fa/disable",
-        Some(req.body()),
+        req.body(),
     )
     .await?;
     let used = body
@@ -180,7 +205,6 @@ pub async fn disable(
         .and_then(Value::as_str)
         .unwrap_or("code")
         .to_string();
-    team_lock::set_two_factor(state.db.pool(), claims.sub, false).await;
     audit::Event::by(&claims, "account.two_factor_disabled")
         .detail("used", used)
         .record(state.db.pool())
@@ -238,14 +262,14 @@ pub async fn admin_reset(
             "Turn off your own two-factor from your profile".into(),
         ));
     }
-    call(
+    call_off(
         &state,
         &headers,
+        person,
         &format!("/api/v1/admin/users/{person}/2fa/reset"),
-        Some(json!({})),
+        json!({}),
     )
     .await?;
-    team_lock::set_two_factor(state.db.pool(), person, false).await;
     audit::Event::by(&claims, "account.two_factor_reset")
         .subject(person)
         .record(state.db.pool())

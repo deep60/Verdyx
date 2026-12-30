@@ -65,7 +65,8 @@ pub async fn set(
         ));
     }
     let changed: Option<String> = sqlx::query_scalar(
-        "UPDATE organizations SET require_two_factor = $2, updated_at = NOW()
+        "UPDATE organizations SET require_two_factor = $2, updated_at = NOW(),
+                require_two_factor_since = CASE WHEN $2 THEN NOW() END
          WHERE id = $1 AND require_two_factor <> $2 RETURNING name",
     )
     .bind(org_id)

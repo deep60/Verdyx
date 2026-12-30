@@ -32,7 +32,7 @@ most 10 wrong codes in 15 minutes however its name is typed.
 ## Requiring it for a team
 
 An owner or admin turns on **Require two-factor sign-in** under Teams →
-Sign-in. They need two-factor on their own account first. It takes effect
+Sign-in. They have to meet the rule themselves first. It takes effect
 right away, and members without it get an email.
 
 A member without two-factor stays in the team, and can still sign in and use
@@ -53,7 +53,12 @@ Google and GitHub sign-in don't count, because they don't tell Verdyx whether
 a second factor was used.
 
 Team API keys keep working, and so do alerts already set up to go to a locked
-member. Verdyx administrators aren't affected. If a member turns two-factor off, or an administrator resets it, the
+member. A personal webhook that member adds or changes afterwards gets nothing
+about the team until they turn two-factor on, even if they sign in through
+SSO: SSO members can use a team webhook. Verdyx administrators aren't
+affected.
+
+If a member turns two-factor off, or an administrator resets it, the
 team locks again. The Members list shows owners and admins who has it on.
 
 ## Recovery codes

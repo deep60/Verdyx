@@ -132,9 +132,10 @@ pub async fn get_my_privacy(
     let teams: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
         r#"SELECT o.id, o.name, m.role, o.share_files_with_virustotal, o.train_on_files
            FROM organization_members m JOIN organizations o ON o.id = m.organization_id
-           WHERE m.user_id = $1 ORDER BY o.name"#,
+           WHERE m.user_id = $1 AND o.id <> ALL($2) ORDER BY o.name"#,
     )
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;

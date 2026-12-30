@@ -15,6 +15,7 @@
 //!
 //! Team API keys belong to the team, not a member, and aren't affected.
 
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -60,13 +61,70 @@ pub async fn meets(
     .await
 }
 
-/// Keeps the gateway's copy of whether an account has two-factor on.
-pub async fn set_two_factor(pool: &PgPool, user: Uuid, on: bool) {
-    let done = sqlx::query("UPDATE users SET two_factor = $2 WHERE id = $1 AND two_factor <> $2")
-        .bind(user)
-        .bind(on)
-        .execute(pool)
-        .await;
+/// Two-factor was just turned on.
+pub async fn turned_on(pool: &PgPool, user: Uuid) {
+    let done =
+        sqlx::query("UPDATE users SET two_factor = TRUE, two_factor_off_at = NULL WHERE id = $1")
+            .bind(user)
+            .execute(pool)
+            .await;
+    if let Err(e) = done {
+        tracing::error!("couldn't record two-factor for {user}: {e}");
+    }
+}
+
+/// What the copy said before [`turning_off`].
+pub struct Before {
+    on: bool,
+    at: DateTime<Utc>,
+}
+
+/// Locks the person's teams *before* user-service turns two-factor off, so a
+/// failure on the way can't leave them open. If user-service refuses, call
+/// [`still_on`].
+pub async fn turning_off(pool: &PgPool, user: Uuid) -> Result<Option<Before>, sqlx::Error> {
+    let row: Option<(bool, DateTime<Utc>)> = sqlx::query_as(
+        "UPDATE users u SET two_factor = FALSE, two_factor_off_at = clock_timestamp()
+         FROM (SELECT id, two_factor FROM users WHERE id = $1 FOR UPDATE) old
+         WHERE u.id = old.id RETURNING old.two_factor, u.two_factor_off_at",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(on, at)| Before { on, at }))
+}
+
+/// user-service refused to turn it off: put the copy back, unless another
+/// attempt has started since.
+pub async fn still_on(pool: &PgPool, user: Uuid, before: Option<Before>) {
+    let Some(Before { on: true, at }) = before else {
+        return;
+    };
+    let done = sqlx::query(
+        "UPDATE users SET two_factor = TRUE, two_factor_off_at = NULL
+         WHERE id = $1 AND two_factor_off_at = $2",
+    )
+    .bind(user)
+    .bind(at)
+    .execute(pool)
+    .await;
+    if let Err(e) = done {
+        tracing::error!("couldn't record two-factor for {user}: {e}");
+    }
+}
+
+/// Copies what user-service said at a sign-in or site visit. An "on" is
+/// ignored for a minute after it was turned off: it may be older than that.
+pub async fn sync(pool: &PgPool, user: Uuid, on: bool) {
+    let done = sqlx::query(
+        "UPDATE users SET two_factor = $2 WHERE id = $1 AND two_factor <> $2
+         AND (NOT $2 OR two_factor_off_at IS NULL
+              OR two_factor_off_at < NOW() - INTERVAL '1 minute')",
+    )
+    .bind(user)
+    .bind(on)
+    .execute(pool)
+    .await;
     if let Err(e) = done {
         tracing::error!("couldn't record two-factor for {user}: {e}");
     }
@@ -115,11 +173,29 @@ mod tests {
         .await;
         assert_eq!(locked(Some(strict)).await.unwrap(), [strict]);
 
-        set_two_factor(&db, user, true).await;
+        sync(&db, user, true).await;
         assert!(locked(None).await.unwrap().is_empty());
         assert!(meets(&db, user, None, strict).await.unwrap());
-        set_two_factor(&db, user, false).await;
+        sync(&db, user, false).await;
         assert_eq!(locked(None).await.unwrap(), [strict]);
+
+        // Turning it off locks first; an older "on" can't undo that.
+        turned_on(&db, user).await;
+        assert!(locked(None).await.unwrap().is_empty());
+        let first = turning_off(&db, user).await.unwrap();
+        assert_eq!(locked(None).await.unwrap(), [strict]);
+        sync(&db, user, true).await;
+        assert_eq!(locked(None).await.unwrap(), [strict], "a stale answer");
+        // A refusal puts it back, but not over a later attempt.
+        let second = turning_off(&db, user).await.unwrap();
+        still_on(&db, user, first).await;
+        assert_eq!(locked(None).await.unwrap(), [strict]);
+        still_on(&db, user, second).await;
+        assert_eq!(locked(None).await.unwrap(), [strict]);
+        turned_on(&db, user).await;
+        let only = turning_off(&db, user).await.unwrap();
+        still_on(&db, user, only).await;
+        assert!(locked(None).await.unwrap().is_empty());
         run(format!(
             "DELETE FROM organizations WHERE created_by = '{user}'; DELETE FROM users WHERE id = '{user}'"
         ))

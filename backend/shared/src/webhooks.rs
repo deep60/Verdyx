@@ -94,7 +94,9 @@ pub fn should_post(kind: &str, event: &str, data: &serde_json::Value) -> bool {
 /// `$1` the user, `$2` the event name, `$3` the event's data (JSONB). A
 /// personal destination matches its owner's events; a team destination
 /// matches events whose data has its team as `teamId`, whoever caused them,
-/// and never its creator's personal events. Chat destinations also need
+/// and never its creator's personal events. When the event's team requires
+/// two-factor and the owner of a personal destination doesn't have it, only
+/// a destination last changed before the rule still gets the event. Chat destinations also need
 /// [`should_post`] to hold. The delivery id is the row id, which receivers
 /// can use to drop duplicates.
 pub const ENQUEUE_SQL: &str = r#"
@@ -104,7 +106,12 @@ FROM webhooks w
 WHERE COALESCE(w.is_active, TRUE)
   AND ($2 = ANY(w.events) OR '*' = ANY(w.events))
   AND (
-        (w.organization_id IS NULL AND w.user_id = $1)
+        (w.organization_id IS NULL AND w.user_id = $1
+         AND NOT EXISTS (
+            SELECT 1 FROM organizations o
+            WHERE o.id::text = NULLIF($3->>'teamId', '') AND o.require_two_factor
+              AND (w.updated_at < o.require_two_factor_since) IS NOT TRUE
+              AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = w.user_id AND u.two_factor)))
      OR (w.organization_id IS NOT NULL
          AND w.organization_id::text = NULLIF($3->>'teamId', ''))
   )

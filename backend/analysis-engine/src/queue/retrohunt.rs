@@ -206,7 +206,10 @@ pub async fn run_job(db: &PgPool, id: Uuid) -> Result<()> {
         }
         None => {
             sqlx::query_as(
-                "SELECT id, file_path FROM submissions WHERE submitter_id = $1 AND file_path IS NOT NULL \
+                "SELECT id, file_path FROM submissions s WHERE submitter_id = $1 AND file_path IS NOT NULL \
+                 AND NOT EXISTS (SELECT 1 FROM organizations o \
+                    WHERE o.id = s.organization_id AND o.require_two_factor \
+                      AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.two_factor)) \
                  ORDER BY created_at DESC LIMIT $2",
             )
             .bind(user)

@@ -267,15 +267,17 @@ pub async fn export_my_data(
     )
     .await
     .map_err(db_err)?;
-    let activity = json_of(
-        &state,
+    let activity: Value = sqlx::query_scalar(
         r#"SELECT COALESCE(json_agg(t ORDER BY t.id DESC), '[]'::json) FROM (
              SELECT id, occurred_at, action, actor_id, via, organization_id, subject_user_id,
                     target_type, target_id, ip, user_agent, details
-             FROM audit_events WHERE actor_id = $1 OR subject_user_id = $1
+             FROM audit_events WHERE (actor_id = $1 OR subject_user_id = $1)
+               AND (organization_id IS NULL OR organization_id <> ALL($2))
              ORDER BY id DESC LIMIT 10000) t"#,
-        me,
     )
+    .bind(me)
+    .bind(&claims.locked_teams)
+    .fetch_one(state.db.pool())
     .await
     .map_err(db_err)?;
 
@@ -286,7 +288,7 @@ pub async fn export_my_data(
     let body = json!({
         "format": "verdyx-export/1",
         "generatedAt": Utc::now(),
-        "note": "Scans you saved to a team are included because you made them, except in a team that requires two-factor sign-in you haven't set up. Uploaded files aren't included; their hashes are. Secrets (API keys, webhook signing secrets) are never exported.",
+        "note": "Scans you saved to a team are included because you made them. A team that requires two-factor sign-in you haven't set up is left out, with your activity in it. Uploaded files aren't included; their hashes are. Secrets (API keys, webhook signing secrets) are never exported.",
         "account": account,
         "retention": policy(account.get("scan_retention_days").and_then(Value::as_i64).map(|d| d as i32)),
         "scans": scans,

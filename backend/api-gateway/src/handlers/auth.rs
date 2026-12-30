@@ -734,7 +734,7 @@ pub async fn sync_user_to_gateway_db(state: &AppState, u: &UserIdentity) -> i32 
     .ok()
     .flatten();
     if let Some(on) = u.two_factor_enabled {
-        crate::services::team_lock::set_two_factor(state.db.pool(), u.id, on).await;
+        crate::services::team_lock::sync(state.db.pool(), u.id, on).await;
     }
 
     score.unwrap_or(100)

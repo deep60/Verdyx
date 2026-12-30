@@ -650,18 +650,27 @@ pub async fn get_webhook_deliveries(
     let limit = params.limit.unwrap_or(20).min(100);
     let offset = (page.saturating_sub(1)) * limit;
 
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1")
-            .bind(webhook_id)
-            .fetch_one(state.db.pool())
-            .await
-            .unwrap_or(0);
-
-    let deliveries = sqlx::query_as::<_, WebhookDelivery>(
-        "SELECT * FROM webhook_deliveries WHERE webhook_id = $1
-         ORDER BY triggered_at DESC LIMIT $2 OFFSET $3",
-    )
+    // A personal destination also got events about teams' scans: leave out
+    // the teams (`$2`) locked for this person.
+    const NOT_LOCKED: &str = "NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) t
+         WHERE t::text = payload->>'teamId'
+            OR EXISTS (SELECT 1 FROM submissions s
+                       WHERE s.id::text = payload->>'submissionId' AND s.organization_id = t))";
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1 AND {NOT_LOCKED}"
+    ))
     .bind(webhook_id)
+    .bind(&claims.locked_teams)
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap_or(0);
+
+    let deliveries = sqlx::query_as::<_, WebhookDelivery>(&format!(
+        "SELECT * FROM webhook_deliveries WHERE webhook_id = $1 AND {NOT_LOCKED}
+         ORDER BY triggered_at DESC LIMIT $3 OFFSET $4"
+    ))
+    .bind(webhook_id)
+    .bind(&claims.locked_teams)
     .bind(limit as i64)
     .bind(offset as i64)
     .fetch_all(state.db.pool())

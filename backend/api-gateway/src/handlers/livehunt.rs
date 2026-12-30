@@ -114,10 +114,12 @@ fn hunt_json(r: &HuntRow, with_rule: bool) -> Value {
 async fn load(state: &AppState, claims: &Claims, id: Uuid) -> Result<HuntRow, ApiError> {
     sqlx::query_as::<_, HuntRow>(&format!(
         "SELECT {COLUMNS} FROM live_hunts h LEFT JOIN organizations o ON o.id = h.organization_id
-         WHERE h.id = $1 AND h.user_id = $2"
+         WHERE h.id = $1 AND h.user_id = $2
+          AND (h.organization_id IS NULL OR h.organization_id <> ALL($3))"
     ))
     .bind(id)
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_optional(state.db.pool())
     .await
     .map_err(db_err)?
@@ -195,9 +197,12 @@ pub async fn create(
 pub async fn list(State(state): State<AppState>, claims: Claims) -> Result<Json<Value>, ApiError> {
     let rows: Vec<HuntRow> = sqlx::query_as(&format!(
         "SELECT {COLUMNS} FROM live_hunts h LEFT JOIN organizations o ON o.id = h.organization_id
-         WHERE h.user_id = $1 ORDER BY h.created_at DESC"
+         WHERE h.user_id = $1
+          AND (h.organization_id IS NULL OR h.organization_id <> ALL($2))
+         ORDER BY h.created_at DESC"
     ))
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;

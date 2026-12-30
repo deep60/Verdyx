@@ -162,9 +162,12 @@ pub async fn start(
 pub async fn list(State(state): State<AppState>, claims: Claims) -> Result<Json<Value>, ApiError> {
     let rows: Vec<JobRow> = sqlx::query_as(&format!(
         "SELECT {JOB_COLUMNS} FROM retrohunt_jobs j LEFT JOIN organizations o ON o.id = j.organization_id
-         WHERE j.user_id = $1 ORDER BY j.created_at DESC LIMIT 50"
+         WHERE j.user_id = $1
+          AND (j.organization_id IS NULL OR j.organization_id <> ALL($2))
+         ORDER BY j.created_at DESC LIMIT 50"
     ))
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;
@@ -176,10 +179,12 @@ pub async fn list(State(state): State<AppState>, claims: Claims) -> Result<Json<
 async fn load(state: &AppState, claims: &Claims, id: Uuid) -> Result<JobRow, ApiError> {
     sqlx::query_as::<_, JobRow>(&format!(
         "SELECT {JOB_COLUMNS} FROM retrohunt_jobs j LEFT JOIN organizations o ON o.id = j.organization_id
-         WHERE j.id = $1 AND j.user_id = $2"
+         WHERE j.id = $1 AND j.user_id = $2
+          AND (j.organization_id IS NULL OR j.organization_id <> ALL($3))"
     ))
     .bind(id)
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_optional(state.db.pool())
     .await
     .map_err(db_err)?

@@ -1392,6 +1392,49 @@ mod tests {
             }
         }
 
+        // The team requires two-factor and alice doesn't have it: a personal
+        // destination from before the rule keeps its events, but a new or
+        // changed one gets none about the team, until she sets it up.
+        let team_event = || async {
+            sqlx::query("DELETE FROM webhook_deliveries WHERE webhook_id = ANY($1)")
+                .bind(&ours)
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query(shared::webhooks::ENQUEUE_SQL)
+                .bind(alice)
+                .bind("analysis.completed")
+                .bind(json!({"isMalicious": false, "teamId": org}))
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT webhook_id FROM webhook_deliveries WHERE webhook_id = ANY($1)",
+            )
+            .bind(&ours)
+            .fetch_all(&db)
+            .await
+            .unwrap()
+        };
+        let run = |sql: String| {
+            let db = db.clone();
+            async move { sqlx::raw_sql(&sql).execute(&db).await.unwrap() }
+        };
+        run(format!("UPDATE organizations SET require_two_factor = TRUE, require_two_factor_since = NOW() WHERE id = '{org}'")).await;
+        assert_eq!(team_event().await, [a_plain], "set up before the rule");
+        run(format!(
+            "UPDATE webhooks SET updated_at = clock_timestamp() WHERE id = '{a_plain}'"
+        ))
+        .await;
+        assert!(team_event().await.is_empty(), "changed after it");
+        run(format!(
+            "INSERT INTO users (id, username, email, password_hash, two_factor)
+             VALUES ('{alice}', '{alice}', '{alice}@t.example', 'x', TRUE)"
+        ))
+        .await;
+        assert_eq!(team_event().await, [a_plain], "with two-factor");
+        run(format!("DELETE FROM users WHERE id = '{alice}'")).await;
+
         // Deleting alice's account removes her personal destinations but not
         // the team channel she added.
         sqlx::query(crate::handlers::data::DELETE_PERSONAL_WEBHOOKS_SQL)
