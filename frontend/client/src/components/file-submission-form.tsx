@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth-context";
-import { canScan, type TeamSummary } from "@/lib/teams";
+import { openTeams, canScan, type TeamSummary } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 import type { ApiEngine } from "@/lib/api-types";
 import {
@@ -70,7 +70,7 @@ export function FileSubmissionForm() {
   const emlInput = useRef<HTMLInputElement>(null);
 
   const { isAuthenticated } = useAuth();
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], enabled: isAuthenticated });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams, enabled: isAuthenticated });
   const scanTeams = teams.filter((t) => canScan(t.role));
   const { data: engines = [] } = useQuery<ApiEngine[]>({ queryKey: ["/api/engines"], staleTime: 60_000 });
 

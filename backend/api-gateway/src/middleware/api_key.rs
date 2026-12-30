@@ -211,8 +211,10 @@ pub async fn authenticate(
         String,
         Option<Vec<String>>,
         Option<Uuid>,
+        Option<Uuid>,
     )> = sqlx::query_as(
-        r#"SELECT ak.id, u.id, u.email, u.username, ak.permissions, ak.organization_id
+        r#"SELECT ak.id, u.id, u.email, u.username, ak.permissions, ak.organization_id,
+                  ak.sso_organization_id
            FROM api_keys ak
            JOIN users u ON u.id = ak.user_id
            WHERE ak.key_hash = $1
@@ -228,7 +230,7 @@ pub async fn authenticate(
     .bind(&key_hash)
     .fetch_optional(state.db.pool())
     .await?;
-    let Some((key_id, user_id, email, username, scopes, org_id)) = row else {
+    let Some((key_id, user_id, email, username, scopes, org_id, sso_team)) = row else {
         return Ok(None);
     };
 
@@ -257,6 +259,8 @@ pub async fn authenticate(
         username,
         token_type: "api_key".to_string(),
         org_id,
+        sso_team,
+        locked_teams: Vec::new(),
     };
     let scopes = scopes.unwrap_or_else(|| vec!["read".to_string()]);
     Ok(Some((

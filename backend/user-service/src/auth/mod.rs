@@ -21,6 +21,9 @@ pub struct Claims {
     pub exp: i64,           // Expiry timestamp
     pub iat: i64,           // Issued at timestamp
     pub token_type: String, // "access" or "refresh"
+    /// The team whose identity provider signed this person in, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sso_team: Option<Uuid>,
 }
 
 /// What the gateway vouches for when someone signs in through a team's
@@ -97,6 +100,7 @@ impl AuthService {
         email: &str,
         username: &str,
         is_admin: bool,
+        sso_team: Option<Uuid>,
     ) -> UserResult<String> {
         let now = Utc::now();
         let expiry = now + Duration::hours(self.jwt_config.access_token_expiry_hours as i64);
@@ -109,6 +113,7 @@ impl AuthService {
             exp: expiry.timestamp(),
             iat: now.timestamp(),
             token_type: "access".to_string(),
+            sso_team,
         };
 
         encode(&Header::default(), &claims, &self.encoding_key)
@@ -122,6 +127,7 @@ impl AuthService {
         email: &str,
         username: &str,
         is_admin: bool,
+        sso_team: Option<Uuid>,
     ) -> UserResult<String> {
         let now = Utc::now();
         let expiry = now + Duration::days(self.jwt_config.refresh_token_expiry_days as i64);
@@ -134,6 +140,7 @@ impl AuthService {
             exp: expiry.timestamp(),
             iat: now.timestamp(),
             token_type: "refresh".to_string(),
+            sso_team,
         };
 
         encode(&Header::default(), &claims, &self.encoding_key).map_err(|e| {
@@ -225,6 +232,28 @@ mod tests {
 
     /// personal_sign by Hardhat's public test account #0, made with ethers.js.
     #[test]
+    fn a_session_remembers_the_team_whose_sso_it_came_through() {
+        let auth = AuthService::new(get_test_jwt_config());
+        let team = Uuid::new_v4();
+        for (sso, token) in [
+            (
+                Some(team),
+                auth.generate_access_token(team, "a@b.c", "a", false, Some(team)),
+            ),
+            (
+                Some(team),
+                auth.generate_refresh_token(team, "a@b.c", "a", false, Some(team)),
+            ),
+            (
+                None,
+                auth.generate_access_token(team, "a@b.c", "a", false, None),
+            ),
+        ] {
+            assert_eq!(auth.validate_token(&token.unwrap()).unwrap().sso_team, sso);
+        }
+    }
+
+    #[test]
     fn wallet_signature_recovers_the_signer() {
         let auth_service = AuthService::new(get_test_jwt_config());
         let message = "Sign in to Verdyx\nNonce: 7f3c2a";
@@ -272,7 +301,7 @@ mod tests {
         let username = "testuser";
 
         let token = auth_service
-            .generate_access_token(user_id, email, username, false)
+            .generate_access_token(user_id, email, username, false, None)
             .unwrap();
 
         let claims = auth_service.validate_token(&token).unwrap();
@@ -435,7 +464,7 @@ mod tests {
 
         // A session token is not a grant, and a grant is not a session token.
         let access = auth
-            .generate_access_token(Uuid::new_v4(), "a@b.com", "a", false)
+            .generate_access_token(Uuid::new_v4(), "a@b.com", "a", false, None)
             .unwrap();
         assert!(auth.validate_sso_grant(&access).is_err());
         assert!(auth

@@ -9,6 +9,11 @@ export interface TeamSummary {
   role: TeamRole;
   memberCount: number;
   createdAt?: string;
+  /** The team requires two-factor and this session doesn't have it. */
+  locked?: boolean;
+  requireTwoFactor?: boolean;
+  /** The team has its own single sign-on. */
+  sso?: boolean;
 }
 
 export interface TeamMember {
@@ -18,6 +23,8 @@ export interface TeamMember {
   username?: string | null;
   email?: string | null;
   isYou: boolean;
+  /** Only sent to owners and admins. */
+  twoFactor?: boolean;
 }
 
 export interface TeamInvitation {
@@ -36,6 +43,7 @@ export interface TeamDetail {
   createdAt: string;
   /** Delete the team's scans after this many days; null keeps them. */
   scanRetentionDays?: number | null;
+  requireTwoFactor?: boolean;
   members: TeamMember[];
   invitations: TeamInvitation[];
 }
@@ -58,6 +66,12 @@ export const ROLE_HELP: Record<TeamRole, string> = {
 
 export const canManage = (role?: TeamRole | null) => role === "owner" || role === "admin";
 export const canScan = (role?: TeamRole | null) => role === "owner" || role === "admin" || role === "member";
+
+/** The teams this session can open: what every team picker offers. */
+export const openTeams = (teams: TeamSummary[]) => teams.filter((t) => !t.locked);
+
+/** Members known not to have two-factor on. */
+export const withoutTwoFactor = (team: TeamDetail) => team.members.filter((m) => m.twoFactor === false);
 
 /** Roles `actor` may hand out (mirrors `can_assign` on the server). */
 export function assignableRoles(actor: TeamRole): TeamRole[] {

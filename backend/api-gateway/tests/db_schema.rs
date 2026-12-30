@@ -340,7 +340,8 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
             .bind(alice)
             .bind(None::<Uuid>)
             .bind(false)
-            .bind(target);
+            .bind(target)
+            .bind(Vec::<Uuid>::new());
         if sql == &by_imphash {
             q = q.bind(imphash);
         }
@@ -358,10 +359,29 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
         .bind(Some(team))
         .bind(false)
         .bind(target)
+        .bind(Vec::<Uuid>::new())
         .fetch_all(&mut *tx)
         .await
         .unwrap();
     assert_eq!(names(rows), ["bob_team"]);
+
+    // While the team is locked for alice, its uploads are hidden, hers included.
+    sqlx::query("UPDATE submissions SET organization_id = $1 WHERE id = $2")
+        .bind(team)
+        .bind(ids["alice_own"])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rows = sqlx::query_as(&recent)
+        .bind(alice)
+        .bind(None::<Uuid>)
+        .bind(false)
+        .bind(target)
+        .bind(vec![team])
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(names(rows), ["mallory_bounty"]);
 
     // An admin sees everything but signed-out uploads.
     let rows = sqlx::query_as(&recent)
@@ -369,6 +389,7 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
         .bind(None::<Uuid>)
         .bind(true)
         .bind(target)
+        .bind(Vec::<Uuid>::new())
         .fetch_all(&mut *tx)
         .await
         .unwrap();

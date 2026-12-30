@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::handlers::auth::UsAuthResponse;
 use crate::handlers::identity::bearer_map;
 use crate::middleware::auth::Claims;
-use crate::services::audit;
+use crate::services::{audit, team_lock};
 use crate::utils::{ApiError, ApiResult};
 use crate::{ApiResponse, AppState};
 
@@ -152,6 +152,7 @@ pub async fn enable(
         Some(req.body()),
     )
     .await?;
+    team_lock::set_two_factor(state.db.pool(), claims.sub, true).await;
     audit::Event::by(&claims, "account.two_factor_enabled")
         .record(state.db.pool())
         .await;
@@ -179,6 +180,7 @@ pub async fn disable(
         .and_then(Value::as_str)
         .unwrap_or("code")
         .to_string();
+    team_lock::set_two_factor(state.db.pool(), claims.sub, false).await;
     audit::Event::by(&claims, "account.two_factor_disabled")
         .detail("used", used)
         .record(state.db.pool())
@@ -243,6 +245,7 @@ pub async fn admin_reset(
         Some(json!({})),
     )
     .await?;
+    team_lock::set_two_factor(state.db.pool(), person, false).await;
     audit::Event::by(&claims, "account.two_factor_reset")
         .subject(person)
         .record(state.db.pool())

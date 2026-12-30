@@ -748,10 +748,11 @@ impl DatabaseService {
     pub async fn list_file_submissions_for_user(
         &self,
         submitter_id: Uuid,
+        locked_teams: &[Uuid],
         limit: i64,
         offset: i64,
     ) -> Result<Vec<crate::handlers::submission::FileSubmissionListItem>> {
-        self.list_file_submissions_where("submitter_id", submitter_id, limit, offset)
+        self.list_file_submissions_where("submitter_id", submitter_id, locked_teams, limit, offset)
             .await
     }
 
@@ -762,15 +763,17 @@ impl DatabaseService {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<crate::handlers::submission::FileSubmissionListItem>> {
-        self.list_file_submissions_where("organization_id", organization_id, limit, offset)
+        self.list_file_submissions_where("organization_id", organization_id, &[], limit, offset)
             .await
     }
 
-    /// `column` is one of two fixed names, never user input.
+    /// `column` is one of two fixed names, never user input. Scans saved to
+    /// `locked_teams` are left out.
     async fn list_file_submissions_where(
         &self,
         column: &'static str,
         id: Uuid,
+        locked_teams: &[Uuid],
         limit: i64,
         offset: i64,
     ) -> Result<Vec<crate::handlers::submission::FileSubmissionListItem>> {
@@ -790,6 +793,7 @@ impl DatabaseService {
                 (SELECT b.id FROM bounties b WHERE b.submission_id = submissions.id ORDER BY b.created_at DESC LIMIT 1) AS bounty_id
             FROM submissions
             WHERE {column} = $1
+              AND (organization_id IS NULL OR organization_id <> ALL($4))
             ORDER BY created_at DESC
             LIMIT $2 OFFSET $3
             "#
@@ -798,6 +802,7 @@ impl DatabaseService {
             .bind(id)
             .bind(limit)
             .bind(offset)
+            .bind(locked_teams)
             .fetch_all(&self.pool)
             .await
             .context("Failed to list file submissions")?;

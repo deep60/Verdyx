@@ -98,9 +98,11 @@ accounts are refused.
   out.
 
 People who already have a Verdyx account with their work address keep it:
-signing in through SSO links it. An account with Verdyx two-factor
-authentication turned on still has to sign in with its password and code,
-since the identity provider can't stand in for that second factor.
+signing in through SSO links it. That works with Verdyx two-factor turned on
+too: your identity provider handles the second factor.
+
+If the team [requires two-factor sign-in](../two-factor.md#requiring-it-for-a-team),
+signing in through its SSO is enough.
 
 ## Provisioning (SCIM)
 

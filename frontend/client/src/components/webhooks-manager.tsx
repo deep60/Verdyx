@@ -26,7 +26,7 @@ import {
   testRequest,
   type DestinationKind,
 } from "@/lib/destinations";
-import type { TeamSummary } from "@/lib/teams";
+import { openTeams, type TeamSummary } from "@/lib/teams";
 
 interface WebhookItem {
   id: string;
@@ -78,7 +78,7 @@ export function WebhooksManager() {
   ]);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
   const [teamId, setTeamId] = useState<string | null>(null);
-  const { data: teams } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const manageable = teamChoices(teams);
 
   const { data: listData, isLoading } = useQuery<WebhookListResponse>({

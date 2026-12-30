@@ -96,7 +96,7 @@ pub async fn set_team_retention(
     Path(org_id): Path<Uuid>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    match member_role(state.db.pool(), org_id, claims.sub)
+    match member_role(state.db.pool(), org_id, &claims)
         .await
         .map_err(db_err)?
     {
@@ -137,12 +137,17 @@ pub async fn may_delete(
         // A team key may delete only its team's scans.
         return Ok(team == Some(key_team));
     }
-    if claims.is_admin || claims.role == "admin" || (!submitter.is_nil() && submitter == claims.sub)
-    {
+    if claims.is_admin || claims.role == "admin" {
+        return Ok(true);
+    }
+    if team.is_some_and(|t| claims.locked_teams.contains(&t)) {
+        return Ok(false);
+    }
+    if !submitter.is_nil() && submitter == claims.sub {
         return Ok(true);
     }
     match team {
-        Some(t) => Ok(member_role(state.db.pool(), t, claims.sub)
+        Some(t) => Ok(member_role(state.db.pool(), t, claims)
             .await?
             .is_some_and(|r| can_manage(&r))),
         None => Ok(false),
@@ -214,8 +219,7 @@ pub async fn export_my_data(
     )
     .await
     .map_err(db_err)?;
-    let scans = json_of(
-        &state,
+    let scans = sqlx::query_scalar::<_, Option<Value>>(
         r#"SELECT COALESCE(json_agg(t ORDER BY t.created_at DESC), '[]'::json) FROM (
              SELECT s.id, s.created_at, s.submission_type, s.original_filename, s.url, s.file_hash,
                     s.file_size, s.mime_type, s.analysis_status, s.is_malicious, s.organization_id,
@@ -226,9 +230,12 @@ pub async fn export_my_data(
                          'severity', r.severity, 'categories', r.categories, 'at', r.created_at)
                        ORDER BY r.created_at), '[]'::json)
                      FROM analysis_results r WHERE r.submission_id = s.id) AS results
-             FROM submissions s WHERE s.submitter_id = $1) t"#,
-        me,
+             FROM submissions s WHERE s.submitter_id = $1
+               AND (s.organization_id IS NULL OR s.organization_id <> ALL($2))) t"#,
     )
+    .bind(me)
+    .bind(&claims.locked_teams)
+    .fetch_one(state.db.pool())
     .await
     .map_err(db_err)?;
     let api_keys = json_of(
@@ -279,7 +286,7 @@ pub async fn export_my_data(
     let body = json!({
         "format": "verdyx-export/1",
         "generatedAt": Utc::now(),
-        "note": "Scans you saved to a team are included because you made them. Uploaded files aren't included; their hashes are. Secrets (API keys, webhook signing secrets) are never exported.",
+        "note": "Scans you saved to a team are included because you made them, except in a team that requires two-factor sign-in you haven't set up. Uploaded files aren't included; their hashes are. Secrets (API keys, webhook signing secrets) are never exported.",
         "account": account,
         "retention": policy(account.get("scan_retention_days").and_then(Value::as_i64).map(|d| d as i32)),
         "scans": scans,

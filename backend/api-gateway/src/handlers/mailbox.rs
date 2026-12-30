@@ -61,7 +61,7 @@ fn db_err(e: sqlx::Error) -> ApiError {
 
 /// The caller's role in the team.
 async fn role(state: &AppState, org_id: Uuid, claims: &Claims) -> ApiResult<String> {
-    member_role(state.db.pool(), org_id, claims.sub)
+    member_role(state.db.pool(), org_id, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))

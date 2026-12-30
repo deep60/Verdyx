@@ -373,7 +373,8 @@ export function DpaContent() {
           </li>
           <li>
             <strong>Access:</strong> scans are private to the account or team they belong to. Teams have roles, single
-            sign-on and automatic provisioning (SCIM), and people can turn on two-factor sign-in. Repeated failed sign-ins are blocked for a
+            sign-on and automatic provisioning (SCIM), and people can turn on two-factor sign-in, which a team can
+            require. Repeated failed sign-ins are blocked for a
             while.
           </li>
           <li>

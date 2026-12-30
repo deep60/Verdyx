@@ -44,6 +44,13 @@ pub struct Claims {
     /// Never read from a token.
     #[serde(skip)]
     pub org_id: Option<Uuid>,
+    /// The team whose SSO this session came through, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sso_team: Option<Uuid>,
+    /// Teams this person is in but can't use yet, because they require
+    /// two-factor (`services::team_lock`). Set per request, never from a token.
+    #[serde(skip)]
+    pub locked_teams: Vec<Uuid>,
 }
 
 fn default_role() -> String {
@@ -67,6 +74,8 @@ impl Claims {
             username: String::new(),
             token_type: "access".to_string(),
             org_id: None,
+            sso_team: None,
+            locked_teams: Vec::new(),
         }
     }
 
@@ -239,6 +248,25 @@ fn denied(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()
 }
 
+/// Finds the teams locked for this caller. If that can't be checked the
+/// request is refused, rather than let into a team it shouldn't see.
+async fn find_locks(state: &AppState, claims: &mut Claims) -> Result<(), Box<Response>> {
+    if claims.org_id.is_some() {
+        return Ok(()); // a team key acts for the team
+    }
+    claims.locked_teams =
+        crate::services::team_lock::locked_teams(state.db.pool(), claims.sub, claims.sso_team)
+            .await
+            .map_err(|e| {
+                tracing::error!("Team lock lookup failed: {}", e);
+                Box::new(denied(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "couldn't check your access; try again",
+                ))
+            })?;
+    Ok(())
+}
+
 /// Authenticate a request that carries an API key and check its scopes.
 /// `Err` is the response to send instead.
 async fn authenticate_api_key(
@@ -253,7 +281,7 @@ async fn authenticate_api_key(
             "could not check the API key",
         ))
     })?;
-    let Some((claims, auth)) = found else {
+    let Some((mut claims, auth)) = found else {
         return Err(Box::new(denied(
             StatusCode::UNAUTHORIZED,
             "invalid, revoked or expired API key",
@@ -264,6 +292,7 @@ async fn authenticate_api_key(
     {
         return Err(Box::new(denied(StatusCode::FORBIDDEN, why)));
     }
+    find_locks(state, &mut claims).await?;
     request.extensions_mut().insert(claims);
     request.extensions_mut().insert(auth);
     Ok(())
@@ -287,7 +316,10 @@ pub async fn auth_middleware(
         Some(bearer) => {
             let jwt_service = JwtService::new(&state.config.security.jwt_secret);
             match jwt_service.validate_token(&bearer) {
-                Ok(claims) => {
+                Ok(mut claims) => {
+                    if let Err(response) = find_locks(&state, &mut claims).await {
+                        return Ok(*response);
+                    }
                     request.extensions_mut().insert(claims);
                     Ok(next.run(request).await)
                 }
@@ -315,7 +347,10 @@ pub async fn optional_auth_middleware(
     if let Some(bearer) = request_token(request.headers()) {
         let jwt_service = JwtService::new(&state.config.security.jwt_secret);
 
-        if let Ok(claims) = jwt_service.validate_token(&bearer) {
+        if let Ok(mut claims) = jwt_service.validate_token(&bearer) {
+            if let Err(response) = find_locks(&state, &mut claims).await {
+                return *response;
+            }
             request.extensions_mut().insert(claims);
         }
     }

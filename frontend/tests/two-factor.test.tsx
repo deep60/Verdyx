@@ -14,13 +14,20 @@ import {
   qrImageSrc,
 } from "@/lib/two-factor";
 
-const render = (node: React.ReactNode, status?: unknown) => {
+const render = (node: React.ReactNode, status?: unknown, teams?: unknown) => {
   const client = new QueryClient();
+  if (teams) client.setQueryData(["/api/orgs"], teams);
   if (status) client.setQueryData(STATUS_KEY, status);
   return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 };
 
 describe("two-factor sign-in", () => {
+  it("says which teams require it", () => {
+    const off = { data: { enabled: false, recoveryCodesLeft: 0 } };
+    expect(render(<TwoFactorCard />, off, [{ name: "Blue", requireTwoFactor: true }, { name: "Red" }])).toContain("Blue requires two-factor");
+    expect(render(<TwoFactorCard />, off, [{ name: "Red" }])).not.toContain("required-by-teams");
+  });
+
   it("knows the sign-in needs a code only from that answer", () => {
     expect(isTwoFactorRequired(new Error("two_factor_required"))).toBe(true);
     expect(isTwoFactorRequired(Object.assign(new Error("x"), { code: "two_factor_required" }))).toBe(true);

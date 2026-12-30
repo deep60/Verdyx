@@ -207,7 +207,7 @@ pub async fn set_team_privacy(
             "a team key can't change the team's settings",
         ));
     }
-    match member_role(state.db.pool(), org_id, claims.sub)
+    match member_role(state.db.pool(), org_id, &claims)
         .await
         .map_err(db_err)?
     {

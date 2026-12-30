@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage, type TeamSummary } from "@/lib/teams";
+import { openTeams, serverMessage, type TeamSummary } from "@/lib/teams";
 import { History, Loader2, Search, X } from "lucide-react";
 
 export type HuntStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -104,7 +104,7 @@ export function RetrohuntPanel({ rule }: { rule: string }) {
   const queryClient = useQueryClient();
   const [scope, setScope] = useState("personal");
   const [open, setOpen] = useState<string | null>(null);
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const { data: hunts = [] } = useQuery<Hunt[]>({
     queryKey: [HUNTS],
     refetchInterval: (q) => ((q.state.data ?? []).some((h) => isActive(h.status)) ? 2000 : false),

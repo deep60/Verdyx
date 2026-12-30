@@ -72,7 +72,7 @@ async fn require_manager(state: &AppState, org_id: Uuid, claims: &Claims) -> Api
             "billing can't be changed with an API key; sign in to verdyx.dev",
         ));
     }
-    match member_role(state.db.pool(), org_id, claims.sub)
+    match member_role(state.db.pool(), org_id, claims)
         .await
         .map_err(db_err)?
         .as_deref()
@@ -103,7 +103,7 @@ pub async fn team_billing(
     Path(org_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let pool = state.db.pool();
-    let role = member_role(pool, org_id, claims.sub)
+    let role = member_role(pool, org_id, &claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

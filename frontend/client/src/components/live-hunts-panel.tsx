@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage, type TeamSummary } from "@/lib/teams";
+import { openTeams, serverMessage, type TeamSummary } from "@/lib/teams";
 import { BellRing, Pencil, Radar, Trash2 } from "lucide-react";
 import { LIVE_HUNTS, matchSummary, timeAgo, type LiveHunt, type LiveHuntDetail } from "@/lib/live-hunts";
 
@@ -81,7 +81,7 @@ export function LiveHuntsPanel({ rule, onEditRule }: { rule: string; onEditRule?
   const [name, setName] = useState("");
   const [scope, setScope] = useState("personal");
   const [open, setOpen] = useState<string | null>(null);
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const { data: hunts = [] } = useQuery<LiveHunt[]>({ queryKey: [LIVE_HUNTS], refetchInterval: 30000 });
   const refresh = (id?: string) => {
     queryClient.invalidateQueries({ queryKey: [LIVE_HUNTS] });

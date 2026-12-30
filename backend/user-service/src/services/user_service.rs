@@ -157,6 +157,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            None,
         )?;
 
         let refresh_token = self.auth_service.generate_refresh_token(
@@ -164,6 +165,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            None,
         )?;
 
         Ok(AuthResponse {
@@ -293,14 +295,19 @@ impl UserService {
         }
 
         self.clear_login_failures(&identifier).await;
-        let mut session = self.issue_session(&user).await?;
+        let mut session = self.issue_session(&user, None).await?;
         session.two_factor = used.map(|u| u.as_str().to_string());
         Ok(session)
     }
 
     /// Record the login and hand out tokens, keeping the refresh token as the
-    /// user's session.
-    pub async fn issue_session(&self, user: &User) -> UserResult<AuthResponse> {
+    /// user's session. `sso_team` is the team whose identity provider signed
+    /// them in, if one did; renewing keeps it.
+    pub async fn issue_session(
+        &self,
+        user: &User,
+        sso_team: Option<Uuid>,
+    ) -> UserResult<AuthResponse> {
         // Update last login
         sqlx::query("UPDATE users SET last_login = NOW() WHERE id = $1")
             .bind(user.id)
@@ -314,6 +321,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            sso_team,
         )?;
 
         let refresh_token = self.auth_service.generate_refresh_token(
@@ -321,6 +329,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            sso_team,
         )?;
 
         // Store refresh token in Redis
@@ -364,7 +373,7 @@ impl UserService {
                     .to_string(),
             ));
         }
-        self.issue_session(&user).await
+        self.issue_session(&user, None).await
     }
 
     // ============= Team single sign-on =============
@@ -394,7 +403,7 @@ impl UserService {
         }
         // The team's identity provider handles its own second factor.
         debug_assert!(two_factor::provider_allowed("sso", user.two_factor_enabled));
-        self.issue_session(&user).await
+        self.issue_session(&user, Some(grant.team)).await
     }
 
     /// Find or create the account for an identity a provider vouches for.
@@ -790,6 +799,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            claims.sso_team,
         )?;
 
         let new_refresh_token = self.auth_service.generate_refresh_token(
@@ -797,6 +807,7 @@ impl UserService {
             &user.email,
             &user.username,
             user.is_admin,
+            claims.sso_team,
         )?;
 
         // Update session in Redis

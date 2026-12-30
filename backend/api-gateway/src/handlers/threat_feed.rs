@@ -275,6 +275,8 @@ pub fn personal_collection(user: Uuid) -> Uuid {
 async fn feed_page(
     state: &AppState,
     scope: Scope,
+    // Teams whose scans to leave out of the person's own.
+    locked_teams: &[Uuid],
     after: Option<(DateTime<Utc>, Uuid)>,
     // Include the cursor's own scan (the previous page stopped inside it).
     inclusive: bool,
@@ -287,6 +289,7 @@ async fn feed_page(
     let (ts, id) = (after.map(|a| a.0), after.map(|a| a.1));
     let rows: Vec<ScanRow> = sqlx::query_as(&format!(
         "{SCAN_SQL} WHERE {filter}
+           AND (s.organization_id IS NULL OR s.organization_id <> ALL($6))
            AND (s.is_malicious OR s.metadata ->> 'consensus_verdict' IN ('malicious', 'suspicious'))
            AND ($2::timestamptz IS NULL OR (s.updated_at, s.id) > ($2, $3::uuid)
                 OR ($5 AND (s.updated_at, s.id) = ($2, $3::uuid)))
@@ -297,6 +300,7 @@ async fn feed_page(
     .bind(id)
     .bind(limit)
     .bind(inclusive)
+    .bind(locked_teams)
     .fetch_all(state.db.pool())
     .await?;
     Ok(rows.into_iter().map(to_scan).collect())
@@ -424,9 +428,10 @@ async fn collections_for(
     )];
     let teams: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT o.id, o.name FROM organizations o JOIN organization_members m ON m.organization_id = o.id
-         WHERE m.user_id = $1 ORDER BY o.name",
+         WHERE m.user_id = $1 AND o.id <> ALL($2) ORDER BY o.name",
     )
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await?;
     for (id, name) in teams {
@@ -514,7 +519,12 @@ fn wanted(q: &ObjectsQuery, kind: &str) -> bool {
         .is_none_or(|types| types.split(',').any(|t| t.trim() == kind))
 }
 
-async fn page(state: &AppState, scope: Scope, q: &ObjectsQuery) -> Result<Page, Box<Response>> {
+async fn page(
+    state: &AppState,
+    scope: Scope,
+    locked_teams: &[Uuid],
+    q: &ObjectsQuery,
+) -> Result<Page, Box<Response>> {
     let limit = q.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX) as usize;
     let bad = |m: &str| Box::new(taxii_error(StatusCode::BAD_REQUEST, m));
     let (after, inclusive, mut skip) = match (&q.next, &q.added_after) {
@@ -540,7 +550,7 @@ async fn page(state: &AppState, scope: Scope, q: &ObjectsQuery) -> Result<Page, 
     };
     // Some scans yield no object (nothing STIX can express), so fetch spare.
     let fetch = (limit + 50) as i64;
-    let scans = feed_page(state, scope, after, inclusive, fetch)
+    let scans = feed_page(state, scope, locked_teams, after, inclusive, fetch)
         .await
         .map_err(|e| Box::new(db_error(e)))?;
     let mut objects = Vec::new();
@@ -608,7 +618,7 @@ pub async fn objects(
         Ok((s, _)) => s,
         Err(r) => return *r,
     };
-    match page(&state, scope, &q).await {
+    match page(&state, scope, &claims.locked_teams, &q).await {
         Ok(p) => {
             let objs = p.objects.iter().map(|(o, _)| o.clone()).collect();
             envelope(&p, objs)
@@ -628,7 +638,7 @@ pub async fn manifest(
         Ok((s, _)) => s,
         Err(r) => return *r,
     };
-    match page(&state, scope, &q).await {
+    match page(&state, scope, &claims.locked_teams, &q).await {
         Ok(p) => {
             let entries = p
                 .objects

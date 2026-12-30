@@ -238,7 +238,7 @@ fn test_event<'a>(kind: &str, requested: &'a str) -> &'a str {
 async fn visible(
     state: &AppState,
     id: Uuid,
-    user: Uuid,
+    claims: &crate::middleware::auth::Claims,
 ) -> Result<Option<(Webhook, Option<String>)>, sqlx::Error> {
     let Some(w) = sqlx::query_as::<_, Webhook>("SELECT * FROM webhooks WHERE id = $1")
         .bind(id)
@@ -248,10 +248,12 @@ async fn visible(
         return Ok(None);
     };
     let role = match w.organization_id {
-        Some(org) => crate::handlers::organization::member_role(state.db.pool(), org, user).await?,
+        Some(org) => {
+            crate::handlers::organization::member_role(state.db.pool(), org, claims).await?
+        }
         None => None,
     };
-    Ok(can_view(&w, user, role.as_deref()).then_some((w, role)))
+    Ok(can_view(&w, claims.sub, role.as_deref()).then_some((w, role)))
 }
 
 /// Switches off the webhook, Splunk and Sentinel destinations a person added
@@ -270,10 +272,10 @@ pub const PAUSE_ALL_TEAM_DESTINATIONS_SQL: &str =
 
 /// Personal destinations, the Slack and Teams channels of every team the
 /// user is in, and the other team destinations where they're owner or admin
-/// (the same rule as [`can_view`]).
+/// (the same rule as [`can_view`]). `$2` is the teams locked for them.
 const VISIBLE_SQL: &str = "(organization_id IS NULL AND user_id = $1) \
      OR organization_id IN (SELECT m.organization_id FROM organization_members m \
-         WHERE m.user_id = $1 \
+         WHERE m.user_id = $1 AND m.organization_id <> ALL($2) \
            AND (webhooks.kind IN ('slack', 'teams') OR m.role IN ('owner', 'admin')))";
 
 // ─── Handlers ───
@@ -299,7 +301,7 @@ pub async fn create_webhook(
     }
     let chat = shared::webhooks::is_chat_kind(kind);
     if let Some(team) = payload.team_id {
-        let role = crate::handlers::organization::member_role(state.db.pool(), team, claims.sub)
+        let role = crate::handlers::organization::member_role(state.db.pool(), team, &claims)
             .await
             .map_err(internal)?;
         if !matches!(role.as_deref(), Some("owner" | "admin")) {
@@ -378,14 +380,16 @@ pub async fn list_webhooks(
         "SELECT COUNT(*) FROM webhooks WHERE {VISIBLE_SQL}"
     ))
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_one(state.db.pool())
     .await
     .unwrap_or(0);
 
     let webhooks = sqlx::query_as::<_, Webhook>(&format!(
-        "SELECT * FROM webhooks WHERE {VISIBLE_SQL} ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        "SELECT * FROM webhooks WHERE {VISIBLE_SQL} ORDER BY created_at DESC LIMIT $3 OFFSET $4"
     ))
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .bind(limit as i64)
     .bind(offset as i64)
     .fetch_all(state.db.pool())
@@ -409,7 +413,7 @@ pub async fn get_webhook(
     claims: crate::middleware::auth::Claims,
     Path(webhook_id): Path<Uuid>,
 ) -> Result<Json<Webhook>, StatusCode> {
-    let (webhook, _) = visible(&state, webhook_id, claims.sub)
+    let (webhook, _) = visible(&state, webhook_id, &claims)
         .await
         .map_err(|e| {
             tracing::error!("DB error: {}", e);
@@ -427,7 +431,7 @@ pub async fn update_webhook(
     Path(webhook_id): Path<Uuid>,
     Json(payload): Json<UpdateWebhookRequest>,
 ) -> Result<Json<Webhook>, ApiError> {
-    let (current, role) = visible(&state, webhook_id, claims.sub)
+    let (current, role) = visible(&state, webhook_id, &claims)
         .await
         .map_err(internal)?
         .ok_or_else(not_found)?;
@@ -516,7 +520,7 @@ pub async fn delete_webhook(
     claims: crate::middleware::auth::Claims,
     Path(webhook_id): Path<Uuid>,
 ) -> Result<StatusCode, StatusCode> {
-    let (current, role) = visible(&state, webhook_id, claims.sub)
+    let (current, role) = visible(&state, webhook_id, &claims)
         .await
         .map_err(|e| {
             tracing::error!("DB error deleting webhook: {}", e);
@@ -549,7 +553,7 @@ pub async fn test_webhook(
     Path(webhook_id): Path<Uuid>,
     Json(payload): Json<TestWebhookRequest>,
 ) -> Result<Json<WebhookDelivery>, StatusCode> {
-    let (webhook, role) = visible(&state, webhook_id, claims.sub)
+    let (webhook, role) = visible(&state, webhook_id, &claims)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -634,7 +638,7 @@ pub async fn get_webhook_deliveries(
     Query(params): Query<DeliveryQuery>,
 ) -> Result<Json<DeliveryListResponse>, StatusCode> {
     // Its owner, or anyone in its team, may read the log.
-    if visible(&state, webhook_id, claims.sub)
+    if visible(&state, webhook_id, &claims)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .is_none()

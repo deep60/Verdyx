@@ -39,7 +39,7 @@ pub async fn team_usage(
     Path(org_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let pool = state.db.pool();
-    member_role(pool, org_id, claims.sub)
+    member_role(pool, org_id, &claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

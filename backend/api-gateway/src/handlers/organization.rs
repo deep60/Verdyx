@@ -163,8 +163,22 @@ fn hash_code(code: &str) -> String {
 
 // ─── Shared lookups (also used by scans and API keys) ──────────────
 
-/// The caller's role in a team, or None if they aren't in it.
+/// The caller's role in a team, or None if they aren't in it, or it requires
+/// two-factor and they don't have it (`services::team_lock`).
 pub async fn member_role(
+    pool: &sqlx::PgPool,
+    org_id: Uuid,
+    claims: &Claims,
+) -> Result<Option<String>, sqlx::Error> {
+    if claims.locked_teams.contains(&org_id) {
+        return Ok(None);
+    }
+    role_of(pool, org_id, claims.sub).await
+}
+
+/// Someone's role in a team, whether or not it's locked for them. For
+/// background work and leaving a team; a request asks [`member_role`].
+pub async fn role_of(
     pool: &sqlx::PgPool,
     org_id: Uuid,
     user_id: Uuid,
@@ -297,7 +311,7 @@ pub async fn finish_account_deletions(state: &AppState) -> Result<(), sqlx::Erro
 /// The caller's role, or 404. Team keys can't use these endpoints (the key
 /// middleware refuses them), so `claims.sub` is always a person here.
 async fn require_member(state: &AppState, org_id: Uuid, claims: &Claims) -> ApiResult<String> {
-    member_role(state.db.pool(), org_id, claims.sub)
+    member_role(state.db.pool(), org_id, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(not_found)
@@ -343,10 +357,12 @@ async fn lock_team(
 
 /// `GET /orgs`: the caller's teams.
 pub async fn list_teams(State(state): State<AppState>, claims: Claims) -> ApiResult<Json<Value>> {
-    let rows: Vec<(Uuid, String, String, i64, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, String, i64, DateTime<Utc>, bool, bool)> = sqlx::query_as(
         r#"SELECT o.id, o.name, m.role,
                   (SELECT COUNT(*) FROM organization_members x WHERE x.organization_id = o.id),
-                  o.created_at
+                  o.created_at,
+                  EXISTS (SELECT 1 FROM team_sso s WHERE s.organization_id = o.id AND s.enabled),
+                  o.require_two_factor
            FROM organizations o
            JOIN organization_members m ON m.organization_id = o.id AND m.user_id = $1
            ORDER BY o.name"#,
@@ -357,8 +373,11 @@ pub async fn list_teams(State(state): State<AppState>, claims: Claims) -> ApiRes
     .map_err(db_err)?;
     Ok(Json(Value::Array(
         rows.into_iter()
-            .map(|(id, name, role, members, created_at)| {
-                json!({ "id": id, "name": name, "role": role, "memberCount": members, "createdAt": created_at })
+            .map(|(id, name, role, members, created_at, sso, required)| {
+                json!({ "id": id, "name": name, "role": role, "memberCount": members, "createdAt": created_at,
+                        // Requires two-factor, and this session doesn't have it.
+                        "locked": claims.locked_teams.contains(&id), "sso": sso,
+                        "requireTwoFactor": required })
             })
             .collect(),
     )))
@@ -426,16 +445,21 @@ pub async fn get_team(
     Path(org_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let role = require_member(&state, org_id, &claims).await?;
-    let (name, created_at, retention_days): (String, DateTime<Utc>, Option<i32>) = sqlx::query_as(
-        "SELECT name, created_at, scan_retention_days FROM organizations WHERE id = $1",
+    let (name, created_at, retention_days, required): (
+        String,
+        DateTime<Utc>,
+        Option<i32>,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT name, created_at, scan_retention_days, require_two_factor FROM organizations WHERE id = $1",
     )
     .bind(org_id)
     .fetch_one(state.db.pool())
     .await
     .map_err(db_err)?;
-    let members: Vec<(Uuid, String, DateTime<Utc>, Option<String>, Option<String>)> =
+    let members: Vec<(Uuid, String, DateTime<Utc>, Option<String>, Option<String>, Option<bool>)> =
         sqlx::query_as(
-            r#"SELECT m.user_id, m.role, m.joined_at, u.username, u.email
+            r#"SELECT m.user_id, m.role, m.joined_at, u.username, u.email, u.two_factor
                FROM organization_members m
                LEFT JOIN users u ON u.id = m.user_id
                WHERE m.organization_id = $1
@@ -446,7 +470,8 @@ pub async fn get_team(
         .fetch_all(state.db.pool())
         .await
         .map_err(db_err)?;
-    let invitations = if can_manage(&role) {
+    let manager = can_manage(&role);
+    let invitations = if manager {
         let rows: Vec<(Uuid, String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
             r#"SELECT id, email, role, created_at, expires_at FROM organization_invitations
                WHERE organization_id = $1 AND accepted_at IS NULL
@@ -472,10 +497,18 @@ pub async fn get_team(
         "role": role,
         "createdAt": created_at,
         "scanRetentionDays": retention_days,
-        "members": members.into_iter().map(|(user_id, role, joined_at, username, email)| json!({
-            "userId": user_id, "role": role, "joinedAt": joined_at,
-            "username": username, "email": email, "isYou": user_id == claims.sub,
-        })).collect::<Vec<_>>(),
+        "members": members.into_iter().map(|(user_id, role, joined_at, username, email, two_factor)| {
+            let mut m = json!({
+                "userId": user_id, "role": role, "joinedAt": joined_at,
+                "username": username, "email": email, "isYou": user_id == claims.sub,
+            });
+            // Only owners and admins see who lacks it.
+            if manager {
+                m["twoFactor"] = json!(two_factor.unwrap_or(false));
+            }
+            m
+        }).collect::<Vec<_>>(),
+        "requireTwoFactor": required,
         "invitations": invitations,
     })))
 }
@@ -738,7 +771,15 @@ pub async fn remove_member(
     claims: Claims,
     Path((org_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    let actor = require_member(&state, org_id, &claims).await?;
+    let actor = if user_id == claims.sub {
+        // Anyone can leave, even a team locked for them.
+        role_of(state.db.pool(), org_id, claims.sub)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?
+    } else {
+        require_member(&state, org_id, &claims).await?
+    };
     let mut tx = state.db.pool().begin().await.map_err(db_err)?;
     lock_team(&mut tx, org_id).await.map_err(db_err)?;
     let target: Option<String> = sqlx::query_scalar(

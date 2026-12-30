@@ -404,7 +404,7 @@ async fn load(state: &AppState, claims: &Claims, id: Uuid) -> Result<(Row, Strin
     let role = match row.organization_id {
         None if row.owner_id == claims.sub => "owner".to_string(),
         None => return Err(not_found()),
-        Some(team) => member_role(state.db.pool(), team, claims.sub)
+        Some(team) => member_role(state.db.pool(), team, claims)
             .await
             .map_err(db_err)?
             .ok_or_else(not_found)?,
@@ -555,7 +555,7 @@ async fn owner_for(
     let Some(team) = team else {
         return Ok(claims.sub);
     };
-    let role = member_role(state.db.pool(), team, claims.sub)
+    let role = member_role(state.db.pool(), team, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -730,7 +730,7 @@ pub async fn list(
     let owner = match q.team_id {
         None => claims.sub,
         Some(team) => {
-            member_role(state.db.pool(), team, claims.sub)
+            member_role(state.db.pool(), team, &claims)
                 .await
                 .map_err(db_err)?
                 .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

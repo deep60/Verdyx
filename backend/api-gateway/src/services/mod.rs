@@ -23,4 +23,5 @@ pub mod s3;
 pub mod siem;
 pub mod status;
 pub mod storage_scan;
+pub mod team_lock;
 pub mod webhook_delivery;

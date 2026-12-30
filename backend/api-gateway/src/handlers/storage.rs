@@ -49,7 +49,7 @@ fn key(state: &AppState) -> CredentialKey {
 }
 
 async fn require_manager(state: &AppState, org_id: Uuid, claims: &Claims) -> ApiResult<()> {
-    let role = member_role(state.db.pool(), org_id, claims.sub)
+    let role = member_role(state.db.pool(), org_id, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

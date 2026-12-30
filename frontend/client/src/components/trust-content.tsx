@@ -197,6 +197,7 @@ export function TrustContent() {
           <li>Passwords are stored only as Argon2 hashes, and API keys only as SHA-256 hashes.</li>
           <li>
             Password accounts can turn on two-factor sign-in with an authenticator app, with one-time recovery codes.
+            A team can require it.
             The app&apos;s key is stored encrypted, and recovery codes only as hashes.
           </li>
           <li>The analysis servers aren&apos;t reachable from the internet, only through Verdyx&apos;s API.</li>

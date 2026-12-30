@@ -244,7 +244,7 @@ pub async fn team_audit(
     Path(org_id): Path<Uuid>,
     Query(q): Query<AuditQuery>,
 ) -> Response {
-    match crate::handlers::organization::member_role(state.db.pool(), org_id, claims.sub).await {
+    match crate::handlers::organization::member_role(state.db.pool(), org_id, &claims).await {
         Ok(Some(role)) if crate::handlers::organization::can_manage(&role) => {}
         Ok(Some(_)) => {
             return bad(

@@ -81,7 +81,7 @@ export const ANSWERS: QA[] = [
 
   qa("IAM", "Do you support single sign-on?", "Yes", "With any OpenID Connect provider, such as Okta or Microsoft Entra ID. A team can require it for its domain. SAML isn't supported."),
   qa("IAM", "Do you support automatic provisioning?", "Yes", "SCIM adds and removes people from the team."),
-  qa("IAM", "Do you support two-factor sign-in?", "Partly", "Anyone with a password can turn it on, with an authenticator app. A team can't yet require it, except through its own identity provider."),
+  qa("IAM", "Do you support two-factor sign-in?", "Yes", "Anyone with a password can turn it on, with an authenticator app. A team can require it: members without it can't open the team. Signing in with the team's own identity provider counts, and that provider handles its second factor."),
   qa("IAM", "Is access based on roles?", "Yes", "Teams have owners, admins, members and viewers."),
   qa("IAM", "Can Verdyx's administrators see customers' scans?", "Yes", "They can open any scan, for support and to handle abuse."),
   qa("IAM", "Are passwords protected?", "Yes", "They're at least 8 characters and stored only as Argon2 hashes. Ten failed attempts block sign-in for a while."),

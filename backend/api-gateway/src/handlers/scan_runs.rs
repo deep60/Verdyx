@@ -371,7 +371,7 @@ pub async fn list(
     let owner = match q.team_id {
         None => claims.sub,
         Some(team) => {
-            member_role(state.db.pool(), team, claims.sub)
+            member_role(state.db.pool(), team, &claims)
                 .await
                 .map_err(db_err)?
                 .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -415,7 +415,7 @@ pub async fn get(
         None if row.owner_id == claims.sub => {}
         None => return Err(not_found()),
         Some(team) => {
-            member_role(pool, team, claims.sub)
+            member_role(pool, team, &claims)
                 .await
                 .map_err(db_err)?
                 .ok_or_else(not_found)?;

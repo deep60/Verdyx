@@ -149,7 +149,7 @@ pub async fn create(
     let summary =
         shared::yara_rules::check(&req.rule).map_err(|m| err(StatusCode::BAD_REQUEST, &m))?;
     if let Some(team) = req.team_id {
-        member_role(state.db.pool(), team, claims.sub)
+        member_role(state.db.pool(), team, &claims)
             .await
             .map_err(db_err)?
             .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -231,10 +231,12 @@ pub async fn get(
            WHERE m.hunt_id = $1
              AND (s.submitter_id = $2 OR s.organization_id IN
                   (SELECT organization_id FROM organization_members WHERE user_id = $2))
+                 AND (s.organization_id IS NULL OR s.organization_id <> ALL($3))
            ORDER BY m.matched_at DESC LIMIT 200"#,
     )
     .bind(id)
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;

@@ -114,6 +114,8 @@ export function describe(e: AuditEvent, viewerId?: string): string {
       return `${subject === "you" ? "You were" : `${subject} was`} removed by the identity provider`;
     case "team.sso_changed":
       return d.enabled ? `Turned single sign-on on${d.required ? ", and required it" : ""}` : "Turned single sign-on off";
+    case "team.two_factor_changed":
+      return d.required ? "Required two-factor sign-in" : "Stopped requiring two-factor sign-in";
     case "team.domain_added":
       return `Added the domain ${text(d.domain)}`;
     case "team.domain_verified":

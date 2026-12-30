@@ -950,7 +950,7 @@ async fn resolve_team(
         (None, None) => Ok(None),
         (None, Some(r)) => {
             let claims = claims.ok_or(StatusCode::UNAUTHORIZED)?;
-            let role = crate::handlers::organization::member_role(state.db.pool(), r, claims.sub)
+            let role = crate::handlers::organization::member_role(state.db.pool(), r, claims)
                 .await
                 .map_err(|e| {
                     tracing::error!("Failed to check team membership: {}", e);
@@ -1504,7 +1504,7 @@ pub async fn list_submissions(
         (Some(key_team), Some(asked)) if asked != key_team => return Err(StatusCode::FORBIDDEN),
         (Some(key_team), _) => Some(key_team),
         (None, Some(asked)) => {
-            crate::handlers::organization::member_role(state.db.pool(), asked, claims.sub)
+            crate::handlers::organization::member_role(state.db.pool(), asked, &claims)
                 .await
                 .map_err(|e| {
                     tracing::error!("Failed to check team membership: {}", e);
@@ -1527,7 +1527,7 @@ pub async fn list_submissions(
     } else {
         state
             .db
-            .list_file_submissions_for_user(claims.sub, limit, offset)
+            .list_file_submissions_for_user(claims.sub, &claims.locked_teams, limit, offset)
             .await
     }
     .map_err(|e| {
@@ -1565,6 +1565,8 @@ pub(crate) enum Access {
 /// - A team key may read its team's scans, and nothing else private.
 /// - Otherwise the person who submitted it, an admin, or anyone in the team
 ///   it was saved to.
+/// - A scan saved to a team that's locked for the caller isn't theirs to read
+///   until they set up two-factor, even if they made it.
 pub(crate) fn can_view(
     submission: &FileSubmissionListItem,
     claims: Option<&crate::middleware::auth::Claims>,
@@ -1585,7 +1587,16 @@ pub(crate) fn can_view(
             Access::Denied
         };
     }
-    if claims.sub == submission.submitter_id || claims.is_admin || claims.role == "admin" {
+    if claims.is_admin || claims.role == "admin" {
+        return Access::Allowed;
+    }
+    if submission
+        .organization_id
+        .is_some_and(|team| claims.locked_teams.contains(&team))
+    {
+        return Access::Denied;
+    }
+    if claims.sub == submission.submitter_id {
         return Access::Allowed;
     }
     match submission.organization_id {
@@ -1607,7 +1618,7 @@ pub(crate) async fn may_view(
             let Some(claims) = claims else {
                 return Ok(false);
             };
-            crate::handlers::organization::member_role(state.db.pool(), team, claims.sub)
+            crate::handlers::organization::member_role(state.db.pool(), team, claims)
                 .await
                 .map(|role| role.is_some())
                 .map_err(|e| {

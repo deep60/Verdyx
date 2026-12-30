@@ -613,6 +613,11 @@ pub async fn generate_api_key(
         };
 
     use crate::middleware::api_key;
+    // A key made in a team's SSO session counts as that sign-in.
+    let sso_team = crate::middleware::auth::JwtService::new(&state.config.security.jwt_secret)
+        .validate_token(&token)
+        .ok()
+        .and_then(|c| c.sso_team);
 
     let body = payload.as_ref().map(|p| &p.0);
     let key_name: String = body
@@ -655,8 +660,8 @@ pub async fn generate_api_key(
     let now = Utc::now();
 
     sqlx::query(
-        "INSERT INTO api_keys (id, user_id, key_hash, key_prefix, name, permissions, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO api_keys (id, user_id, key_hash, key_prefix, name, permissions, created_at, expires_at, sso_organization_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT id FROM organizations WHERE id = $9))",
     )
     .bind(key_id)
     .bind(user_id)
@@ -666,6 +671,7 @@ pub async fn generate_api_key(
     .bind(&scopes)
     .bind(now)
     .bind(expires_at)
+    .bind(sso_team)
     .execute(state.db.pool())
     .await
     .map_err(|e| {
@@ -727,6 +733,9 @@ pub async fn sync_user_to_gateway_db(state: &AppState, u: &UserIdentity) -> i32 
     .await
     .ok()
     .flatten();
+    if let Some(on) = u.two_factor_enabled {
+        crate::services::team_lock::set_two_factor(state.db.pool(), u.id, on).await;
+    }
 
     score.unwrap_or(100)
 }
