@@ -401,7 +401,7 @@ export default function ApiDocs() {
                   ["Base URL", "https://api.verdyx.dev/api/v1"],
                   ["Auth", "X-API-Key header"],
                   ["Format", "JSON · multipart for uploads"],
-                  ["Live updates", "Webhooks or /ws"],
+                  ["Live updates", "Webhooks, or wss://api.verdyx.dev/ws"],
                 ].map(([k, v]) => (
                   <div key={k} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
                     <dt className="shrink-0 text-muted-foreground">{k}</dt>

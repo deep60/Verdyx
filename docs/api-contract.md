@@ -418,6 +418,22 @@ Event naming lock:
 - Use `snake_case` event names.
 - Do NOT use dotted names (`analysis.completed`) on frontend websocket stream.
 
+### Who gets what
+
+Each connection gets only events for scans its caller may see:
+
+| Connection | Events |
+|---|---|
+| Signed in, `/ws` | Scans the caller or one of their teams owns, and scans posted for a bounty. Administrators get every scan. A team key gets its team's scans |
+| Anyone, `/ws?submissionId=<uuid>` | That scan only, if the caller could open it. This includes signed-out scans and scans shared by link |
+| Signed out, `/ws` | Refused with `401` |
+
+- A scan the caller could open only because its link is public is never sent unless they name it: the ID is the link.
+- Naming a scan the caller may not open, or that doesn't exist, connects but sends nothing.
+- Access to the scan is checked for every event. The session or API key is checked every 25 seconds, and the connection closes when it no longer works.
+- Browsers sign in with the session cookie. They can't send `X-Verdyx-Client` on a WebSocket, so the cookie counts only when `Origin` is in the gateway's `CORS_ALLOWED_ORIGINS`; any other `Origin` is refused with `403`.
+- Other clients send `X-API-Key` (with the `read` scope) or `Authorization: Bearer`.
+
 ## 7.1 Server -> client events
 
 ### `new_submission`

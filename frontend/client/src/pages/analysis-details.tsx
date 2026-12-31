@@ -184,14 +184,14 @@ export default function AnalysisDetails() {
     },
   });
 
-  const { lastMessage } = useWebSocket();
+  const { lastMessage } = useWebSocket(undefined, submissionId);
   useEffect(() => {
     if (!lastMessage || !submissionId) return;
     try {
       const data = JSON.parse(lastMessage.data);
       if (
-        data.type === "analysis_updated" ||
-        (data.type === "analysis_completed" && data.data?.submissionId === submissionId)
+        (data.type === "analysis_updated" || data.type === "analysis_completed") &&
+        data.data?.submissionId === submissionId
       ) {
         refetchSubmission();
         refetchAnalyses();

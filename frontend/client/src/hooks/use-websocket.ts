@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@/contexts/auth-context";
 import { webSocketUrl } from "@/lib/api-origin";
+import { feedQuery, openFeed } from "@/lib/live-feed";
 
 interface WebSocketMessage {
   type: string;
@@ -7,19 +9,20 @@ interface WebSocketMessage {
 }
 
 /**
- * Resilient WebSocket hook.
+ * Live updates for the scans you may see, or for `submissionId` alone.
  *
  * - Keeps the latest `onMessage` callback in a ref so the socket is NOT torn
  *   down and recreated on every render (consumers can pass inline arrows).
- * - Automatically reconnects with exponential backoff when the connection drops.
+ * - Reconnects when the connection drops, and when someone signs in or out:
+ *   the gateway decides what to send by who opened the connection.
  */
-export function useWebSocket(onMessage?: (message: WebSocketMessage) => void) {
+export function useWebSocket(onMessage?: (message: WebSocketMessage) => void, submissionId?: string) {
+  const { user, isLoading } = useAuth();
+  const userId = user?.id ?? null;
+  const query = feedQuery({ userId, checking: isLoading, submissionId });
+
   const [isConnected, setIsConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<MessageEvent | null>(null);
-  const ws = useRef<WebSocket | null>(null);
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reconnectAttempts = useRef(0);
-  const shouldReconnect = useRef(true);
 
   // Always point at the freshest callback without re-running the connect effect.
   const onMessageRef = useRef(onMessage);
@@ -28,56 +31,23 @@ export function useWebSocket(onMessage?: (message: WebSocketMessage) => void) {
   }, [onMessage]);
 
   useEffect(() => {
-    shouldReconnect.current = true;
-
-    const connect = () => {
-      const socket = new WebSocket(webSocketUrl());
-      ws.current = socket;
-
-      socket.onopen = () => {
-        setIsConnected(true);
-        reconnectAttempts.current = 0;
-      };
-
-      socket.onclose = () => {
-        setIsConnected(false);
-        if (shouldReconnect.current) {
-          // Exponential backoff capped at 30s.
-          const delay = Math.min(1000 * 2 ** reconnectAttempts.current, 30000);
-          reconnectAttempts.current += 1;
-          reconnectTimer.current = setTimeout(connect, delay);
-        }
-      };
-
-      socket.onerror = () => {
-        socket.close();
-      };
-
-      socket.onmessage = (event) => {
+    if (query === null) return;
+    const stop = openFeed(webSocketUrl() + query, {
+      onConnected: setIsConnected,
+      onMessage: (event) => {
         setLastMessage(event);
         try {
-          const message = JSON.parse(event.data);
-          onMessageRef.current?.(message);
+          onMessageRef.current?.(JSON.parse(event.data));
         } catch (error) {
           console.error("Failed to parse WebSocket message:", error);
         }
-      };
-    };
-
-    connect();
-
+      },
+    });
     return () => {
-      shouldReconnect.current = false;
-      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      ws.current?.close();
+      stop();
+      setIsConnected(false);
     };
-  }, []);
+  }, [query, userId]);
 
-  const sendMessage = useCallback((message: unknown) => {
-    if (ws.current?.readyState === WebSocket.OPEN) {
-      ws.current.send(JSON.stringify(message));
-    }
-  }, []);
-
-  return { isConnected, sendMessage, lastMessage };
+  return { isConnected, lastMessage };
 }

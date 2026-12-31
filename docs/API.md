@@ -79,6 +79,16 @@ List keys with `GET /users/me/api-keys` (name, prefix, scopes, created, last use
 - `GET /health/live`
 - `GET /health/metrics`
 
+## Live updates
+
+`wss://<host>/ws` (at the root, not under `/api/v1`) sends a message when a scan you may see starts or finishes. Send your API key in `X-API-Key`; it needs the `read` scope. Add `?submissionId=<id>` to follow one scan, which also works without a key for a scan anyone with the link can open. Without a key or a scan, the answer is `401`.
+
+```json
+{ "type": "analysis_completed", "data": { "submissionId": "…", "status": "completed", "isMalicious": true, "confidenceScore": 0.93 } }
+```
+
+The connection closes if your key stops working. Events sent while you're disconnected are not repeated, so read the scan again after reconnecting, or use webhooks. The access rules are in `docs/api-contract.md`, section 7.
+
 ## Bounty Routes
 
 Bounties live on the BountyManager contract. People post, stake on, resolve

@@ -34,6 +34,7 @@ Controls:
 - Strong JWT secret management and rotation.
 - Rate limiting and lockout policies.
 - Route-level auth enforcement for protected endpoints.
+- The live feed (`/ws`) sends an event only to callers who may see that scan, checked per event, and accepts the session cookie only from allowed origins.
 
 ### 2. API Input Handling
 

@@ -10,7 +10,8 @@ use crate::AppState;
 /// `infrastructure/docker/production/prometheus.yml`.
 pub fn create_router(state: AppState) -> Router {
     Router::new()
-        // WebSocket proxy — lives at the root so the frontend can connect to /ws
+        // Live feed — at the root so the frontend can connect to /ws. It checks
+        // the caller itself: browsers can't send the usual headers here.
         .route("/ws", get(crate::handlers::websocket::ws_proxy))
         // Root observability endpoints — kept consistent with every other
         // service so a single Prometheus job (metrics_path: /metrics) and a

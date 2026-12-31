@@ -1564,6 +1564,16 @@ pub(crate) fn can_view(
     if submission.submitter_id.is_nil() || submission.shared_by_link {
         return Access::Allowed;
     }
+    can_view_without_link(submission, claims)
+}
+
+/// [`can_view`] for someone who wasn't given the scan's link: whether they may
+/// be told the scan exists. Its id is the link, so a feed or list that sent the
+/// id to anyone who could open the scan would be handing the link out.
+pub(crate) fn can_view_without_link(
+    submission: &FileSubmissionListItem,
+    claims: Option<&crate::middleware::auth::Claims>,
+) -> Access {
     let Some(claims) = claims else {
         return Access::Denied;
     };
@@ -1592,7 +1602,16 @@ pub(crate) async fn may_view(
     submission: &FileSubmissionListItem,
     claims: Option<&crate::middleware::auth::Claims>,
 ) -> Result<bool, StatusCode> {
-    match can_view(submission, claims) {
+    is_allowed(state, can_view(submission, claims), claims).await
+}
+
+/// Settles an [`Access`], checking team membership when it depends on it.
+async fn is_allowed(
+    state: &AppState,
+    access: Access,
+    claims: Option<&crate::middleware::auth::Claims>,
+) -> Result<bool, StatusCode> {
+    match access {
         Access::Allowed => Ok(true),
         Access::Denied => Ok(false),
         Access::IfMemberOf(team) => {
@@ -1630,6 +1649,27 @@ pub(crate) async fn load_visible_submission(
         Ok(submission)
     } else {
         Err(StatusCode::NOT_FOUND)
+    }
+}
+
+/// Whether the caller may be told of a scan they didn't name, by
+/// [`can_view_without_link`].
+pub(crate) async fn may_be_told_of(
+    state: &AppState,
+    submission_id: Uuid,
+    claims: Option<&crate::middleware::auth::Claims>,
+) -> Result<bool, StatusCode> {
+    let submission = state
+        .db
+        .get_file_submission_any(submission_id)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to load submission {}: {}", submission_id, e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    match submission {
+        Some(s) => is_allowed(state, can_view_without_link(&s, claims), claims).await,
+        None => Ok(false),
     }
 }
 
@@ -2281,6 +2321,23 @@ mod tests {
         assert_eq!(can_view(&s, None), Access::Denied, "private by default");
         s.shared_by_link = true;
         assert_eq!(can_view(&s, None), Access::Allowed);
+    }
+
+    #[test]
+    fn a_scan_open_to_its_link_is_not_announced_to_strangers() {
+        let (owner, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut linked = sub(owner, None);
+        linked.shared_by_link = true;
+        for s in [&linked, &sub(Uuid::nil(), None)] {
+            let stranger = claims(other, "user");
+            assert_eq!(can_view(s, Some(&stranger)), Access::Allowed);
+            assert_eq!(can_view_without_link(s, Some(&stranger)), Access::Denied);
+            assert_eq!(can_view_without_link(s, None), Access::Denied);
+        }
+        assert_eq!(
+            can_view_without_link(&linked, Some(&claims(owner, "user"))),
+            Access::Allowed
+        );
     }
 
     fn claims(user: Uuid, role: &str) -> Claims {

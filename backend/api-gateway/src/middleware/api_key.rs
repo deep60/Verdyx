@@ -18,9 +18,9 @@
 //! own session.
 //!
 //! A **team key** (one with an `organization_id`) acts for its team: it may
-//! only use scans and engine status, its scans are saved to the team, and it
-//! reads only the team's scans. It works while the admin who made it is still
-//! an owner or admin of that team.
+//! only use scans, their live feed and engine status, its scans are saved to
+//! the team, and it reads only the team's scans. It works while the admin who
+//! made it is still an owner or admin of that team.
 
 use axum::http::{HeaderMap, Method};
 use chrono::{Duration, Utc};
@@ -156,6 +156,7 @@ pub fn allows(
         && !(p.starts_with("/submissions")
             || p.starts_with("/engines")
             || p.starts_with("/health")
+            || p == "/ws"
             || (reading && p.starts_with("/taxii2")))
     {
         return Err("team keys can only scan, read the team's scans and check engines");
