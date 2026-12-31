@@ -38,7 +38,9 @@ describe("data tab", () => {
     // Radix renders the selected label only in the browser; check the control.
     expect(html).toContain('aria-label="How long to keep my scans"');
     expect(html).toContain("Uploaded files are deleted 30 days after a scan");
-    expect(html).toContain('href="/api/users/me/export"');
+    // A plain link gets a 401: see download-button.tsx.
+    expect(html).toMatch(/<button[^>]*>.*?Download<\/button>/);
+    expect(html).not.toContain('href="/api/');
     expect(html).toContain("Download my data");
   });
 });

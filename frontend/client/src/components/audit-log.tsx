@@ -86,6 +86,8 @@ export function describe(e: AuditEvent, viewerId?: string): string {
       return `Renamed the team to ${quoted(d.name)}`.trim();
     case "team.deleted":
       return "Deleted a team";
+    case "team.exported":
+      return "Downloaded the team's data";
     case "team.member.role_changed":
       return `Changed ${subject === "you" ? "your" : `${subject}'s`} role from ${text(d.from)} to ${text(d.to)}`;
     case "team.member.removed":
@@ -139,7 +141,7 @@ export function describe(e: AuditEvent, viewerId?: string): string {
     case "team.mailbox_rotated":
       return "Changed the phishing mailbox's address";
     case "scan.created":
-      if (d.reportedBy) return `Scanned an email reported by ${text(d.reportedBy)}`;
+      if (d.reported) return "Scanned an email reported to the phishing mailbox";
       return `Submitted a ${text(d.type) || "new"} scan`;
     default:
       return e.action;

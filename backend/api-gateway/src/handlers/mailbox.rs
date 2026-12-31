@@ -441,7 +441,9 @@ async fn save(
         .team(org)
         .target("submission", id)
         .detail("type", "email")
-        .detail("reportedBy", report.from.clone())
+        // The reporter's address stays out: the log can't be edited, so it
+        // would outlive the scan.
+        .detail("reported", true)
         .detail("senderVerified", report.verified)
         .record(pool)
         .await;

@@ -98,10 +98,36 @@ pub async fn delete_artifact(state: &AppState, stored: &str) {
     }
 }
 
+/// Whether scan `s` carries a bounty that still needs it, so it can't be
+/// deleted. Bounties on chain name a file's hash or a link, and anyone can post
+/// one on anything, so only an open one posted by the uploader or someone in
+/// the scan's team counts: a stranger can't stop a deletion. A month past its
+/// deadline it's abandoned (or from a retired contract).
+pub const HAS_BOUNTY: &str = r#"(
+    EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)
+    OR EXISTS (
+        SELECT 1 FROM chain_bounties c JOIN users p ON LOWER(p.wallet_address) = LOWER(c.creator)
+        WHERE c.artifact_key IN (LOWER(TRIM(s.file_hash)), LOWER(TRIM(s.url)))
+          AND c.status IN (0, 1, 4) AND c.deadline > NOW() - INTERVAL '30 days'
+          AND (p.id = s.submitter_id OR EXISTS (
+              SELECT 1 FROM organization_members m
+              WHERE m.organization_id = s.organization_id AND m.user_id = p.id))))"#;
+
 /// Delete scans, their results and votes, and their files. Returns how many.
+/// Files go first: if it's interrupted, a scan without its file can be deleted
+/// again, but nothing would point to a file without its scan.
 pub async fn delete_scans(state: &AppState, ids: &[Uuid]) -> Result<u64, sqlx::Error> {
     if ids.is_empty() {
         return Ok(0);
+    }
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT file_path FROM submissions WHERE id = ANY($1) AND file_path IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(state.db.pool())
+    .await?;
+    for path in &paths {
+        delete_artifact(state, path).await;
     }
     let mut tx = state.db.pool().begin().await?;
     // Votes reference scans without a foreign key.
@@ -109,16 +135,12 @@ pub async fn delete_scans(state: &AppState, ids: &[Uuid]) -> Result<u64, sqlx::E
         .bind(ids)
         .execute(&mut *tx)
         .await?;
-    let paths: Vec<(Option<String>,)> =
-        sqlx::query_as("DELETE FROM submissions WHERE id = ANY($1) RETURNING file_path")
-            .bind(ids)
-            .fetch_all(&mut *tx)
-            .await?;
+    let gone = sqlx::query("DELETE FROM submissions WHERE id = ANY($1)")
+        .bind(ids)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    for path in paths.iter().filter_map(|(p,)| p.as_deref()) {
-        delete_artifact(state, path).await;
-    }
-    Ok(paths.len() as u64)
+    Ok(gone.rows_affected())
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -168,15 +190,13 @@ pub async fn run_once(state: &AppState) -> Result<Summary, sqlx::Error> {
         }
     }
 
-    const NO_BOUNTY: &str = "NOT EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)";
-
     // 2. Scans made while signed out.
     if let Some(days) = guest_days() {
         for _ in 0..MAX_BATCHES {
             let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
                 r#"SELECT s.id FROM submissions s
                    WHERE s.submitter_id = '00000000-0000-0000-0000-000000000000'
-                     AND s.created_at < NOW() - make_interval(days => $1::INT) AND {NO_BOUNTY}
+                     AND s.created_at < NOW() - make_interval(days => $1::INT) AND NOT {HAS_BOUNTY}
                    ORDER BY s.created_at LIMIT $2"#
             ))
             .bind(days as i32)
@@ -210,7 +230,7 @@ pub async fn run_once(state: &AppState) -> Result<Summary, sqlx::Error> {
         let mut per_owner: std::collections::HashMap<Uuid, u64> = Default::default();
         for _ in 0..MAX_BATCHES {
             let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
-                "{owner_sql} AND {NO_BOUNTY} ORDER BY s.created_at LIMIT $1"
+                "{owner_sql} AND NOT {HAS_BOUNTY} ORDER BY s.created_at LIMIT $1"
             ))
             .bind(BATCH)
             .fetch_all(pool)
@@ -236,6 +256,9 @@ pub async fn run_once(state: &AppState) -> Result<Summary, sqlx::Error> {
             event.record(pool).await;
         }
     }
+
+    // Teams left behind by account deletions that were cut short.
+    crate::handlers::organization::finish_account_deletions(state).await?;
 
     Ok(summary)
 }

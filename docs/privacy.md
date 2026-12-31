@@ -5,7 +5,7 @@ are yours, or your team's, until you choose otherwise.
 
 ## Your files
 
-An uploaded file is stored by Verdyx (in Cloudflare R2) and read by Verdyx's
+An uploaded file is stored on Verdyx's own server (Oracle Cloud, India) and read by Verdyx's
 own engines: the static, heuristic, YARA and signature engines, the
 Office/PDF/Android analyzers, ClamAV and the Windows-program model. These all
 run on Verdyx's servers.
@@ -42,6 +42,11 @@ A URL scan visits the address from Verdyx's servers, and looks it up on
 VirusTotal, Google Safe Browsing, URLhaus and ThreatFox. These services see the
 address, including anything in it such as a query string. Don't scan an
 address that carries a password or a private token.
+
+A website check asks more services about the site's domain or IP address. Every
+outside service, and what it gets, is listed at
+[verdyx.dev/subprocessors](https://verdyx.dev/subprocessors); the list is kept in
+`frontend/client/src/lib/subprocessors.ts`.
 
 ## Who can open a report
 

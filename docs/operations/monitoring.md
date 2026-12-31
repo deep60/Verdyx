@@ -7,7 +7,8 @@ Three things tell you Verdyx is in trouble before a user does. Each is off until
 **What is reported**
 - Every backend service sends `error!` logs and panics, tagged with the service name.
 - The website sends uncaught errors and errors caught by its error boundary.
-- No performance traces, IP addresses, cookies, request bodies or form input are sent.
+- No performance traces, cookies, request bodies or form input are sent.
+- Email addresses, IP addresses and links are blanked in server reports just before they're sent (`[email]`, `[ip]`, `[link]`). The server's own logs still have them: look there when a report isn't enough.
 - Page addresses are sent without their query string, because reset links carry their code there.
 
 **Set up**

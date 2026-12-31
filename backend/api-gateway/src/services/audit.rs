@@ -31,16 +31,16 @@
 //! | `account.recovery_codes_regenerated` | new two-factor recovery codes |
 //! | `account.two_factor_reset` | a Verdyx administrator turned someone's two-factor off (actor = admin, subject = that person) |
 //! | `api_key.created`, `api_key.revoked` | personal keys |
-//! | `team.created`, `team.renamed`, `team.deleted` | |
+//! | `team.created`, `team.renamed`, `team.deleted` | (`details.scansDeleted`, `details.scansKept`: kept because of a bounty) |
 //! | `team.member.role_changed`, `team.member.removed`, `team.member.left` | |
 //! | `team.invitation.sent`, `team.invitation.withdrawn`, `team.invitation.accepted`, `team.invitation.declined` | |
 //! | `team.api_key.created`, `team.api_key.revoked` | |
 //! | `team.mailbox_changed`, `team.mailbox_rotated` | the phishing mailbox was turned on or off (`details.enabled`, `details.replies`), or got a new address |
-//! | `scan.created` | a file, URL or email was submitted (`details.reportedBy`, `details.senderVerified`: through the phishing mailbox) |
+//! | `scan.created` | a file, URL or email was submitted (`details.reported`, `details.senderVerified`: through the phishing mailbox) |
 //! | `scan.deleted` | someone deleted a scan |
 //! | `scan.expired` | retention deleted scans (`details.count`; via "system") |
 //! | `account.retention_changed`, `team.retention_changed` | a scan retention choice changed |
-//! | `account.exported` | someone downloaded their data |
+//! | `account.exported`, `team.exported` | someone downloaded their data, or a team's |
 //! | `retrohunt.started` | a YARA hunt over past uploads was queued (`details.rules`) |
 //! | `livehunt.created`, `livehunt.updated`, `livehunt.deleted` | a live YARA hunt was saved (`details.rules`), turned on or off or edited (`details.enabled`, `details.ruleChanged`), or removed |
 
@@ -136,6 +136,16 @@ pub async fn with_request_meta(
             .map(|ua| ua.chars().take(USER_AGENT_MAX).collect()),
     };
     REQUEST_META.scope(meta, next.run(request)).await
+}
+
+/// Runs `work` to the end even if the caller disconnects, with the caller's IP
+/// and browser still recorded on its events.
+pub fn detached<F>(work: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    tokio::spawn(REQUEST_META.scope(current_meta(), work))
 }
 
 fn current_meta() -> RequestMeta {

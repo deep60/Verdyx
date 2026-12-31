@@ -46,6 +46,7 @@ pub mod sso;
 pub mod status;
 pub mod storage;
 pub mod submission;
+pub mod team_export;
 pub mod threat_feed;
 pub mod tls;
 pub mod two_factor;

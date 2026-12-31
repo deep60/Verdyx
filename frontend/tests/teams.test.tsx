@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { TeamPanel } from "@/pages/teams";
+import { DeleteTeamDetails, TeamPanel } from "@/pages/teams";
 import {
   assignableRoles,
   canEditMember,
   canManage,
   canScan,
+  confirmsName,
   inviteLink,
   serverMessage,
   type TeamDetail,
@@ -60,6 +61,27 @@ describe("team rules", () => {
     );
     expect(serverMessage(new Error("500: Internal Server Error"), "fallback")).toBe("fallback");
     expect(serverMessage("nope", "fallback")).toBe("fallback");
+  });
+});
+
+describe("deleting a team", () => {
+  const details = (preview?: { scans: number; bountyScans: number }) =>
+    renderToStaticMarkup(<DeleteTeamDetails team={{ ...team, role: "owner" }} preview={preview} />);
+
+  it("says what goes, what stays, and offers the export first", () => {
+    const html = details({ scans: 1234, bountyScans: 1 });
+    expect(html).toContain("1,234 scans");
+    expect(html).toContain("1 scan with a bounty is kept");
+    expect(html).toContain("can&#x27;t be undone");
+    expect(html).toContain("Download team data");
+    expect(details({ scans: 1, bountyScans: 0 })).toContain("its 1 scan,");
+    expect(details({ scans: 1, bountyScans: 0 })).not.toContain("bounty");
+    expect(details()).toContain("all its scans");
+  });
+
+  it("needs the team's exact name", () => {
+    expect(confirmsName(" Blue Team ", "Blue Team")).toBe(true);
+    for (const typed of ["", "blue team", "Blue"]) expect(confirmsName(typed, "Blue Team")).toBe(false);
   });
 });
 

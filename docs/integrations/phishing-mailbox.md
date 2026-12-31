@@ -32,13 +32,13 @@ shouldn't. Mail to the old one bounces.
   [Teams](teams.md), [Splunk](splunk.md) and [Sentinel](sentinel.md), and it
   counts towards the team's monthly scans.
 - **Phishing mailbox** lists the last 25 reports, with who sent each one.
-  Every team member can see this list. The team's audit log names them too.
+  Every team member can see this list.
 - Reports can't be shared by public link, because the email usually shows who
   reported it.
 - The scan belongs to whoever turned the mailbox on, so their own webhooks get
   it too. If they leave the team, their reports pass to an owner.
-- The reporter's address is deleted with the scan. The audit log keeps its
-  entry until it expires.
+- The reporter's address is deleted with the scan. The audit log
+  never names them.
 
 ## The reply
 

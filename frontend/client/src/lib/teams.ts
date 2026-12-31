@@ -93,3 +93,6 @@ export function serverMessage(err: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+/** Whether someone typed the team's name, to confirm deleting it. */
+export const confirmsName = (typed: string, name: string) => typed.trim() === name.trim();
