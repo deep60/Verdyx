@@ -83,6 +83,7 @@ pub async fn get_current_user(
             email_verified: verified.unwrap_or(false),
             kyc_status: String::new(),
             is_admin: false,
+            two_factor_enabled: None,
             created_at,
         };
         let rep: i32 = sqlx::query_scalar("SELECT reputation_score FROM users WHERE id = $1")

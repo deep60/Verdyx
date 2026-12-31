@@ -163,6 +163,7 @@ pub struct UserPublic {
     pub email_verified: bool,
     pub kyc_status: String,
     pub is_admin: bool,
+    pub two_factor_enabled: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -202,6 +203,7 @@ impl From<User> for UserPublic {
             email_verified: user.email_verified,
             kyc_status: user.kyc_status,
             is_admin: user.is_admin,
+            two_factor_enabled: user.two_factor_enabled,
             created_at: user.created_at,
         }
     }

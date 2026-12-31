@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::handlers::alerts;
 use crate::handlers::findings::{self, ScanError};
-use crate::handlers::organization::member_role;
+use crate::handlers::organization::role_of;
 use crate::services::{audit, webhook_delivery};
 use crate::AppState;
 
@@ -189,7 +189,7 @@ pub async fn run_one(pool: &PgPool, due: &Due) -> Result<(), sqlx::Error> {
     // Runs are made in the name of the person who turned monitoring on, so
     // they must still be able to scan for the team.
     if let Some(team) = due.organization_id {
-        match member_role(pool, team, actor).await?.as_deref() {
+        match role_of(pool, team, actor).await?.as_deref() {
             None => {
                 return switch_off(
                     pool,

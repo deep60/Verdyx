@@ -12,7 +12,7 @@ import { ScanHistory } from "@/components/scan-history";
 import { changeSummary, scansUrl } from "@/lib/scan-history";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage, type TeamSummary } from "@/lib/teams";
+import { openTeams, serverMessage, type TeamSummary } from "@/lib/teams";
 import { timeAgo } from "@/lib/live-hunts";
 import { cn } from "@/lib/utils";
 import {
@@ -249,7 +249,7 @@ export function FindingsPanel() {
   const [scope, setScope] = useState("personal");
   const [group, setGroup] = useState("open");
   const [open, setOpen] = useState<string | null>(null);
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const listKey = [listUrl(scope)];
   const { data, isLoading, isError, refetch } = useQuery<FindingList>({ queryKey: listKey });
   const refresh = () => queryClient.invalidateQueries({ queryKey: listKey });

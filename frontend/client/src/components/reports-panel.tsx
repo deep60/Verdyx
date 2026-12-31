@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
-import { type TeamSummary } from "@/lib/teams";
+import { openTeams, type TeamSummary } from "@/lib/teams";
 import { STATUS_LABELS, severityClass } from "@/lib/findings";
 import { cn } from "@/lib/utils";
 import {
@@ -142,7 +142,7 @@ export function ReportsPanel() {
   const [scope, setScope] = useState("personal");
   const [picked, setPicked] = useState<string | null>(null);
   const [days, setDays] = useState<number>(DEFAULT_PERIOD);
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const { data, isLoading, isError, refetch } = useQuery<{ domains: ReportDomain[] }>({ queryKey: [domainsUrl(scope)] });
   const domains = data?.domains ?? [];
   const domain = picked && domains.some((d) => d.domain === picked) ? picked : domains[0]?.domain ?? null;

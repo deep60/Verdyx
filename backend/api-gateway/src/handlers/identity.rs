@@ -35,6 +35,9 @@ pub struct UserIdentity {
     pub kyc_status: String,
     #[serde(default)]
     pub is_admin: bool,
+    /// Missing when user-service is older than this gateway.
+    #[serde(default)]
+    pub two_factor_enabled: Option<bool>,
     pub created_at: DateTime<Utc>,
 }
 

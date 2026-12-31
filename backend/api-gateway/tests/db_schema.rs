@@ -202,6 +202,29 @@ async fn live_hunts_only_see_their_owners_or_teams_uploads() {
     want.sort();
     assert_eq!(ids, want);
 
+    // The team requires two-factor and Alice doesn't have it: her personal
+    // hunt no longer sees what's saved to the team. Her own uploads still do.
+    sqlx::query("UPDATE organizations SET require_two_factor = TRUE, require_two_factor_since = NOW() WHERE id = $1")
+        .bind(team)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    ids = in_scope(Some(alice), Some(team))
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(ids, vec![bob_team.0]);
+    ids = in_scope(Some(alice), None)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(ids, vec![alice_own.0]);
+    sqlx::query("UPDATE organizations SET require_two_factor = FALSE WHERE id = $1")
+        .bind(team)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
     // Anonymous upload: nobody's.
     ids = in_scope(None, None).fetch_all(&mut *tx).await.unwrap();
     assert!(ids.is_empty());
@@ -340,7 +363,8 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
             .bind(alice)
             .bind(None::<Uuid>)
             .bind(false)
-            .bind(target);
+            .bind(target)
+            .bind(Vec::<Uuid>::new());
         if sql == &by_imphash {
             q = q.bind(imphash);
         }
@@ -358,10 +382,29 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
         .bind(Some(team))
         .bind(false)
         .bind(target)
+        .bind(Vec::<Uuid>::new())
         .fetch_all(&mut *tx)
         .await
         .unwrap();
     assert_eq!(names(rows), ["bob_team"]);
+
+    // While the team is locked for alice, its uploads are hidden, hers included.
+    sqlx::query("UPDATE submissions SET organization_id = $1 WHERE id = $2")
+        .bind(team)
+        .bind(ids["alice_own"])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rows = sqlx::query_as(&recent)
+        .bind(alice)
+        .bind(None::<Uuid>)
+        .bind(false)
+        .bind(target)
+        .bind(vec![team])
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(names(rows), ["mallory_bounty"]);
 
     // An admin sees everything but signed-out uploads.
     let rows = sqlx::query_as(&recent)
@@ -369,6 +412,7 @@ async fn similar_files_only_come_from_uploads_the_caller_may_read() {
         .bind(None::<Uuid>)
         .bind(true)
         .bind(target)
+        .bind(Vec::<Uuid>::new())
         .fetch_all(&mut *tx)
         .await
         .unwrap();

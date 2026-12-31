@@ -29,6 +29,38 @@ recovery code instead** if you don't have your phone. A wrong code counts
 toward the same 15-minute lockout as a wrong password, and an account gets at
 most 10 wrong codes in 15 minutes however its name is typed.
 
+## Requiring it for a team
+
+An owner or admin turns on **Require two-factor sign-in** under Teams →
+Sign-in. They have to meet the rule themselves first. It takes effect
+right away, and members without it get an email.
+
+A member without two-factor stays in the team, and can still sign in and use
+their own account, but the team is locked for them until they set it up: they
+can't see its scans (including ones they saved to it), settings, issues or
+alerts, on the site, through the API or with a personal API key. They can
+leave the team.
+
+What gets a member in:
+
+- two-factor on their account, or
+- signing in through the team's own single sign-on, whose identity provider
+  handles the second factor. That lasts for the session, and for personal API
+  keys made in it. Someone already signed in that way when this feature was
+  released signs in once more.
+
+Google and GitHub sign-in don't count, because they don't tell Verdyx whether
+a second factor was used.
+
+Team API keys keep working, and so do alerts already set up to go to a locked
+member. A personal webhook that member adds or changes afterwards gets nothing
+about the team until they turn two-factor on, even if they sign in through
+SSO: SSO members can use a team webhook. Verdyx administrators aren't
+affected.
+
+If a member turns two-factor off, or an administrator resets it, the
+team locks again. The Members list shows owners and admins who has it on.
+
 ## Recovery codes
 
 **New recovery codes** on the card makes 10 new ones; the old ones stop

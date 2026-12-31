@@ -39,7 +39,8 @@ pub struct AuditQuery {
 }
 
 enum Scope {
-    Person(Uuid),
+    /// Someone, and the teams locked for them.
+    Person(Uuid, Vec<Uuid>),
     Team(Uuid),
 }
 
@@ -84,9 +85,14 @@ async fn fetch(
     limit: i64,
 ) -> Result<Vec<AuditRow>, sqlx::Error> {
     let action = q.action.clone().unwrap_or_default();
-    let (filter, id) = match scope {
-        Scope::Person(u) => ("(e.actor_id = $1 OR e.subject_user_id = $1)", *u),
-        Scope::Team(t) => ("e.organization_id = $1", *t),
+    // A person doesn't see what they did in a team that's locked for them.
+    let (filter, id, locked) = match scope {
+        Scope::Person(u, locked) => (
+            "(e.actor_id = $1 OR e.subject_user_id = $1)",
+            *u,
+            locked.clone(),
+        ),
+        Scope::Team(t) => ("e.organization_id = $1", *t, Vec::new()),
     };
     let sql = format!(
         r#"SELECT e.id, e.occurred_at, e.action, e.actor_id, a.username, e.via, e.api_key_id,
@@ -98,6 +104,7 @@ async fn fetch(
            WHERE {filter}
              AND ($2::BIGINT IS NULL OR e.id < $2)
              AND ($3 = '' OR e.action LIKE $3 || '%')
+             AND (e.organization_id IS NULL OR e.organization_id <> ALL($5))
            ORDER BY e.id DESC
            LIMIT $4"#
     );
@@ -122,6 +129,7 @@ async fn fetch(
         .bind(q.before)
         .bind(&action)
         .bind(limit)
+        .bind(&locked)
         .fetch_all(state.db.pool())
         .await?;
     Ok(rows
@@ -190,7 +198,7 @@ async fn respond(state: &AppState, scope: Scope, q: AuditQuery, filename: &str) 
         Err(m) => return bad(StatusCode::BAD_REQUEST, m),
     };
     let q = AuditQuery { action, ..q };
-    let personal = matches!(scope, Scope::Person(_));
+    let personal = matches!(scope, Scope::Person(..));
     let csv = q.format.as_deref() == Some("csv");
     let limit = if csv {
         CSV_MAX
@@ -234,7 +242,8 @@ pub async fn my_audit(
     claims: Claims,
     Query(q): Query<AuditQuery>,
 ) -> Response {
-    respond(&state, Scope::Person(claims.sub), q, "verdyx-activity.csv").await
+    let scope = Scope::Person(claims.sub, claims.locked_teams);
+    respond(&state, scope, q, "verdyx-activity.csv").await
 }
 
 /// `GET /orgs/{id}/audit` (owners and admins)
@@ -244,7 +253,7 @@ pub async fn team_audit(
     Path(org_id): Path<Uuid>,
     Query(q): Query<AuditQuery>,
 ) -> Response {
-    match crate::handlers::organization::member_role(state.db.pool(), org_id, claims.sub).await {
+    match crate::handlers::organization::member_role(state.db.pool(), org_id, &claims).await {
         Ok(Some(role)) if crate::handlers::organization::can_manage(&role) => {}
         Ok(Some(_)) => {
             return bad(

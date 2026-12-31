@@ -843,7 +843,7 @@ async fn owner_for(
     match team {
         None => Ok((claims.sub, "Personal".to_string())),
         Some(t) => {
-            member_role(state.db.pool(), t, claims.sub)
+            member_role(state.db.pool(), t, claims)
                 .await
                 .map_err(db_err)?
                 .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

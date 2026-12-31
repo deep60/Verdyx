@@ -270,7 +270,9 @@ pub async fn enqueue(
 }
 
 /// Queues a new alert for its owner, or for every member of its team, unless
-/// they've turned alert email off.
+/// they've turned alert email off. Someone who joined a team that already
+/// required two-factor gets none until they set it up (or the team has SSO,
+/// which may be how they sign in).
 pub async fn enqueue_for(
     pool: &PgPool,
     alert: Uuid,
@@ -279,7 +281,13 @@ pub async fn enqueue_for(
 ) -> Result<(), sqlx::Error> {
     const RECIPIENTS: &str = "SELECT u.id FROM users u
          WHERE ($2::uuid IS NULL AND u.id = $3)
-            OR u.id IN (SELECT user_id FROM organization_members WHERE organization_id = $2)";
+            OR u.id IN (SELECT m.user_id FROM organization_members m
+                        JOIN organizations o ON o.id = m.organization_id
+                        WHERE m.organization_id = $2
+                          AND (NOT o.require_two_factor OR u.two_factor
+                               OR m.joined_at < o.require_two_factor_since
+                               OR EXISTS (SELECT 1 FROM team_sso s
+                                          WHERE s.organization_id = o.id AND s.enabled)))";
     // Everyone gets the default settings the first time, so the worker can
     // find them.
     sqlx::query(&format!(

@@ -6,7 +6,9 @@ import { SEO } from "@/components/seo";
 import { ApiKeysManager } from "@/components/api-keys-manager";
 import { AuditLog } from "@/components/audit-log";
 import { ThreatFeedCard } from "@/components/threat-feed-card";
+import { useAuth } from "@/contexts/auth-context";
 import { TeamSso } from "@/components/team-sso";
+import { LockedTeam, TeamTwoFactor } from "@/components/team-two-factor";
 import { TeamMailbox } from "@/components/team-mailbox";
 import { TeamStorage } from "@/components/team-storage";
 import { TeamPlan } from "@/components/team-plan";
@@ -395,6 +397,7 @@ function Members({ team }: { team: TeamDetail }) {
               </div>
               <div className="truncate text-xs text-muted-foreground">
                 {m.email ?? ""} · joined {formatWhen(m.joinedAt)}
+                {m.twoFactor !== undefined && (m.twoFactor ? " · two-factor on" : " · no two-factor")}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -744,7 +747,8 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
             </TabsContent>
           )}
           {manager && (
-            <TabsContent value="sso" className="pt-4">
+            <TabsContent value="sso" className="space-y-6 pt-4">
+              <TeamTwoFactor team={team} />
               <TeamSso teamId={team.id} teamName={team.name} />
             </TabsContent>
           )}
@@ -772,10 +776,12 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
 export default function Teams() {
   const [invite, setInvite] = useState<string | null>(() => readParam("invite"));
   const [selected, setSelected] = useState<string | null>(() => readParam("team"));
+  const { user } = useAuth();
   const { data: teams = [], isLoading } = useQuery<TeamSummary[]>({ queryKey: [TEAMS] });
 
   // Fall back to the first team when nothing (or a team you've left) is selected.
-  const current = teams.find((t) => t.id === selected)?.id ?? teams[0]?.id ?? null;
+  const team = teams.find((t) => t.id === selected) ?? teams[0];
+  const current = team?.id ?? null;
 
   const joined = (teamId: string) => {
     dropParam("invite");
@@ -821,7 +827,7 @@ export default function Teams() {
                         aria-current={t.id === current ? "true" : undefined}
                       >
                         <span className="truncate">{t.name}</span>
-                        <span className="text-xs text-muted-foreground">{t.role}</span>
+                        <span className="text-xs text-muted-foreground">{t.locked ? "locked" : t.role}</span>
                       </button>
                     </li>
                   ))}
@@ -832,7 +838,9 @@ export default function Teams() {
           </Card>
 
           <div>
-            {current ? (
+            {team?.locked ? (
+              <LockedTeam key={team.id} team={team} userId={user?.id} onGone={() => setSelected(null)} />
+            ) : current ? (
               <TeamPanel key={current} teamId={current} onGone={() => setSelected(null)} />
             ) : (
               !isLoading && (

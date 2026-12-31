@@ -10,7 +10,7 @@ import { AssetMap } from "@/components/asset-map";
 import { EmptyState } from "@/components/empty-state";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage, type TeamSummary } from "@/lib/teams";
+import { openTeams, serverMessage, type TeamSummary } from "@/lib/teams";
 import { timeAgo } from "@/lib/live-hunts";
 import { cn } from "@/lib/utils";
 import {
@@ -240,7 +240,7 @@ export function AssetsPanel() {
   const queryClient = useQueryClient();
   const [domain, setDomain] = useState("");
   const [scope, setScope] = useState("personal");
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const listKey = [listUrl(scope)];
   const { data, isLoading, isError, refetch } = useQuery<AssetList>({ queryKey: listKey });
   const refresh = () => {

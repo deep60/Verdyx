@@ -358,7 +358,7 @@ pub async fn join_team(
 // ─── Settings ──────────────────────────────────────────────────────
 
 async fn require_manager(state: &AppState, org_id: Uuid, claims: &Claims) -> ApiResult<String> {
-    let role = member_role(state.db.pool(), org_id, claims.sub)
+    let role = member_role(state.db.pool(), org_id, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -1453,7 +1453,9 @@ mod tests {
         // Joining: once, with the role given.
         assert!(join_team(&db, team, member, "viewer").await.unwrap());
         assert!(!join_team(&db, team, member, "admin").await.unwrap());
-        let role = member_role(&db, team, member).await.unwrap();
+        let role = crate::handlers::organization::role_of(&db, team, member)
+            .await
+            .unwrap();
         assert_eq!(role.as_deref(), Some("viewer"));
 
         sqlx::query("DELETE FROM users WHERE id = $1")

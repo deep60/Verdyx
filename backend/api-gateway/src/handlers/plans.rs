@@ -39,7 +39,7 @@ pub async fn team_usage(
     Path(org_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let pool = state.db.pool();
-    member_role(pool, org_id, claims.sub)
+    member_role(pool, org_id, &claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -79,7 +79,7 @@ pub async fn my_usage(State(state): State<AppState>, claims: Claims) -> ApiResul
         "plan": best,
         "limits": { "scansPerMinute": per_minute, "scansPerDay": per_day },
         "usage": { "scansLast24Hours": last_day },
-        "teams": teams.into_iter().map(|(id, name, plan)| json!({
+        "teams": teams.into_iter().filter(|t| !claims.locked_teams.contains(&t.0)).map(|(id, name, plan)| json!({
             "id": id, "name": name, "plan": plan,
         })).collect::<Vec<_>>(),
     })))

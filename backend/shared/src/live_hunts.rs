@@ -15,7 +15,8 @@ pub const MAX_PER_UPLOAD: i64 = 50;
 ///
 /// `$1` is the uploader (NULL for an anonymous upload) and `$2` the team the
 /// upload was saved to (NULL for none). A hunt covers:
-/// - its owner's own uploads, when it has no team;
+/// - its owner's own uploads, when it has no team, except uploads saved to a
+///   team that requires two-factor when the owner doesn't have it;
 /// - its team's uploads, while its owner is still a member.
 ///
 /// So a hunt never sees anyone else's private uploads, and an anonymous
@@ -25,7 +26,11 @@ SELECT h.id, h.rule_text
 FROM live_hunts h
 WHERE h.enabled
   AND (
-        (h.organization_id IS NULL AND $1::uuid IS NOT NULL AND h.user_id = $1)
+        (h.organization_id IS NULL AND $1::uuid IS NOT NULL AND h.user_id = $1
+         AND NOT EXISTS (
+            SELECT 1 FROM organizations o
+            WHERE o.id = $2 AND o.require_two_factor
+              AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = h.user_id AND u.two_factor)))
      OR (h.organization_id IS NOT NULL AND h.organization_id = $2
          AND EXISTS (SELECT 1 FROM organization_members m
                      WHERE m.organization_id = h.organization_id AND m.user_id = h.user_id))

@@ -93,7 +93,7 @@ pub async fn start(
     let summary =
         shared::yara_rules::check(&req.rule).map_err(|m| err(StatusCode::BAD_REQUEST, &m))?;
     if let Some(team) = req.team_id {
-        member_role(state.db.pool(), team, claims.sub)
+        member_role(state.db.pool(), team, &claims)
             .await
             .map_err(db_err)?
             .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -162,9 +162,12 @@ pub async fn start(
 pub async fn list(State(state): State<AppState>, claims: Claims) -> Result<Json<Value>, ApiError> {
     let rows: Vec<JobRow> = sqlx::query_as(&format!(
         "SELECT {JOB_COLUMNS} FROM retrohunt_jobs j LEFT JOIN organizations o ON o.id = j.organization_id
-         WHERE j.user_id = $1 ORDER BY j.created_at DESC LIMIT 50"
+         WHERE j.user_id = $1
+          AND (j.organization_id IS NULL OR j.organization_id <> ALL($2))
+         ORDER BY j.created_at DESC LIMIT 50"
     ))
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_err)?;
@@ -176,10 +179,12 @@ pub async fn list(State(state): State<AppState>, claims: Claims) -> Result<Json<
 async fn load(state: &AppState, claims: &Claims, id: Uuid) -> Result<JobRow, ApiError> {
     sqlx::query_as::<_, JobRow>(&format!(
         "SELECT {JOB_COLUMNS} FROM retrohunt_jobs j LEFT JOIN organizations o ON o.id = j.organization_id
-         WHERE j.id = $1 AND j.user_id = $2"
+         WHERE j.id = $1 AND j.user_id = $2
+          AND (j.organization_id IS NULL OR j.organization_id <> ALL($3))"
     ))
     .bind(id)
     .bind(claims.sub)
+    .bind(&claims.locked_teams)
     .fetch_optional(state.db.pool())
     .await
     .map_err(db_err)?
@@ -201,10 +206,12 @@ pub async fn get(
                WHERE m.job_id = $1
                  AND (s.submitter_id = $2 OR s.organization_id IN
                       (SELECT organization_id FROM organization_members WHERE user_id = $2))
+                 AND (s.organization_id IS NULL OR s.organization_id <> ALL($3))
                ORDER BY s.created_at DESC LIMIT 1000"#,
         )
         .bind(id)
         .bind(claims.sub)
+        .bind(&claims.locked_teams)
         .fetch_all(state.db.pool())
         .await
         .map_err(db_err)?;

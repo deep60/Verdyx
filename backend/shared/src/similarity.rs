@@ -159,17 +159,19 @@ ON CONFLICT (submission_id) DO UPDATE
 /// never listed for anyone.
 ///
 /// `$1` the caller, `$2` the team of a team API key (NULL otherwise),
-/// `$3` whether the caller is an admin.
+/// `$3` whether the caller is an admin, `$5` the teams locked for the caller
+/// because they require two-factor.
 const VISIBLE: &str = r#"
   s.submitter_id <> '00000000-0000-0000-0000-000000000000'
   AND CASE
     WHEN $2::uuid IS NOT NULL THEN s.organization_id = $2
     ELSE $3
-      OR s.submitter_id = $1
       OR EXISTS (SELECT 1 FROM bounties b WHERE b.submission_id = s.id)
-      OR (s.organization_id IS NOT NULL AND EXISTS (
-            SELECT 1 FROM organization_members m
-            WHERE m.organization_id = s.organization_id AND m.user_id = $1))
+      OR ((s.organization_id IS NULL OR s.organization_id <> ALL($5::uuid[]))
+          AND (s.submitter_id = $1
+            OR (s.organization_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM organization_members m
+                WHERE m.organization_id = s.organization_id AND m.user_id = $1))))
   END
 "#;
 
@@ -187,11 +189,11 @@ pub fn recent_candidates_sql() -> String {
     )
 }
 
-/// Visible uploads, other than `$4`, sharing the imphash `$5`, at any age.
+/// Visible uploads, other than `$4`, sharing the imphash `$6`, at any age.
 pub fn imphash_candidates_sql() -> String {
     format!(
         "SELECT {CANDIDATE_COLUMNS} FROM file_similarity f JOIN submissions s ON s.id = f.submission_id
-         WHERE f.submission_id <> $4 AND f.imphash = $5 AND {VISIBLE}
+         WHERE f.submission_id <> $4 AND f.imphash = $6 AND {VISIBLE}
          ORDER BY f.created_at DESC LIMIT 200"
     )
 }

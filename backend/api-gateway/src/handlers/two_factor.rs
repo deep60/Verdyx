@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::handlers::auth::UsAuthResponse;
 use crate::handlers::identity::bearer_map;
 use crate::middleware::auth::Claims;
-use crate::services::audit;
+use crate::services::{audit, team_lock};
 use crate::utils::{ApiError, ApiResult};
 use crate::{ApiResponse, AppState};
 
@@ -68,6 +68,30 @@ async fn call(
     }
     .map_err(|e| ApiError::Internal(format!("user-service unreachable: {e}")))?;
     read(resp).await
+}
+
+/// A call that turns `person`'s two-factor off. Teams that require it lock
+/// first; only a clear refusal opens them again. After any other failure it
+/// may be off, so they stay locked until user-service next says it's on.
+async fn call_off(
+    state: &AppState,
+    headers: &HeaderMap,
+    person: uuid::Uuid,
+    path: &str,
+    body: Value,
+) -> ApiResult<Value> {
+    let pool = state.db.pool();
+    let before = team_lock::turning_off(pool, person)
+        .await
+        .map_err(|e| ApiError::Internal(format!("couldn't record two-factor: {e}")))?;
+    let result = call(state, headers, path, Some(body)).await;
+    if result
+        .as_ref()
+        .is_err_and(|e| !matches!(e, ApiError::Internal(_)))
+    {
+        team_lock::still_on(pool, person, before).await;
+    }
+    result
 }
 
 /// Moves the fresh session out of the body: cookies for the web app,
@@ -152,6 +176,7 @@ pub async fn enable(
         Some(req.body()),
     )
     .await?;
+    team_lock::turned_on(state.db.pool(), claims.sub).await;
     audit::Event::by(&claims, "account.two_factor_enabled")
         .record(state.db.pool())
         .await;
@@ -167,11 +192,12 @@ pub async fn disable(
     Json(req): Json<CodeRequest>,
 ) -> Reply {
     session_only(&claims)?;
-    let body = call(
+    let body = call_off(
         &state,
         &headers,
+        claims.sub,
         "/api/v1/settings/2fa/disable",
-        Some(req.body()),
+        req.body(),
     )
     .await?;
     let used = body
@@ -236,11 +262,12 @@ pub async fn admin_reset(
             "Turn off your own two-factor from your profile".into(),
         ));
     }
-    call(
+    call_off(
         &state,
         &headers,
+        person,
         &format!("/api/v1/admin/users/{person}/2fa/reset"),
-        Some(json!({})),
+        json!({}),
     )
     .await?;
     audit::Event::by(&claims, "account.two_factor_reset")

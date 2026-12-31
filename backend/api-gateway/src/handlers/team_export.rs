@@ -185,7 +185,8 @@ const WHOLE: &[(&str, &str)] = &[
 
 const TEAM_SQL: &str = r#"SELECT row_to_json(t) FROM (
     SELECT id, name, created_by, created_at, scan_retention_days, share_files_with_virustotal,
-           train_on_files, plan, billing_status, billing_interval, billing_period_end
+           train_on_files, plan, billing_status, billing_interval, billing_period_end,
+           require_two_factor
     FROM organizations WHERE id = $1) t"#;
 
 fn err(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
@@ -207,10 +208,7 @@ pub async fn export_team(
     Path(org_id): Path<Uuid>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     let pool = state.db.pool().clone();
-    match member_role(&pool, org_id, claims.sub)
-        .await
-        .map_err(db_err)?
-    {
+    match member_role(&pool, org_id, &claims).await.map_err(db_err)? {
         Some(role) if can_manage(&role) => {}
         Some(_) => {
             return Err(err(

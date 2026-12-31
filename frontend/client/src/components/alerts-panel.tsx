@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/empty-state";
 import { GithubIssuesCard } from "@/components/github-issues-card";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage, type TeamSummary } from "@/lib/teams";
+import { openTeams, serverMessage, type TeamSummary } from "@/lib/teams";
 import { timeAgo } from "@/lib/live-hunts";
 import { cn } from "@/lib/utils";
 import {
@@ -363,7 +363,7 @@ export function AlertsPanel() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState("personal");
-  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"], select: openTeams });
   const listKey = [alertsUrl(scope)];
   const { data, isLoading, isError, refetch } = useQuery<AlertList>({ queryKey: listKey });
   const refresh = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(ALERTS) });

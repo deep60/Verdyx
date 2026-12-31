@@ -54,7 +54,7 @@ async fn scope(
     let Some(team) = team else {
         return Ok((claims.sub, "owner".to_string()));
     };
-    let role = member_role(state.db.pool(), team, claims.sub)
+    let role = member_role(state.db.pool(), team, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;

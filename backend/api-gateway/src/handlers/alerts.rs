@@ -239,7 +239,7 @@ async fn scope(
     let Some(team) = team else {
         return Ok((claims.sub, "owner".to_string()));
     };
-    let role = member_role(state.db.pool(), team, claims.sub)
+    let role = member_role(state.db.pool(), team, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
@@ -336,7 +336,7 @@ pub async fn mark_read(
         None if owner == claims.sub => {}
         None => return Err(not_found()),
         Some(t) => {
-            member_role(pool, t, claims.sub)
+            member_role(pool, t, &claims)
                 .await
                 .map_err(db_err)?
                 .ok_or_else(not_found)?;

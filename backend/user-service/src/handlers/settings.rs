@@ -138,11 +138,15 @@ fn proof(req: CodeRequest) -> Result<Proof, AppError> {
 /// A fresh session for this browser, replacing the stored one, then the email.
 async fn after_change(
     state: &AppState,
+    claims: &Claims,
     user: Uuid,
     notice: Option<Notice>,
 ) -> Result<Value, AppError> {
     let u = state.user_service.get_user_by_id(user).await?;
-    let session = state.user_service.issue_session(&u).await?;
+    let session = state
+        .user_service
+        .issue_session(&u, claims.sso_team)
+        .await?;
     if let Some(n) = notice {
         if let Err(e) = mailer::send_two_factor_notice(&state.config.email, &u.email, n).await {
             tracing::warn!("two-factor email not sent: {e}");
@@ -215,7 +219,7 @@ pub async fn two_factor_enable(
         .await,
     )
     .await?;
-    let session = after_change(&state, user, Some(Notice::On)).await?;
+    let session = after_change(&state, &claims, user, Some(Notice::On)).await?;
     Ok(Json(json!({ "recoveryCodes": codes, "session": session })))
 }
 
@@ -240,7 +244,7 @@ pub async fn two_factor_disable(
         .await,
     )
     .await?;
-    let session = after_change(&state, user, Some(Notice::Off)).await?;
+    let session = after_change(&state, &claims, user, Some(Notice::Off)).await?;
     Ok(Json(json!({ "used": used.as_str(), "session": session })))
 }
 
@@ -265,6 +269,6 @@ pub async fn two_factor_recovery_codes(
         .await,
     )
     .await?;
-    let session = after_change(&state, user, None).await?;
+    let session = after_change(&state, &claims, user, None).await?;
     Ok(Json(json!({ "recoveryCodes": codes, "session": session })))
 }

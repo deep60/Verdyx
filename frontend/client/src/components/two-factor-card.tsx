@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { PasswordInput } from "@/components/ui/password-input";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverMessage } from "@/lib/teams";
+import { serverMessage, type TeamSummary } from "@/lib/teams";
 import {
   STATUS_KEY,
   cleanCode,
@@ -37,6 +37,9 @@ export function TwoFactorCard() {
   const queryClient = useQueryClient();
   const { data } = useQuery<{ data?: TwoFactorStatus }>({ queryKey: STATUS_KEY });
   const status = data?.data;
+  // Teams that lock this person out if it's turned off.
+  const { data: teams = [] } = useQuery<TeamSummary[]>({ queryKey: ["/api/orgs"] });
+  const requiring = teams.filter((t) => t.requireTwoFactor).map((t) => t.name);
 
   const [step, setStep] = useState<Step>("idle");
   const [password, setPassword] = useState("");
@@ -56,7 +59,11 @@ export function TwoFactorCard() {
     setUseRecovery(false);
     setError("");
   };
-  const refresh = () => queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+  // Teams that require two-factor open or lock with it.
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+    queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/orgs") });
+  };
   const fail = (err: unknown) => setError(serverMessage(err, "Please try again."));
   const proof = () => (useRecovery ? { recoveryCode: recovery.trim() } : { code });
 
@@ -185,6 +192,13 @@ export function TwoFactorCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         {error && <p className="text-sm text-destructive">{error}</p>}
+
+        {status && requiring.length > 0 && (step === "off" || !status.enabled) && (
+          <p className="text-sm" data-testid="required-by-teams">
+            {requiring.join(", ")} {requiring.length === 1 ? "requires" : "require"} two-factor sign-in.{" "}
+            {step === "off" ? "Turning it off locks you out until you set it up again." : "Set it up to open the team."}
+          </p>
+        )}
 
         {step === "idle" && status && !status.enabled && (
           <>

@@ -143,6 +143,7 @@ A team always keeps an owner: its last owner can't leave or step down. Someone c
 | `GET /orgs/{id}` | members | The team and its members; owners and admins also see open invitations |
 | `PATCH /orgs/{id}` `{"name"}` | owner, admin | Rename |
 | `DELETE /orgs/{id}` | owner | Delete the team for good, with its scans, their results and files, keys and invitations. Scans with an open bounty posted by the uploader or a team member are kept and go back to the uploader |
+| `PUT /orgs/{id}/two-factor` | owner, admin | `{"required": true}`: require two-factor sign-in. `409` unless you meet the rule yourself. Members without it get `404` from the team until they set it up; `GET /orgs` lists the team with `locked: true` |
 | `GET /orgs/{id}/deletion` | owner | What deleting would do: `scans` deleted, `bountyScans` kept |
 | `PATCH /orgs/{id}/members/{user_id}` `{"role"}` | owner, admin | Change a role |
 | `DELETE /orgs/{id}/members/{user_id}` | owner, admin, or yourself | Remove someone, or leave |
@@ -199,6 +200,7 @@ Both take:
 | `account.two_factor_enabled`, `account.two_factor_disabled` | two-factor sign-in turned on or off (`details.used`: `code` or `recovery`) |
 | `account.recovery_codes_regenerated` | new recovery codes were made |
 | `account.two_factor_reset` | a Verdyx administrator turned someone's two-factor off (actor is the admin, `subject` the person) |
+| `team.two_factor_changed` | the team started or stopped requiring two-factor sign-in (`details.required`) |
 | `api_key.created`, `api_key.revoked` | personal keys (`details`: name, scopes, prefix; never the key) |
 | `team.created`, `team.renamed`, `team.deleted` | |
 | `team.member.role_changed`, `team.member.removed`, `team.member.left` | `subject` is the member |

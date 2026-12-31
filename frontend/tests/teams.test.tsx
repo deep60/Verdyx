@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LockedTeam, RequireDetails } from "@/components/team-two-factor";
 import { DeleteTeamDetails, TeamPanel } from "@/pages/teams";
 import {
   assignableRoles,
@@ -9,6 +10,7 @@ import {
   canScan,
   confirmsName,
   inviteLink,
+  openTeams,
   serverMessage,
   type TeamDetail,
 } from "@/lib/teams";
@@ -110,5 +112,40 @@ describe("team panel", () => {
     expect(html).toContain("/analysis/s1");
     expect(html).toContain("malicious · completed · ana");
     expect(html).toContain("former member");
+  });
+});
+
+describe("teams that require two-factor", () => {
+  const some = {
+    ...team,
+    members: team.members.map((m) => ({ ...m, twoFactor: m.username !== "cy" })),
+  };
+
+  it("keeps locked teams out of the pickers", () => {
+    const row = { name: "x", role: "member" as const, memberCount: 1 };
+    expect(openTeams([{ id: "a", ...row, locked: true }, { id: "b", ...row, locked: false }, { id: "c", ...row }]).map((t) => t.id)).toEqual(["b", "c"]);
+  });
+
+  it("names who will be locked out before turning it on", () => {
+    const html = renderToStaticMarkup(<RequireDetails team={some} />);
+    expect(html).toContain("1 person doesn&#x27;t have it yet");
+    expect(html).toContain("cy");
+    expect(html).not.toContain("ana");
+    const all = { ...some, members: some.members.map((m) => ({ ...m, twoFactor: true })) };
+    expect(renderToStaticMarkup(<RequireDetails team={all} />)).toContain("Everyone in the team already has it");
+  });
+
+  it("says how to open a locked team, and offers SSO only if the team has it", () => {
+    const show = (sso: boolean) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <LockedTeam team={{ id: "t1", name: "Blue Team", role: "member", memberCount: 3, locked: true, sso }} userId="u2" onGone={() => {}} />
+        </QueryClientProvider>,
+      );
+    expect(show(false)).toContain("Blue Team requires two-factor sign-in");
+    expect(show(false)).toContain('href="/profile#account"');
+    expect(show(false)).toContain("Leave team");
+    expect(show(false)).not.toContain("Sign in with SSO");
+    expect(show(true)).toContain("Sign in with SSO");
   });
 });

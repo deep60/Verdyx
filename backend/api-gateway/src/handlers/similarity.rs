@@ -71,6 +71,7 @@ pub async fn get_similar(
         .bind(team_key)
         .bind(is_admin)
         .bind(submission_id)
+        .bind(&claims.locked_teams)
         .fetch_all(pool)
         .await
         .map_err(db_error)?;
@@ -80,6 +81,7 @@ pub async fn get_similar(
             .bind(team_key)
             .bind(is_admin)
             .bind(submission_id)
+            .bind(&claims.locked_teams)
             .bind(imp)
             .fetch_all(pool)
             .await

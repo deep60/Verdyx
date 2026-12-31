@@ -909,7 +909,7 @@ async fn reader(state: &AppState, claims: &Claims, team: Option<Uuid>) -> Result
     let Some(team) = team else {
         return Ok(claims.sub);
     };
-    member_role(state.db.pool(), team, claims.sub)
+    member_role(state.db.pool(), team, claims)
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "team not found"))?;
