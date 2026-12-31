@@ -11,6 +11,7 @@ pub mod database;
 pub mod event_bus;
 pub mod feedback;
 pub mod github_issues;
+pub mod mailbox;
 pub mod mailer;
 pub mod monitoring;
 pub mod oidc;

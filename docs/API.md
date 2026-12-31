@@ -207,7 +207,8 @@ Both take:
 | `retrohunt.started` | a hunt was queued (`details.rules`) |
 | `livehunt.created`, `livehunt.updated`, `livehunt.deleted` | a live hunt was saved (`details.rules`), turned on or off or edited (`details.enabled`, `details.ruleChanged`), or removed |
 | `scan.deleted`, `scan.expired` | deleted by hand, or by retention (`via: system`, `details.count`) |
-| `scan.created` | a signed-in scan (`targetId` is the submission; `teamId` when saved to a team) |
+| `team.mailbox_changed`, `team.mailbox_rotated` | the phishing mailbox was turned on or off (`details.enabled`, `details.replies`), or got a new address |
+| `scan.created` | a signed-in scan (`targetId` is the submission; `teamId` when saved to a team), or an email reported to the phishing mailbox (`via: system`, `details.reportedBy`, `details.senderVerified`) |
 
 ## Your data
 

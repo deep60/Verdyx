@@ -132,7 +132,14 @@ export function describe(e: AuditEvent, viewerId?: string): string {
       return `Disconnected the bucket ${text(d.bucket)}`;
     case "team.storage_scan_requested":
       return `Asked for a scan of ${quoted(d.name)}`.trim();
+    case "team.mailbox_changed":
+      return d.enabled
+        ? `Turned the phishing mailbox on${d.replies === false ? ", without replies" : ""}`
+        : "Turned the phishing mailbox off";
+    case "team.mailbox_rotated":
+      return "Changed the phishing mailbox's address";
     case "scan.created":
+      if (d.reportedBy) return `Scanned an email reported by ${text(d.reportedBy)}`;
       return `Submitted a ${text(d.type) || "new"} scan`;
     default:
       return e.action;

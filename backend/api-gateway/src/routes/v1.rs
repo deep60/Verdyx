@@ -25,6 +25,7 @@ pub fn create_routes(state: AppState) -> Router {
             get(crate::handlers::billing::public_config),
         )
         .route("/billing/webhook", post(crate::handlers::billing::webhook))
+        .route("/mailbox/inbound", post(crate::handlers::mailbox::inbound))
         .route("/chain", get(chain::get_chain))
         .route("/chain/bounties", get(chain::get_chain_bounties));
 
@@ -377,6 +378,14 @@ fn team_routes() -> Router<AppState> {
         .route(
             "/{org_id}/storage/{connection_id}/objects",
             get(crate::handlers::storage::objects),
+        )
+        .route(
+            "/{org_id}/mailbox",
+            get(crate::handlers::mailbox::get_mailbox).put(crate::handlers::mailbox::put_mailbox),
+        )
+        .route(
+            "/{org_id}/mailbox/rotate",
+            post(crate::handlers::mailbox::rotate),
         )
 }
 

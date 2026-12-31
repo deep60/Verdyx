@@ -11,7 +11,7 @@
 export const LEGAL_CONTACT_EMAIL = "privacy@verdyx.dev";
 
 /** Date the current text took effect. Bump it whenever the wording changes. */
-export const LEGAL_UPDATED = "2 December 2026";
+export const LEGAL_UPDATED = "28 December 2026";
 
 export const PRIVACY_META = {
   title: "Privacy policy",
@@ -56,6 +56,10 @@ export function PrivacyContent() {
           <li>
             <strong>What you submit:</strong> the files and web addresses you scan, their hashes, and the results every
             engine produced.
+          </li>
+          <li>
+            <strong>Emails you report:</strong> if you forward an email to a team&apos;s phishing mailbox, the email and
+            the address you sent it from. The team can see both, and we may email you the result.
           </li>
           <li>
             <strong>API keys and webhooks</strong> you create. API keys are stored only as SHA-256 hashes.
@@ -152,9 +156,9 @@ export function PrivacyContent() {
         <p>We share data only with the service providers that run Verdyx, and only for that purpose:</p>
         <ul>
           <li>Oracle Cloud (India) runs the servers that analyse files.</li>
-          <li>Cloudflare serves the website and stores uploaded files (R2).</li>
+          <li>Cloudflare serves the website, stores uploaded files (R2) and receives emails sent to phishing mailboxes.</li>
           <li>The database runs on our own server at Oracle Cloud, and its encrypted backups are stored on Cloudflare R2.</li>
-          <li>Brevo sends account emails, such as password resets.</li>
+          <li>Brevo sends our emails, such as password resets and answers to reported emails.</li>
           <li>
             Stripe handles payments for paid plans: it receives the card and billing details you enter on its page, and
             the team&apos;s name and your email address from us. We never see or store card numbers.

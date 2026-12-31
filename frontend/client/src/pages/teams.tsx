@@ -7,6 +7,7 @@ import { ApiKeysManager } from "@/components/api-keys-manager";
 import { AuditLog } from "@/components/audit-log";
 import { ThreatFeedCard } from "@/components/threat-feed-card";
 import { TeamSso } from "@/components/team-sso";
+import { TeamMailbox } from "@/components/team-mailbox";
 import { TeamStorage } from "@/components/team-storage";
 import { TeamPlan } from "@/components/team-plan";
 import { TeamBilling } from "@/components/team-billing";
@@ -586,6 +587,9 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
             <TabsTrigger value="members">
               <Users className="mr-1 h-3.5 w-3.5" /> Members
             </TabsTrigger>
+            <TabsTrigger value="mailbox">
+              <Mail className="mr-1 h-3.5 w-3.5" /> Phishing mailbox
+            </TabsTrigger>
             {manager && (
               <TabsTrigger value="keys">
                 <KeyRound className="mr-1 h-3.5 w-3.5" /> API keys
@@ -619,6 +623,9 @@ export function TeamPanel({ teamId, onGone }: { teamId: string; onGone: () => vo
                 <Invite team={team} />
               </div>
             )}
+          </TabsContent>
+          <TabsContent value="mailbox" className="pt-4">
+            <TeamMailbox teamId={team.id} teamName={team.name} manager={manager} />
           </TabsContent>
           {manager && (
             <TabsContent value="keys" className="pt-4">
