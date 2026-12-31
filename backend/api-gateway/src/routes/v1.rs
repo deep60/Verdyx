@@ -257,6 +257,7 @@ fn submission_routes(state: AppState) -> Router<AppState> {
         .merge(scans)
         .merge(site_checks)
         .route("/", get(submission::list_submissions))
+        .route("/lookup", post(crate::handlers::lookup::lookup))
         .route(
             "/{submission_id}",
             get(submission::get_submission).delete(crate::handlers::data::delete_scan),

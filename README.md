@@ -79,6 +79,7 @@ A single antivirus engine misses things, and a single "malicious" label doesn't 
 - Single sign-on (OpenID Connect) and SCIM provisioning
 - Append-only audit log, data retention, deletion and full export
 - Signed, retried webhooks; events sent to Splunk and Microsoft Sentinel
+- Packages for Tines, Cortex XSOAR and Splunk SOAR playbooks
 - Scans files as they land in S3, R2, Google Cloud Storage and other S3-compatible buckets
 
 </td>
@@ -246,7 +247,7 @@ docs/            Architecture, API, deployment and operations guides
 - [Architecture](docs/architecture): system design and data flow
 - [API reference](docs/API.md): every route, with examples
 - [Engines](docs/engines): supported engines and the consensus specification
-- [Integrations](docs/integrations): SSO, Splunk, Sentinel, email and cloud storage
+- [Integrations](docs/integrations): SSO, Splunk, Sentinel, SOAR platforms, email and cloud storage
 - [Deployment](docs/deployment) and [operations](docs/operations): running Verdyx in production
 - [Security](docs/security): threat model and incident response
 

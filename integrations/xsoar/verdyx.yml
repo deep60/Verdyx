@@ -1,0 +1,262 @@
+commonfields:
+  id: Verdyx
+  version: -1
+name: Verdyx
+display: Verdyx
+category: Forensics & Malware Analysis
+description: Scan files, emails and links with Verdyx, and check whether your team has already scanned a file or a link.
+detaileddescription: |
+  ### Verdyx
+
+  1. In Verdyx, open your team's page and create an API key with the **read** and **scan** scopes. A team key keeps scans in the team and can't change the account. The key is shown once.
+  2. Paste it into **API key** here and select **Test**.
+
+  `!file` and `!url` only look up scans your key may open. They never upload anything or use scan quota. To scan, run `!verdyx-file-scan` or `!verdyx-url-scan`.
+configuration:
+- display: Server URL
+  name: url
+  type: 0
+  required: true
+  defaultvalue: https://api.verdyx.dev
+- display: ''
+  displaypassword: API key
+  name: credentials
+  type: 9
+  required: true
+  hiddenusername: true
+- display: Source reliability
+  name: integrationReliability
+  type: 15
+  required: false
+  defaultvalue: C - Fairly reliable
+  additionalinfo: How much weight XSOAR gives Verdyx verdicts next to other sources.
+  options:
+  - A+ - 3rd party enrichment
+  - A - Completely reliable
+  - B - Usually reliable
+  - C - Fairly reliable
+  - D - Not usually reliable
+  - E - Unreliable
+  - F - Reliability cannot be judged
+- display: Team ID
+  name: team_id
+  type: 0
+  required: false
+  additionalinfo: Only for a personal API key, to save scans to a team. A team key does that by itself.
+- display: Trust any certificate (not secure)
+  name: insecure
+  type: 8
+  required: false
+- display: Use system proxy settings
+  name: proxy
+  type: 8
+  required: false
+script:
+  type: python
+  subtype: python3
+  dockerimage: demisto/python3:3.12.16.15587674
+  script: ''
+  commands:
+  - name: file
+    description: Says whether a file was already scanned, by SHA-256. Never uploads anything.
+    arguments:
+    - name: file
+      description: SHA-256 hashes to look up. Verdyx doesn't store MD5 or SHA-1, so those come back unknown.
+      default: true
+      isArray: true
+      required: true
+    outputs: &file_outputs
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: File.SHA256
+      description: The SHA-256 of the file.
+      type: String
+    - contextPath: File.Name
+      description: The name the file was scanned under.
+      type: String
+    - contextPath: File.Malicious.Vendor
+      description: For malicious files, the vendor that made the decision.
+      type: String
+    - contextPath: File.Malicious.Description
+      description: For malicious files, why the vendor decided so.
+      type: String
+    - &o_id
+      contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - &o_type
+      contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - &o_status
+      contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - &o_verdict
+      contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - &o_expl
+      contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - &o_mal
+      contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - &o_sus
+      contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - &o_clean
+      contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - &o_total
+      contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - &o_sha
+      contextPath: Verdyx.Scan.SHA256
+      description: The file's SHA-256.
+      type: String
+    - &o_name
+      contextPath: Verdyx.Scan.Filename
+      description: The file's name.
+      type: String
+    - &o_url
+      contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - &o_report
+      contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+  - name: url
+    description: Says whether a link was already scanned. Never opens or scans it.
+    arguments:
+    - name: url
+      description: Links to look up, starting with http:// or https://.
+      default: true
+      isArray: true
+      required: true
+    outputs: &url_outputs
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: URL.Data
+      description: The link.
+      type: String
+    - contextPath: URL.Malicious.Vendor
+      description: For malicious links, the vendor that made the decision.
+      type: String
+    - contextPath: URL.Malicious.Description
+      description: For malicious links, why the vendor decided so.
+      type: String
+    - *o_id
+    - *o_type
+    - *o_status
+    - *o_verdict
+    - *o_expl
+    - *o_mal
+    - *o_sus
+    - *o_clean
+    - *o_total
+    - *o_url
+    - *o_report
+  - name: verdyx-file-scan
+    description: Uploads a file or an .eml email to Verdyx and waits for the verdict. Uses scan quota.
+    polling: true
+    arguments:
+    - name: entry_id
+      description: The War Room entry ID of the file.
+      required: true
+    - &a_interval
+      name: interval_in_seconds
+      description: How often to check, in seconds. At least 10.
+      defaultValue: '30'
+    - &a_timeout
+      name: timeout_in_seconds
+      description: How long to wait. The scan keeps running after that; read it with verdyx-scan-get.
+      defaultValue: '900'
+    - &a_scan
+      name: scan_id
+      description: The running scan, between checks.
+      hidden: true
+    - &a_hide
+      name: hide_polling_output
+      description: Hides the messages between checks.
+      hidden: true
+    outputs: *file_outputs
+  - name: verdyx-url-scan
+    description: Scans a link with Verdyx and waits for the verdict. Uses scan quota.
+    polling: true
+    arguments:
+    - name: url
+      description: The link, starting with http:// or https://.
+      required: true
+    - *a_interval
+    - *a_timeout
+    - *a_scan
+    - *a_hide
+    outputs: *url_outputs
+  - name: verdyx-scan-get
+    description: Gets a scan's status and, once it completes, its verdict and each engine's result.
+    arguments:
+    - name: scan_id
+      description: The scan's ID.
+      required: true
+    outputs:
+    - *o_id
+    - *o_type
+    - *o_status
+    - *o_verdict
+    - *o_expl
+    - *o_mal
+    - *o_sus
+    - *o_clean
+    - *o_total
+    - *o_sha
+    - *o_name
+    - *o_url
+    - *o_report
+    - contextPath: Verdyx.Scan.FailureReason
+      description: Why the scan failed, if it did.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Name
+      description: The engine's name.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Verdict
+      description: What the engine said.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Vote
+      description: Whether its verdict counted.
+      type: String
+fromversion: 6.5.0
+tests:
+- No tests (auto formatted)

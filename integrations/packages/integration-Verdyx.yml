@@ -1,0 +1,751 @@
+commonfields:
+  id: Verdyx
+  version: -1
+name: Verdyx
+display: Verdyx
+category: Forensics & Malware Analysis
+description: Scan files, emails and links with Verdyx, and check whether your team has already scanned a file or a link.
+detaileddescription: |
+  ### Verdyx
+
+  1. In Verdyx, open your team's page and create an API key with the **read** and **scan** scopes. A team key keeps scans in the team and can't change the account. The key is shown once.
+  2. Paste it into **API key** here and select **Test**.
+
+  `!file` and `!url` only look up scans your key may open. They never upload anything or use scan quota. To scan, run `!verdyx-file-scan` or `!verdyx-url-scan`.
+configuration:
+- display: Server URL
+  name: url
+  type: 0
+  required: true
+  defaultvalue: https://api.verdyx.dev
+- display: ''
+  displaypassword: API key
+  name: credentials
+  type: 9
+  required: true
+  hiddenusername: true
+- display: Source reliability
+  name: integrationReliability
+  type: 15
+  required: false
+  defaultvalue: C - Fairly reliable
+  additionalinfo: How much weight XSOAR gives Verdyx verdicts next to other sources.
+  options:
+  - A+ - 3rd party enrichment
+  - A - Completely reliable
+  - B - Usually reliable
+  - C - Fairly reliable
+  - D - Not usually reliable
+  - E - Unreliable
+  - F - Reliability cannot be judged
+- display: Team ID
+  name: team_id
+  type: 0
+  required: false
+  additionalinfo: Only for a personal API key, to save scans to a team. A team key does that by itself.
+- display: Trust any certificate (not secure)
+  name: insecure
+  type: 8
+  required: false
+- display: Use system proxy settings
+  name: proxy
+  type: 8
+  required: false
+script:
+  type: python
+  subtype: python3
+  dockerimage: demisto/python3:3.12.16.15587674
+  script: |
+    import demistomock as demisto
+    from CommonServerPython import *  # noqa: F403
+    from CommonServerUserPython import *  # noqa: F403
+
+    import os
+    import re
+    from urllib.parse import quote
+
+    VENDOR = "Verdyx"
+    VERSION = "1.0.0"
+    NO_SHA256 = "Verdyx looks up files by SHA-256 only."
+    SCORES = {
+        "malicious": Common.DBotScore.BAD,
+        "suspicious": Common.DBotScore.SUSPICIOUS,
+        "clean": Common.DBotScore.GOOD,
+    }
+    FINISHED = ("completed", "failed")
+    MAX_FILE = 100 * 1024 * 1024
+
+
+    class Client(BaseClient):
+        def __init__(self, base_url, api_key, verify, proxy, team_id=None, reliability=None):
+            api_key = api_key.strip()
+            # Checked here because the HTTP library quotes a bad header in its error.
+            if not re.match(r"^[A-Za-z0-9_]+\Z", api_key):
+                raise DemistoException("The API key is empty or has characters a Verdyx key can't have. Paste it again.")
+            super().__init__(
+                base_url=base_url.rstrip("/") + "/api/v1",
+                verify=verify,
+                proxy=proxy,
+                headers={"X-API-Key": api_key, "Accept": "application/json", "User-Agent": "verdyx-xsoar/" + VERSION},
+            )
+            self.team_id = team_id
+            self.reliability = reliability
+
+        def read(self, method, path, **kwargs):
+            """A request that changes nothing, so it's safe to repeat."""
+            return self._http_request(
+                method, path, timeout=60, retries=3, backoff_factor=1, status_list_to_retry=[429, 502, 503, 504],
+                error_handler=raise_api_error, **kwargs)
+
+        def lookup(self, **what):
+            return self.read("POST", "/submissions/lookup", json_data=what).get("scan")
+
+        def submit(self, fields, files=None):
+            if self.team_id:
+                fields["organizationId"] = self.team_id
+            # Not retried: a retry after a lost answer could scan twice.
+            # Text fields go as (None, value) so a link is multipart too.
+            parts = {k: (None, v) for k, v in fields.items()}
+            parts.update(files or {})
+            return self._http_request(
+                "POST", "/submissions/file", files=parts, timeout=300, error_handler=raise_api_error)["id"]
+
+        def scan(self, scan_id):
+            return self.read("GET", "/submissions/" + quote(scan_id, safe=""))
+
+        def consensus(self, scan_id):
+            try:
+                return self.read("GET", "/submissions/{}/consensus".format(quote(scan_id, safe="")))
+            except DemistoException as e:
+                # Completed, but no engine gave an answer.
+                if e.res is not None and e.res.status_code == 404:
+                    return {}
+                raise
+
+        def engines(self, scan_id):
+            return self.read("GET", "/submissions/{}/analyses".format(quote(scan_id, safe="")))
+
+
+    def raise_api_error(res):
+        hints = {
+            401: "the API key is missing, revoked or expired",
+            403: "the API key isn't allowed to do this; it needs the read and scan scopes",
+            404: "not found, or not visible to this API key",
+            413: "the file is larger than the 100 MB limit",
+            429: "rate limited, or the team's scan quota is used up",
+        }
+        try:
+            detail = res.json().get("message") or res.json().get("error")
+        except (ValueError, AttributeError):
+            detail = None
+        text = ": ".join(str(p) for p in (hints.get(res.status_code), detail) if p) or "request failed"
+        raise DemistoException("Verdyx answered HTTP {}: {}".format(res.status_code, text), res=res)
+
+
+    # ── Results ──────────────────────────────────────────────────────────────
+
+
+    def verdict_of(status, value):
+        """Only a completed scan has a verdict. Anything else is unknown, never clean."""
+        value = str(value or "unknown").lower()
+        value = "clean" if value == "benign" else value
+        return value if status == "completed" and value in SCORES else "unknown"
+
+
+    def scan_context(scan_id, status, details, consensus, report_url):
+        return remove_empty_elements({
+            "ID": scan_id,
+            "Type": details.get("type"),
+            "Status": status,
+            "Verdict": verdict_of(status, consensus.get("finalVerdict")),
+            "Explanation": consensus.get("explanation"),
+            "MaliciousVotes": consensus.get("maliciousVotes"),
+            "SuspiciousVotes": consensus.get("suspiciousVotes"),
+            "CleanVotes": consensus.get("cleanVotes"),
+            "TotalVotes": consensus.get("totalVotes"),
+            "SHA256": details.get("sha256"),
+            "Filename": details.get("filename"),
+            "URL": details.get("url"),
+            "FailureReason": details.get("failureReason"),
+            "ReportURL": report_url,
+        })
+
+
+    def from_lookup(scan):
+        return scan_context(scan["submissionId"], scan["status"], scan, dict(scan, finalVerdict=scan.get("verdict")),
+                            scan.get("reportUrl"))
+
+
+    def load_scan(client, scan_id):
+        """A scan's context, and its raw answers."""
+        raw = client.scan(scan_id)
+        status = str(raw.get("analysisStatus") or raw.get("status") or "pending").lower()
+        consensus = client.consensus(scan_id) if status == "completed" else {}
+        link = raw.get("url")
+        details = {
+            "type": raw.get("submissionType"),
+            "url": link,
+            # For a link the stored hash and name are of its text, not of a file.
+            "sha256": None if link else raw.get("fileHash"),
+            "filename": None if link else raw.get("originalFilename"),
+            "failureReason": raw.get("failureReason"),
+        }
+        context = scan_context(scan_id, status, details, consensus, "https://verdyx.dev/analysis/" + quote(scan_id, safe=""))
+        return context, {"submission": raw, "consensus": consensus}
+
+
+    def indicator(client, value, kind, context, message=None):
+        """XSOAR's own score for a file or link. `context` is None when nothing was found."""
+        verdict = (context or {}).get("Verdict", "unknown")
+        score = SCORES.get(verdict, Common.DBotScore.NONE)
+        if not context:
+            message = message or "No results found"
+        elif score == Common.DBotScore.NONE:
+            message = "The scan has no verdict (status: {}).".format(context["Status"])
+        bad = score == Common.DBotScore.BAD
+        dbot = Common.DBotScore(
+            indicator=value, indicator_type=kind, integration_name=VENDOR, score=score, reliability=client.reliability,
+            malicious_description=((context or {}).get("Explanation") or "Verdyx found it malicious.") if bad else None,
+            message=message)
+        if kind == DBotScoreType.URL:
+            return Common.URL(url=value, dbot_score=dbot)
+        hash_type = get_hash_type(value)
+        known = {hash_type: value} if hash_type != "Unknown" else {}
+        return Common.File(dbot_score=dbot, name=(context or {}).get("Filename"), **known)
+
+
+    def result(context, raw, found=None):
+        votes = "{} malicious, {} suspicious, {} clean".format(
+            context.get("MaliciousVotes", 0), context.get("SuspiciousVotes", 0), context.get("CleanVotes", 0))
+        row = {
+            "Verdict": context["Verdict"], "Status": context["Status"],
+            "Votes": votes if context["Status"] == "completed" else None,
+            "Target": context.get("URL") or context.get("Filename"), "SHA256": context.get("SHA256"),
+            "Why": context.get("Explanation") or context.get("FailureReason"),
+            "Report": context.get("ReportURL"), "Scan ID": context["ID"],
+        }
+        return CommandResults(
+            outputs_prefix="Verdyx.Scan", outputs_key_field="ID", outputs=context, raw_response=raw, indicator=found,
+            readable_output=tableToMarkdown("Verdyx scan", row, headers=list(row), removeNull=True, url_keys=["Report"]))
+
+
+    # ── Commands ─────────────────────────────────────────────────────────────
+
+
+    def test_module(client):
+        # Any well-formed hash proves the key works and can read.
+        client.lookup(sha256="0" * 64)
+        return "ok"
+
+
+    def not_found(client, value, kind, why=None):
+        text = "Verdyx: {} hasn't been scanned by you or your team.".format(value) if why is None else "Verdyx: {}: {}".format(
+            value, why)
+        return CommandResults(readable_output=text, indicator=indicator(client, value, kind, None, why))
+
+
+    def file_command(client, args):
+        out = []
+        for value in argToList(args.get("file")):
+            value = value.strip()
+            if not re.match(r"^[0-9a-fA-F]{64}$", value):
+                out.append(not_found(client, value, DBotScoreType.FILE, NO_SHA256))
+                continue
+            scan = client.lookup(sha256=value)
+            if not scan:
+                out.append(not_found(client, value, DBotScoreType.FILE))
+                continue
+            context = from_lookup(scan)
+            out.append(result(context, scan, indicator(client, value, DBotScoreType.FILE, context)))
+        return out
+
+
+    def split_links(value):
+        """Links may hold commas, so text is split only where another link starts."""
+        if isinstance(value, str) and not value.strip().startswith("["):
+            value = re.split(r",(?=\s*https?://)", value, flags=re.I)
+        return [v.strip() for v in argToList(value) if v.strip()]
+
+
+    def url_command(client, args):
+        out = []
+        for value in split_links(args.get("url")):
+            try:
+                scan = client.lookup(url=value)
+            except DemistoException as e:
+                # One odd link in a list shouldn't lose the others.
+                if e.res is not None and e.res.status_code == 400:
+                    out.append(not_found(client, value, DBotScoreType.URL, "Not an http or https link Verdyx can look up."))
+                    continue
+                raise
+            if not scan:
+                out.append(not_found(client, value, DBotScoreType.URL))
+                continue
+            context = from_lookup(scan)
+            out.append(result(context, scan, indicator(client, value, DBotScoreType.URL, context)))
+        return out
+
+
+    def submit_file(client, args):
+        found = demisto.getFilePath(args["entry_id"])
+        name = found.get("name") or "upload.bin"
+        size = os.path.getsize(found["path"])
+        if not size:
+            raise DemistoException("The file is empty.")
+        if size > MAX_FILE:
+            raise DemistoException("The file is larger than the 100 MB limit.")
+        with open(found["path"], "rb") as f:
+            # The name goes in its own field too: some HTTP libraries encode a
+            # non-English one in a form the API doesn't read.
+            return client.submit({"filename": name}, {"file": (name, f, "application/octet-stream")})
+
+
+    def submit_url(client, args):
+        link = args["url"].strip()
+        if not re.match(r"^https?://", link, re.I):
+            raise DemistoException("The link must start with http:// or https://.")
+        return client.submit({"url": link})
+
+
+    def scan_command(client, args, name, submit):
+        """Submits on the first run, then checks until the scan finishes."""
+        interval = max(arg_to_number(args.get("interval_in_seconds")) or 30, 10)
+        timeout = arg_to_number(args.get("timeout_in_seconds")) or 900
+
+        def step(args, client):
+            first = not args.get("scan_id")
+            scan_id = submit(client, args) if first else args["scan_id"]
+            if first:
+                context, raw = {"ID": scan_id, "Status": "pending", "Verdict": "unknown"}, {}
+            else:
+                context, raw = load_scan(client, scan_id)
+            if context["Status"] not in FINISHED:
+                # The ID is in the context from the start, so a playbook that
+                # times out can still read the scan later.
+                partial = CommandResults(
+                    outputs_prefix="Verdyx.Scan", outputs_key_field="ID", outputs=context,
+                    readable_output="Verdyx is scanning. Scan ID: " + scan_id) if first else None
+                return PollResult(response=None, continue_to_poll=True, args_for_next_run=dict(args, scan_id=scan_id),
+                                  partial_result=partial)
+            return PollResult(response=result(context, raw, scanned_indicator(client, context)))
+
+        return polling_function(name=name, interval=interval, timeout=timeout, requires_polling_arg=False)(step)(args, client)
+
+
+    def scanned_indicator(client, context):
+        if context.get("URL"):
+            return indicator(client, context["URL"], DBotScoreType.URL, context)
+        if context.get("SHA256"):
+            return indicator(client, context["SHA256"], DBotScoreType.FILE, context)
+        return None
+
+
+    def scan_get_command(client, args):
+        context, raw = load_scan(client, args["scan_id"].strip())
+        if context["Status"] == "completed":
+            raw["analyses"] = client.engines(context["ID"])
+            context["Engines"] = [
+                {"Name": (a.get("engine") or {}).get("name"), "Verdict": a.get("verdict"), "Vote": a.get("vote")}
+                for a in raw["analyses"]]
+        return result(context, raw, scanned_indicator(client, context))
+
+
+    def main():
+        params, args, command = demisto.params(), demisto.args(), demisto.command()
+        try:
+            client = Client(
+                base_url=params.get("url") or "https://api.verdyx.dev",
+                api_key=(params.get("credentials") or {}).get("password") or "",
+                verify=not argToBoolean(params.get("insecure") or False),
+                proxy=argToBoolean(params.get("proxy") or False),
+                team_id=params.get("team_id"),
+                reliability=DBotScoreReliability.get_dbot_score_reliability_from_str(
+                    params.get("integrationReliability") or DBotScoreReliability.C),
+            )
+            if command == "test-module":
+                return_results(test_module(client))
+            elif command == "file":
+                return_results(file_command(client, args))
+            elif command == "url":
+                return_results(url_command(client, args))
+            elif command == "verdyx-file-scan":
+                return_results(scan_command(client, args, command, submit_file))
+            elif command == "verdyx-url-scan":
+                return_results(scan_command(client, args, command, submit_url))
+            elif command == "verdyx-scan-get":
+                return_results(scan_get_command(client, args))
+            else:
+                raise NotImplementedError("Command {} isn't implemented.".format(command))
+        except Exception as e:
+            return_error("Verdyx: {}".format(e))
+
+
+    if __name__ in ("__main__", "__builtin__", "builtins"):
+        main()
+  commands:
+  - name: file
+    description: Says whether a file was already scanned, by SHA-256. Never uploads anything.
+    arguments:
+    - name: file
+      description: SHA-256 hashes to look up. Verdyx doesn't store MD5 or SHA-1, so those come back unknown.
+      default: true
+      isArray: true
+      required: true
+    outputs:
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: File.SHA256
+      description: The SHA-256 of the file.
+      type: String
+    - contextPath: File.Name
+      description: The name the file was scanned under.
+      type: String
+    - contextPath: File.Malicious.Vendor
+      description: For malicious files, the vendor that made the decision.
+      type: String
+    - contextPath: File.Malicious.Description
+      description: For malicious files, why the vendor decided so.
+      type: String
+    - contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - contextPath: Verdyx.Scan.SHA256
+      description: The file's SHA-256.
+      type: String
+    - contextPath: Verdyx.Scan.Filename
+      description: The file's name.
+      type: String
+    - contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+  - name: url
+    description: Says whether a link was already scanned. Never opens or scans it.
+    arguments:
+    - name: url
+      description: Links to look up, starting with http:// or https://.
+      default: true
+      isArray: true
+      required: true
+    outputs:
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: URL.Data
+      description: The link.
+      type: String
+    - contextPath: URL.Malicious.Vendor
+      description: For malicious links, the vendor that made the decision.
+      type: String
+    - contextPath: URL.Malicious.Description
+      description: For malicious links, why the vendor decided so.
+      type: String
+    - contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+  - name: verdyx-file-scan
+    description: Uploads a file or an .eml email to Verdyx and waits for the verdict. Uses scan quota.
+    polling: true
+    arguments:
+    - name: entry_id
+      description: The War Room entry ID of the file.
+      required: true
+    - name: interval_in_seconds
+      description: How often to check, in seconds. At least 10.
+      defaultValue: '30'
+    - name: timeout_in_seconds
+      description: How long to wait. The scan keeps running after that; read it with verdyx-scan-get.
+      defaultValue: '900'
+    - name: scan_id
+      description: The running scan, between checks.
+      hidden: true
+    - name: hide_polling_output
+      description: Hides the messages between checks.
+      hidden: true
+    outputs:
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: File.SHA256
+      description: The SHA-256 of the file.
+      type: String
+    - contextPath: File.Name
+      description: The name the file was scanned under.
+      type: String
+    - contextPath: File.Malicious.Vendor
+      description: For malicious files, the vendor that made the decision.
+      type: String
+    - contextPath: File.Malicious.Description
+      description: For malicious files, why the vendor decided so.
+      type: String
+    - contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - contextPath: Verdyx.Scan.SHA256
+      description: The file's SHA-256.
+      type: String
+    - contextPath: Verdyx.Scan.Filename
+      description: The file's name.
+      type: String
+    - contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+  - name: verdyx-url-scan
+    description: Scans a link with Verdyx and waits for the verdict. Uses scan quota.
+    polling: true
+    arguments:
+    - name: url
+      description: The link, starting with http:// or https://.
+      required: true
+    - name: interval_in_seconds
+      description: How often to check, in seconds. At least 10.
+      defaultValue: '30'
+    - name: timeout_in_seconds
+      description: How long to wait. The scan keeps running after that; read it with verdyx-scan-get.
+      defaultValue: '900'
+    - name: scan_id
+      description: The running scan, between checks.
+      hidden: true
+    - name: hide_polling_output
+      description: Hides the messages between checks.
+      hidden: true
+    outputs:
+    - contextPath: DBotScore.Indicator
+      description: The indicator that was tested.
+      type: String
+    - contextPath: DBotScore.Type
+      description: The indicator type.
+      type: String
+    - contextPath: DBotScore.Vendor
+      description: The vendor used to calculate the score.
+      type: String
+    - contextPath: DBotScore.Score
+      description: The actual score.
+      type: Number
+    - contextPath: DBotScore.Reliability
+      description: Reliability of the source providing the intelligence data.
+      type: String
+    - contextPath: URL.Data
+      description: The link.
+      type: String
+    - contextPath: URL.Malicious.Vendor
+      description: For malicious links, the vendor that made the decision.
+      type: String
+    - contextPath: URL.Malicious.Description
+      description: For malicious links, why the vendor decided so.
+      type: String
+    - contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+  - name: verdyx-scan-get
+    description: Gets a scan's status and, once it completes, its verdict and each engine's result.
+    arguments:
+    - name: scan_id
+      description: The scan's ID.
+      required: true
+    outputs:
+    - contextPath: Verdyx.Scan.ID
+      description: The scan's ID.
+      type: String
+    - contextPath: Verdyx.Scan.Type
+      description: file, email or url.
+      type: String
+    - contextPath: Verdyx.Scan.Status
+      description: pending, analyzing, completed or failed.
+      type: String
+    - contextPath: Verdyx.Scan.Verdict
+      description: malicious, suspicious, clean or unknown. Unknown until the scan completes.
+      type: String
+    - contextPath: Verdyx.Scan.Explanation
+      description: Why the verdict was reached.
+      type: String
+    - contextPath: Verdyx.Scan.MaliciousVotes
+      description: Engines that voted malicious.
+      type: Number
+    - contextPath: Verdyx.Scan.SuspiciousVotes
+      description: Engines that voted suspicious.
+      type: Number
+    - contextPath: Verdyx.Scan.CleanVotes
+      description: Engines that voted clean.
+      type: Number
+    - contextPath: Verdyx.Scan.TotalVotes
+      description: Engines that voted.
+      type: Number
+    - contextPath: Verdyx.Scan.SHA256
+      description: The file's SHA-256.
+      type: String
+    - contextPath: Verdyx.Scan.Filename
+      description: The file's name.
+      type: String
+    - contextPath: Verdyx.Scan.URL
+      description: The scanned link.
+      type: String
+    - contextPath: Verdyx.Scan.ReportURL
+      description: The report on verdyx.dev.
+      type: String
+    - contextPath: Verdyx.Scan.FailureReason
+      description: Why the scan failed, if it did.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Name
+      description: The engine's name.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Verdict
+      description: What the engine said.
+      type: String
+    - contextPath: Verdyx.Scan.Engines.Vote
+      description: Whether its verdict counted.
+      type: String
+fromversion: 6.5.0
+tests:
+- No tests (auto formatted)
+image: data:image/png;base64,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

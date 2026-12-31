@@ -160,7 +160,7 @@ ON CONFLICT (submission_id) DO UPDATE
 ///
 /// `$1` the caller, `$2` the team of a team API key (NULL otherwise),
 /// `$3` whether the caller is an admin.
-const VISIBLE: &str = r#"
+pub const VISIBLE: &str = r#"
   s.submitter_id <> '00000000-0000-0000-0000-000000000000'
   AND CASE
     WHEN $2::uuid IS NOT NULL THEN s.organization_id = $2

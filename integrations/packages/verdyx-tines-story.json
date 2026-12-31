@@ -1,0 +1,1226 @@
+{
+  "schema_version": 27,
+  "standard_lib_version": 85,
+  "action_runtime_version": 64,
+  "name": "Verdyx",
+  "description": "Check hashes, links and files with Verdyx. Needs a text credential named verdyx_api_key. Guide: https://github.com/deep60/Verdyx/blob/main/docs/integrations/tines.md",
+  "guid": "731ba5f9cf9443a7428214aac3bb88fd",
+  "slug": "verdyx",
+  "agents": [
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Hash to check",
+      "disabled": false,
+      "description": "Edit this value, or connect your own trigger here and point the value at its event. Only SHA-256 is supported.",
+      "guid": "ec9321e5587fc13368cfdd3c77b0232a",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Look up hash",
+      "disabled": false,
+      "description": null,
+      "guid": "b53ec434c9e0ec4b9d138c47e7f615ba",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/lookup",
+        "content_type": "application_json",
+        "method": "post",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always",
+        "payload": {
+          "sha256": "<<hash_to_check.sha256>>"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Hash result",
+      "disabled": false,
+      "description": "verdict is malicious, suspicious, clean or unknown.",
+      "guid": "c8f100dbf5adf38be9d76304388848ad",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "found": "=look_up_hash.body.found",
+          "verdict": "=DEFAULT(look_up_hash.body.scan.verdict, \"unknown\")",
+          "explanation": "=look_up_hash.body.scan.explanation",
+          "report_url": "=look_up_hash.body.scan.reportUrl",
+          "error": "=DEFAULT(look_up_hash.body.message, look_up_hash.body.error, \"\")"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Link to check",
+      "disabled": false,
+      "description": "Edit this value, or connect your own trigger here and point the value at its event.",
+      "guid": "7cef67c9b1de84f05ffab6d2b1c360ed",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "url": "https://example.com/"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Look up link",
+      "disabled": false,
+      "description": null,
+      "guid": "c24a717f47db7719cc8d243d566f9748",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/lookup",
+        "content_type": "application_json",
+        "method": "post",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always",
+        "payload": {
+          "url": "<<link_to_check.url>>"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link already scanned",
+      "disabled": false,
+      "description": null,
+      "guid": "a67daba6b363d21a054fca947cc48913",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "known",
+            "path": "<<IF(DEFAULT(look_up_link.body.scan.verdict, \"unknown\") = \"unknown\", \"new\", \"known\")>>"
+          },
+          {
+            "type": "field==value",
+            "value": "200",
+            "path": "<<look_up_link.status>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link is new",
+      "disabled": false,
+      "description": null,
+      "guid": "0cc05d8f3f554c650b6e9c74da8c3d55",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "new",
+            "path": "<<IF(DEFAULT(look_up_link.body.scan.verdict, \"unknown\") = \"unknown\", \"new\", \"known\")>>"
+          },
+          {
+            "type": "field==value",
+            "value": "200",
+            "path": "<<look_up_link.status>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link lookup refused",
+      "disabled": false,
+      "description": null,
+      "guid": "c1e3eb65332b5c3d4c5fd4ed0a5652c8",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field!=value",
+            "value": "200",
+            "path": "<<look_up_link.status>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Scan link",
+      "disabled": false,
+      "description": null,
+      "guid": "f6a915090af6b6bca0e1975b5912befd",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/file",
+        "content_type": "data",
+        "method": "post",
+        "payload": {
+          "url": "<<link_to_check.url>>"
+        },
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "timeout": 300,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link scan started",
+      "disabled": false,
+      "description": null,
+      "guid": "8eb30bc806bba1b2df8b3c258114a303",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "true",
+            "path": "<<IS_PRESENT(scan_link.body.id)>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link scan refused",
+      "disabled": false,
+      "description": null,
+      "guid": "2beaba8dc237d2c5020eb075871acb58",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "false",
+            "path": "<<IS_PRESENT(scan_link.body.id)>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Wait for link scan",
+      "disabled": false,
+      "description": null,
+      "guid": "e235c13b558552cd9b4bc79f50b133d5",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "delay",
+        "seconds": "15"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Get link scan",
+      "disabled": false,
+      "description": null,
+      "guid": "832d89b70e41ebb2e2f97b78f73ef745",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/<<scan_link.body.id>>",
+        "content_type": "application_json",
+        "method": "get",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Link scan state",
+      "disabled": false,
+      "description": null,
+      "guid": "13ccdbfdedb088c137115dd3942eede0",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "state": "=IF(get_link_scan.body.analysisStatus = \"completed\", \"done\", IF(get_link_scan.body.analysisStatus = \"failed\", \"stopped\", IF(DATE_DIFF(scan_link.body.created_at, NOW()).minutes > 20, \"stopped\", \"waiting\")))"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link still scanning",
+      "disabled": false,
+      "description": null,
+      "guid": "1bb47721c35f5b4439e0516cf4b6c1aa",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "waiting",
+            "path": "<<link_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link scan done",
+      "disabled": false,
+      "description": null,
+      "guid": "b2ecd66487f298ef02e1abe47e8a804a",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "done",
+            "path": "<<link_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "Link scan stopped",
+      "disabled": false,
+      "description": null,
+      "guid": "d1706de936e928886e30d06e8447599f",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "stopped",
+            "path": "<<link_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Get link verdict",
+      "disabled": false,
+      "description": null,
+      "guid": "b6b09169ba8fc8f3f2f264d07f72ba25",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/<<scan_link.body.id>>/consensus",
+        "content_type": "application_json",
+        "method": "get",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Link result",
+      "disabled": false,
+      "description": "verdict is malicious, suspicious, clean or unknown. Unknown means no verdict yet, not safe.",
+      "guid": "97b002d7fd24ae84e94149d6a5997efc",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "url": "=link_to_check.url",
+          "scan_id": "=DEFAULT(scan_link.body.id, look_up_link.body.scan.submissionId)",
+          "verdict": "=DEFAULT(get_link_verdict.body.finalVerdict, look_up_link.body.scan.verdict, \"unknown\")",
+          "explanation": "=DEFAULT(get_link_verdict.body.explanation, look_up_link.body.scan.explanation, \"\")",
+          "report_url": "https://verdyx.dev/analysis/<<DEFAULT(scan_link.body.id, look_up_link.body.scan.submissionId)>>",
+          "error": "=DEFAULT(look_up_link.body.message, look_up_link.body.error, scan_link.body.message, scan_link.body.error, \"\")"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "File to scan",
+      "disabled": false,
+      "description": "Edit this value, or connect your own trigger here and point the value at its event. The file goes in as base64. Name an email .eml to scan its attachments and links.",
+      "guid": "9262181b7b6417a2057b6b4c6b7b218e",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "filename": "hello.txt",
+          "base64": "SGVsbG8gZnJvbSBUaW5lcw=="
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Scan file",
+      "disabled": false,
+      "description": null,
+      "guid": "331b86767fffe1838489cc1c68ea5511",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/file",
+        "content_type": "data",
+        "method": "post",
+        "payload": {
+          "filename": "<<file_to_scan.filename>>",
+          "file": {
+            "contents": "<<BASE64_DECODE(file_to_scan.base64)>>",
+            "filename": "<<file_to_scan.filename>>"
+          }
+        },
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "timeout": 300,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "File scan started",
+      "disabled": false,
+      "description": null,
+      "guid": "b95f2f427b8d3cc00df8593a37d22c1d",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "true",
+            "path": "<<IS_PRESENT(scan_file.body.id)>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "File scan refused",
+      "disabled": false,
+      "description": null,
+      "guid": "febb594667e5fedcc5fda7733db8cdd9",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "false",
+            "path": "<<IS_PRESENT(scan_file.body.id)>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "Wait for file scan",
+      "disabled": false,
+      "description": null,
+      "guid": "6e022045cfa0ab90328f4185cb8ed0f6",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "delay",
+        "seconds": "15"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Get file scan",
+      "disabled": false,
+      "description": null,
+      "guid": "67415ecad74de39d4a40ff7e4a954eb0",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/<<scan_file.body.id>>",
+        "content_type": "application_json",
+        "method": "get",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "File scan state",
+      "disabled": false,
+      "description": null,
+      "guid": "2b821ef6fb107ec3a096929603d8c58b",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "state": "=IF(get_file_scan.body.analysisStatus = \"completed\", \"done\", IF(get_file_scan.body.analysisStatus = \"failed\", \"stopped\", IF(DATE_DIFF(scan_file.body.created_at, NOW()).minutes > 20, \"stopped\", \"waiting\")))"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "File still scanning",
+      "disabled": false,
+      "description": null,
+      "guid": "cf83d2bbde66ca8e6c7131d3b4dd7f2f",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "waiting",
+            "path": "<<file_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "File scan done",
+      "disabled": false,
+      "description": null,
+      "guid": "e797725d6b53096c859aa4bec5945b81",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "done",
+            "path": "<<file_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "File scan stopped",
+      "disabled": false,
+      "description": null,
+      "guid": "be9afcd53decca4b979eeb36759665e3",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "rules": [
+          {
+            "type": "field==value",
+            "value": "stopped",
+            "path": "<<file_scan_state.state>>"
+          }
+        ]
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null
+    },
+    {
+      "type": "Agents::HTTPRequestAgent",
+      "name": "Get file verdict",
+      "disabled": false,
+      "description": null,
+      "guid": "f6a6e5901221e0683615ba0475a9292e",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "url": "https://api.verdyx.dev/api/v1/submissions/<<scan_file.body.id>>/consensus",
+        "content_type": "application_json",
+        "method": "get",
+        "headers": {
+          "X-API-Key": "<<CREDENTIAL.verdyx_api_key>>",
+          "User-Agent": "verdyx-tines/1.0.0"
+        },
+        "retry_on_status": [
+          "429",
+          "502-504"
+        ],
+        "retries": 5,
+        "timeout": 60,
+        "emit_failure_event": "Always"
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    },
+    {
+      "type": "Agents::EventTransformationAgent",
+      "name": "File result",
+      "disabled": false,
+      "description": "verdict is malicious, suspicious, clean or unknown. Unknown means no verdict yet, not safe.",
+      "guid": "4c4f35227f49c223980db9c94eac6bd9",
+      "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+      "options": {
+        "mode": "message_only",
+        "loop": false,
+        "payload": {
+          "filename": "=file_to_scan.filename",
+          "sha256": "=scan_file.body.file_hash",
+          "scan_id": "=scan_file.body.id",
+          "verdict": "=DEFAULT(get_file_verdict.body.finalVerdict, \"unknown\")",
+          "explanation": "=DEFAULT(get_file_verdict.body.explanation, \"\")",
+          "report_url": "https://verdyx.dev/analysis/<<scan_file.body.id>>",
+          "error": "=DEFAULT(scan_file.body.message, scan_file.body.error, \"\")"
+        }
+      },
+      "reporting": {
+        "time_saved_value": 0,
+        "time_saved_unit": "minutes"
+      },
+      "monitoring": {
+        "monitor_all_events": false,
+        "monitor_failures": false,
+        "monitor_no_events_emitted": null
+      },
+      "template": {
+        "created_from_template_guid": null,
+        "created_from_template_version": null
+      },
+      "width": null,
+      "schedule": null
+    }
+  ],
+  "diagram_notes": [],
+  "links": [
+    {
+      "source": 0,
+      "receiver": 1
+    },
+    {
+      "source": 1,
+      "receiver": 2
+    },
+    {
+      "source": 3,
+      "receiver": 4
+    },
+    {
+      "source": 4,
+      "receiver": 5
+    },
+    {
+      "source": 4,
+      "receiver": 6
+    },
+    {
+      "source": 4,
+      "receiver": 7
+    },
+    {
+      "source": 6,
+      "receiver": 8
+    },
+    {
+      "source": 8,
+      "receiver": 9
+    },
+    {
+      "source": 8,
+      "receiver": 10
+    },
+    {
+      "source": 9,
+      "receiver": 11
+    },
+    {
+      "source": 11,
+      "receiver": 12
+    },
+    {
+      "source": 12,
+      "receiver": 13
+    },
+    {
+      "source": 13,
+      "receiver": 14
+    },
+    {
+      "source": 14,
+      "receiver": 11
+    },
+    {
+      "source": 13,
+      "receiver": 15
+    },
+    {
+      "source": 13,
+      "receiver": 16
+    },
+    {
+      "source": 15,
+      "receiver": 17
+    },
+    {
+      "source": 17,
+      "receiver": 18
+    },
+    {
+      "source": 16,
+      "receiver": 18
+    },
+    {
+      "source": 10,
+      "receiver": 18
+    },
+    {
+      "source": 5,
+      "receiver": 18
+    },
+    {
+      "source": 7,
+      "receiver": 18
+    },
+    {
+      "source": 19,
+      "receiver": 20
+    },
+    {
+      "source": 20,
+      "receiver": 21
+    },
+    {
+      "source": 20,
+      "receiver": 22
+    },
+    {
+      "source": 21,
+      "receiver": 23
+    },
+    {
+      "source": 23,
+      "receiver": 24
+    },
+    {
+      "source": 24,
+      "receiver": 25
+    },
+    {
+      "source": 25,
+      "receiver": 26
+    },
+    {
+      "source": 26,
+      "receiver": 23
+    },
+    {
+      "source": 25,
+      "receiver": 27
+    },
+    {
+      "source": 25,
+      "receiver": 28
+    },
+    {
+      "source": 27,
+      "receiver": 29
+    },
+    {
+      "source": 29,
+      "receiver": 30
+    },
+    {
+      "source": 28,
+      "receiver": 30
+    },
+    {
+      "source": 22,
+      "receiver": 30
+    }
+  ],
+  "diagram_layout": "{\"ec9321e5587fc13368cfdd3c77b0232a\": [0, 0], \"b53ec434c9e0ec4b9d138c47e7f615ba\": [0, 90], \"c8f100dbf5adf38be9d76304388848ad\": [0, 180], \"7cef67c9b1de84f05ffab6d2b1c360ed\": [600, 0], \"c24a717f47db7719cc8d243d566f9748\": [600, 90], \"a67daba6b363d21a054fca947cc48913\": [840, 180], \"0cc05d8f3f554c650b6e9c74da8c3d55\": [600, 180], \"c1e3eb65332b5c3d4c5fd4ed0a5652c8\": [1320, 180], \"f6a915090af6b6bca0e1975b5912befd\": [600, 270], \"8eb30bc806bba1b2df8b3c258114a303\": [600, 360], \"2beaba8dc237d2c5020eb075871acb58\": [1080, 360], \"e235c13b558552cd9b4bc79f50b133d5\": [600, 450], \"832d89b70e41ebb2e2f97b78f73ef745\": [600, 540], \"13ccdbfdedb088c137115dd3942eede0\": [600, 630], \"1bb47721c35f5b4439e0516cf4b6c1aa\": [360, 720], \"b2ecd66487f298ef02e1abe47e8a804a\": [600, 720], \"d1706de936e928886e30d06e8447599f\": [840, 720], \"b6b09169ba8fc8f3f2f264d07f72ba25\": [600, 810], \"97b002d7fd24ae84e94149d6a5997efc\": [600, 900], \"9262181b7b6417a2057b6b4c6b7b218e\": [1800, 0], \"331b86767fffe1838489cc1c68ea5511\": [1800, 90], \"b95f2f427b8d3cc00df8593a37d22c1d\": [1800, 180], \"febb594667e5fedcc5fda7733db8cdd9\": [2280, 180], \"6e022045cfa0ab90328f4185cb8ed0f6\": [1800, 270], \"67415ecad74de39d4a40ff7e4a954eb0\": [1800, 360], \"2b821ef6fb107ec3a096929603d8c58b\": [1800, 450], \"cf83d2bbde66ca8e6c7131d3b4dd7f2f\": [1560, 540], \"e797725d6b53096c859aa4bec5945b81\": [1800, 540], \"be9afcd53decca4b979eeb36759665e3\": [2040, 540], \"f6a6e5901221e0683615ba0475a9292e\": [1800, 630], \"4c4f35227f49c223980db9c94eac6bd9\": [1800, 720]}",
+  "story_library_metadata": {},
+  "monitor_failures": false,
+  "synchronous_webhooks_enabled": false,
+  "integrations": [],
+  "parent_only_send_to_story": false,
+  "keep_events_for": 86400,
+  "reporting_status": true,
+  "send_to_story_enabled": false,
+  "entry_agent_guid": null,
+  "exit_agent_guids": [],
+  "api_entry_action_guids": [],
+  "api_exit_action_guids": [],
+  "send_to_story_access": null,
+  "send_to_story_access_source": 0,
+  "send_to_story_skill_use_requires_confirmation": true,
+  "pages": [],
+  "tags": [],
+  "time_saved_unit": "minutes",
+  "time_saved_value": 0,
+  "origin_story_identifier": "cloud:ffc46f5964899f44f6dda0eeab9a2807:731ba5f9cf9443a7428214aac3bb88fd",
+  "integration_product": null,
+  "integration_vendor": null,
+  "llm_product_instructions": "",
+  "send_to_stories": [],
+  "exported_at": "2026-12-28T00:00:00Z",
+  "icon": ":shield:"
+}

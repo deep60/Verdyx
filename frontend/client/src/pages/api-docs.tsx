@@ -139,6 +139,11 @@ const ENDPOINTS: Group[] = [
         path: "/submissions/:id/similar",
         description: "Files that look like this one, by TLSH, ssdeep or imphash.",
       },
+      {
+        method: "POST",
+        path: "/submissions/lookup",
+        description: "Whether you or your team already scanned a file (sha256) or link (url). Starts nothing.",
+      },
     ],
   },
   {

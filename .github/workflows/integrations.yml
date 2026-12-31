@@ -1,0 +1,55 @@
+# Tests for the SOAR packages in integrations/.
+name: SOAR packages
+
+on:
+  push:
+    branches: [main]
+    paths: ["integrations/**", ".github/workflows/integrations.yml"]
+  pull_request:
+    paths: ["integrations/**", ".github/workflows/integrations.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integrations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Packages (Python ${{ matrix.python }})
+    # ubuntu-latest (26.04) has no Python 3.9.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # Splunk SOAR runs apps on 3.9 and 3.13, XSOAR's image is 3.12.
+        python: ["3.9", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --quiet requests==2.32.5 PyYAML==6.0.3
+      - name: Downloads match the sources
+        run: python integrations/build.py --check
+      - name: Packages, Splunk SOAR and Tines
+        run: |
+          python integrations/tests/test_packages.py
+          python integrations/tests/test_splunk_soar.py
+      - name: Fetch XSOAR's own library, pinned
+        if: matrix.python == '3.12'
+        run: |
+          mkdir -p "$RUNNER_TEMP/xsoar" && cd "$RUNNER_TEMP/xsoar"
+          base=https://raw.githubusercontent.com/demisto/content/e72a67e90b123fb9e157bcd51383f42502ddd9ca
+          curl -sfL --retry 3 -O "$base/Packs/Base/Scripts/CommonServerPython/CommonServerPython.py"
+          curl -sfL --retry 3 -O "$base/Tests/demistomock/demistomock.py"
+          sha256sum -c <<'SUMS'
+          addb5979ec6e908cdbe99c5ef8baba6d495af7d5db6a1e66841886dfe3d2142e  CommonServerPython.py
+          e5541af1548aa69c48ac2e7d90458c0c3f5821d69984583f5fd2ab4b3b5d43be  demistomock.py
+          SUMS
+      - name: XSOAR integration
+        if: matrix.python == '3.12'
+        env:
+          XSOAR_LIB: ${{ runner.temp }}/xsoar
+        run: python integrations/tests/test_xsoar.py
