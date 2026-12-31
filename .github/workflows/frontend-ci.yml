@@ -5,11 +5,13 @@ on:
     branches: [main, develop]
     paths:
       - 'frontend/**'
+      - 'deploy/email-worker/**'
       - '.github/workflows/frontend-ci.yml'
   push:
     branches: [main, develop]
     paths:
       - 'frontend/**'
+      - 'deploy/email-worker/**'
       - '.github/workflows/frontend-ci.yml'
 
 jobs:
@@ -46,6 +48,10 @@ jobs:
 
       - name: Run tests
         run: npm run test:run
+
+      - name: Test the email worker
+        working-directory: ./deploy/email-worker
+        run: node --test
 
       - name: Generate coverage report
         run: npm run test:coverage

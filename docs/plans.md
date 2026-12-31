@@ -24,7 +24,7 @@ contract, say); the team's page then says **Custom limits**.
   be changed with `SCAN_RATE_LIMIT_PER_MINUTE` and `SCAN_RATE_LIMIT_PER_DAY`;
   paid plans never fall below them.
 - **Team scans per month** counts the scans saved to the team (file and URL
-  uploads, emails, and files from connected storage) in the calendar month,
+  uploads, emails, reports to the phishing mailbox, and files from connected storage) in the calendar month,
   UTC. It starts again on the 1st. When it's used up, scans into the team
   are refused until then, and connected storage waits, picking up where it
   left off. Scans people save to themselves aren't counted.
