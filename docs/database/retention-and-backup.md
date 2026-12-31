@@ -2,17 +2,16 @@
 
 ## Retention
 
-Approved rule: keep data indefinitely. Do not auto-delete submissions, artifacts, analysis results, votes, bounties, audit rows, or logs because they are old.
+The gateway deletes old data every day: uploaded files after 30 days, scans made
+while signed out after 90 days, activity-log entries after 12 months, and other
+scans after the period their owner chose. The rules, settings and what deleting
+an account or a scan removes are in
+[operations/retention.md](../operations/retention.md), and the
+[privacy policy](https://verdyx.dev/privacy) promises the same figures.
 
-Delete only when someone explicitly removes an account or a submission.
-
-| Action | Database | Object storage |
-| --- | --- | --- |
-| Account delete (`DELETE /api/v1/users/me`) | user-service anonymizes the user and writes `account.deleted`. Gateway deletes that user’s `submissions` rows. `analysis_results` rows go with them via `ON DELETE CASCADE`. | Each `file_path` is pushed to Redis `artifact_deletions`. The analysis worker deletes the object, or records the key on `artifact_deletions:dead` if storage refuses. |
-| Submission delete | Delete the owned `submissions` row only. Do not delete another user’s row. | Same artifact queue. |
-| Time-based purge | None. | None. |
-
-Backup files produced by the scripts below are the exception: dump files on disk are kept for 7 days (`BACKUP_RETENTION_DAYS`) so the disk does not fill. That retention applies to backup copies, not to live data.
+Production's encrypted database backups are kept for 30 days
+([postgres-on-vm.md](../operations/postgres-on-vm.md)). Dumps the two scripts
+below leave on a disk are kept for 7 days (`BACKUP_RETENTION_DAYS`).
 
 Logs are not purged by application code. If a log shipper is added later, it must not delete live tables.
 

@@ -156,6 +156,14 @@ Treat as **SEV1** by default.
      [`postgres-password-rotation.md`](./postgres-password-rotation.md).
 - **Do not** delete logs or evidence. Preserve them for forensics.
 - Record who was notified and when.
+- **If personal data may be affected**, the clock starts when we become aware:
+  1. Write down when that was, what data and whose, and what has been done.
+  2. **Within 48 hours**, email the breach contact of every affected customer
+     with a signed data processing agreement (section 8 lists what to say).
+     Send what is known and follow up; don't wait for the full picture.
+  3. For data Verdyx is the controller of (accounts, billing, the activity
+     log), check whether an authority or the people affected must be told. The
+     GDPR allows 72 hours for the authority. Get legal advice.
 
 ## Communication templates
 

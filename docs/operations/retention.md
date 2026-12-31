@@ -30,6 +30,8 @@ Notes:
 
   Scans saved to teams stay with the teams. Audit entries stay until they expire, showing a deleted account.
 
+- **A team:** deleting it hands its scans back to whoever uploaded them. To remove a leaving customer's data, delete the scans first: see [data-processing-agreements.md](data-processing-agreements.md).
+
 ## Export
 
 `GET /users/me/export` (Profile → Data → Download) returns a JSON file with:

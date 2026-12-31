@@ -18,7 +18,15 @@ import {
   TermsContent,
   TermsIntro,
 } from "@/components/legal-content";
+import { DPA_META, DPA_UPDATED, DpaContent, DpaIntro } from "@/components/dpa-content";
+import {
+  QUESTIONNAIRE_META,
+  QUESTIONNAIRE_UPDATED,
+  QuestionnaireContent,
+  QuestionnaireIntro,
+} from "@/components/questionnaire-content";
 import { SLA_META, SLA_UPDATED, SlaContent, SlaIntro } from "@/components/sla-content";
+import { SUBPROCESSORS_META, SubprocessorsContent, SubprocessorsIntro } from "@/components/subprocessors-content";
 import { TRUST_META, TRUST_UPDATED, TrustContent, TrustIntro } from "@/components/trust-content";
 import rawBenchmark from "@/data/benchmark.json";
 import {
@@ -45,6 +53,7 @@ import {
   STATUS_META,
   type PageMeta,
 } from "@/lib/page-meta";
+import { SUBPROCESSORS_UPDATED } from "@/lib/subprocessors";
 import { ENTERPRISE_POINTS, FREE_POINTS, INCLUDED, PRICING_FAQ, TEAM_POINTS } from "@/lib/pricing-content";
 
 const benchmark = rawBenchmark as BenchmarkData;
@@ -264,7 +273,7 @@ export function renderLegalPages(): PrerenderedPage[] {
       <LegalArticle title={PRIVACY_META.title} intro={<PrivacyIntro />}>
         <PrivacyContent />
       </LegalArticle>,
-      { sources: ["client/src/components/legal-content.tsx"] },
+      { sources: ["client/src/components/legal-content.tsx", "client/src/lib/subprocessors.ts"] },
     ),
     page(
       "terms",
@@ -289,6 +298,30 @@ export function renderLegalPages(): PrerenderedPage[] {
         <TrustContent />
       </LegalArticle>,
       { sources: ["client/src/components/trust-content.tsx"] },
+    ),
+    page(
+      "dpa",
+      DPA_META,
+      <LegalArticle title={DPA_META.title} intro={<DpaIntro />} updated={DPA_UPDATED}>
+        <DpaContent />
+      </LegalArticle>,
+      { sources: ["client/src/components/dpa-content.tsx", "client/src/lib/subprocessors.ts"] },
+    ),
+    page(
+      "subprocessors",
+      SUBPROCESSORS_META,
+      <LegalArticle title={SUBPROCESSORS_META.title} intro={<SubprocessorsIntro />} updated={SUBPROCESSORS_UPDATED}>
+        <SubprocessorsContent />
+      </LegalArticle>,
+      { sources: ["client/src/components/subprocessors-content.tsx", "client/src/lib/subprocessors.ts"] },
+    ),
+    page(
+      "security-questionnaire",
+      QUESTIONNAIRE_META,
+      <LegalArticle title={QUESTIONNAIRE_META.title} intro={<QuestionnaireIntro />} updated={QUESTIONNAIRE_UPDATED}>
+        <QuestionnaireContent />
+      </LegalArticle>,
+      { sources: ["client/src/components/questionnaire-content.tsx", "client/src/lib/questionnaire.ts"] },
     ),
   ];
 }

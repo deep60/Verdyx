@@ -24,9 +24,9 @@ describe("trust page", () => {
   });
 
   it("names the same storage providers as the privacy policy", () => {
-    for (const p of ["Oracle Cloud (India)", "Cloudflare", "R2"]) expect(privacy).toContain(p);
+    for (const p of ["Oracle Cloud", "servers in India", "Cloudflare", "R2"]) expect(privacy).toContain(p);
     const where = AT_A_GLANCE.find(([q]) => q === "Where data is stored")![1];
-    expect(where).toMatch(/Oracle Cloud \(India\).*Cloudflare R2/);
+    expect(where).toMatch(/Oracle Cloud \(India\).*uploaded files; Cloudflare R2 for encrypted backups/);
   });
 
   it("lists two-factor sign-in as in place", () => {

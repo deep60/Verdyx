@@ -20,13 +20,17 @@ export function LegalPage({
   return (
     <div className="min-h-screen bg-background text-muted-foreground font-sans selection:bg-primary/30">
       <SEO title={title} description={description} />
-      <Navigation />
+      <div className="print:hidden">
+        <Navigation />
+      </div>
       <main id="main-content" tabIndex={-1} className="pb-20 pt-12 sm:pt-16">
         <LegalArticle title={title} intro={intro} updated={updated}>
           {children}
         </LegalArticle>
       </main>
-      <Footer tag="legal" />
+      <div className="print:hidden">
+        <Footer tag="legal" />
+      </div>
     </div>
   );
 }
