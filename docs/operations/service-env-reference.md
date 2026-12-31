@@ -14,7 +14,7 @@ come from the per-service ConfigMap + Secrets.
 | `DATABASE_URL` | **yes** | — | Per-service Postgres DB |
 | `REDIS_URL` | **yes** | — | Shared Redis, password-authenticated |
 | `RUST_LOG` | no | `info` | Log level / filter |
-| `CORS_ALLOWED_ORIGINS` | no | localhost dev origins | Comma-separated |
+| `CORS_ALLOWED_ORIGINS` | no | localhost dev origins | Comma-separated. The gateway also refuses live-feed (`/ws`) connections from pages on any other origin |
 | `ENVIRONMENT` | no | `development` | `production` enables stricter checks |
 
 All services expose: `GET /health`, `GET /health/live`, `GET /health/ready`,

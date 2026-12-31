@@ -306,11 +306,21 @@ pub async fn optional_auth_middleware(
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
+    match identify(&state, &mut request).await {
+        Ok(()) => next.run(request).await,
+        Err(response) => *response,
+    }
+}
+
+/// Attaches the caller's [`Claims`] to the request, if it says who they are.
+/// `Err` is the response to send instead. The live feed calls this too, to
+/// check again who is on an open connection.
+pub(crate) async fn identify(
+    state: &AppState,
+    request: &mut Request<Body>,
+) -> Result<(), Box<Response>> {
     if let Some(key) = api_key::from_headers(request.headers()) {
-        return match authenticate_api_key(&state, &mut request, &key).await {
-            Ok(()) => next.run(request).await,
-            Err(response) => *response,
-        };
+        return authenticate_api_key(state, request, &key).await;
     }
     if let Some(bearer) = request_token(request.headers()) {
         let jwt_service = JwtService::new(&state.config.security.jwt_secret);
@@ -319,8 +329,7 @@ pub async fn optional_auth_middleware(
             request.extensions_mut().insert(claims);
         }
     }
-
-    next.run(request).await
+    Ok(())
 }
 
 /// Admin role middleware (must be used after auth_middleware)
